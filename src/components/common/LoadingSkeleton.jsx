@@ -23,25 +23,4 @@ export function CardSkeleton({ count = 1, height = 'h-32' }) {
   );
 }
 
-export function TableSkeleton({ rows = 5, cols = 5 }) {
-  return (
-    <div className="rounded-2xl border border-surface-200/80 dark:border-surface-800/80 bg-white/70 dark:bg-surface-900/60 overflow-hidden shadow-xs animate-pulse">
-      <div className="h-12 bg-surface-100/90 dark:bg-surface-800/60 border-b border-surface-200/80 dark:border-surface-800/80 flex items-center px-6 gap-6">
-        {Array.from({ length: cols }).map((_, i) => (
-          <div key={i} className="flex-1 h-3 rounded-full bg-surface-200 dark:bg-surface-700" />
-        ))}
-      </div>
-      <div className="divide-y divide-surface-200/60 dark:divide-surface-800/60">
-        {Array.from({ length: rows }).map((_, r) => (
-          <div key={r} className="h-14 px-6 flex items-center gap-6">
-            {Array.from({ length: cols }).map((_, c) => (
-              <div key={c} className="flex-1 h-3 rounded-full bg-surface-200/70 dark:bg-surface-800" />
-            ))}
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-export default { CardSkeleton, TableSkeleton };
+export default { CardSkeleton };

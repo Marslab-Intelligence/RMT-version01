@@ -672,8 +672,8 @@ router.get('/renewals-command', async (req, res) => {
       WHERE r.is_deleted = false
         AND (r.status = 'Expired' OR r.renewal_date <= (CURRENT_DATE + INTERVAL '45 days')::date)
         AND (r.renewal_confirmation IS NULL OR r.renewal_confirmation != 'renewed')
-      ORDER BY r.renewal_date ASC, r.value DESC
-      LIMIT 15
+      ORDER BY ABS(r.renewal_date - CURRENT_DATE) ASC, r.value DESC
+      LIMIT 30
     `;
 
     const highValueQuery = `

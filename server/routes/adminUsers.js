@@ -224,34 +224,41 @@ router.delete('/:id', authenticateToken, adminOnly, async (req, res) => {
     );
     if (check.length === 0) return res.status(404).json({ error: 'User not found.' });
 
-    await db.query('BEGIN');
+    const client = await db.connect();
+    try {
+      await client.query('BEGIN');
 
-    // Nullify FK references to avoid constraint violations
-    await db.query(`UPDATE renewals SET created_by = NULL WHERE created_by = $1`, [req.params.id]);
-    await db.query(`UPDATE renewal_history SET performed_by = NULL WHERE performed_by = $1`, [req.params.id]);
-    await db.query(`UPDATE activity_logs SET user_id = NULL WHERE user_id = $1`, [req.params.id]);
-    await db.query(`UPDATE notifications SET user_id = NULL WHERE user_id = $1`, [req.params.id]);
-    await db.query(`UPDATE visits SET cst_id = NULL WHERE cst_id = $1`, [req.params.id]);
-    await db.query(`UPDATE automation_logs SET performed_by = NULL WHERE performed_by = $1`, [req.params.id]);
-    await db.query(`UPDATE automation_settings SET updated_by = NULL WHERE updated_by = $1`, [req.params.id]);
+      // Nullify FK references to avoid constraint violations
+      await client.query(`UPDATE renewals SET created_by = NULL WHERE created_by = $1`, [req.params.id]);
+      await client.query(`UPDATE renewal_history SET performed_by = NULL WHERE performed_by = $1`, [req.params.id]);
+      await client.query(`UPDATE activity_logs SET user_id = NULL WHERE user_id = $1`, [req.params.id]);
+      await client.query(`UPDATE notifications SET user_id = NULL WHERE user_id = $1`, [req.params.id]);
+      await client.query(`UPDATE visits SET cst_id = NULL WHERE cst_id = $1`, [req.params.id]);
+      await client.query(`UPDATE automation_logs SET performed_by = NULL WHERE performed_by = $1`, [req.params.id]);
+      await client.query(`UPDATE automation_settings SET updated_by = NULL WHERE updated_by = $1`, [req.params.id]);
 
-    // Remove refresh tokens
-    await db.query(`DELETE FROM refresh_tokens WHERE user_id = $1`, [req.params.id]);
+      // Remove refresh tokens
+      await client.query(`DELETE FROM refresh_tokens WHERE user_id = $1`, [req.params.id]);
 
-    // Log action before deleting the user
-    await db.query(
-      `INSERT INTO activity_logs (user_id, action, entity_type, details) VALUES ($1, 'delete', 'user', $2)`,
-      [req.user.id, `Admin permanently deleted user: ${check[0].email}`]
-    );
+      // Log action before deleting the user
+      await client.query(
+        `INSERT INTO activity_logs (user_id, action, entity_type, details) VALUES ($1, 'delete', 'user', $2)`,
+        [req.user.id, `Admin permanently deleted user: ${check[0].email}`]
+      );
 
-    // Hard delete
-    await db.query(`DELETE FROM users WHERE id = $1`, [req.params.id]);
+      // Hard delete
+      await client.query(`DELETE FROM users WHERE id = $1`, [req.params.id]);
 
-    await db.query('COMMIT');
+      await client.query('COMMIT');
 
-    res.json({ message: 'User permanently deleted.' });
+      res.json({ message: 'User permanently deleted.' });
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
   } catch (err) {
-    await db.query('ROLLBACK');
     console.error('[Admin Users DELETE]', err);
     res.status(500).json({ error: 'Failed to delete user.' });
   }
@@ -299,35 +306,42 @@ router.delete('/:id/permanent', authenticateToken, adminOnly, async (req, res) =
     }
 
     // Start transaction to safely handle referencing tables
-    await db.query('BEGIN');
+    const client = await db.connect();
+    try {
+      await client.query('BEGIN');
 
-    // Update referencing columns to NULL to avoid constraint violation
-    await db.query(`UPDATE renewals SET created_by = NULL WHERE created_by = $1`, [req.params.id]);
-    await db.query(`UPDATE renewal_history SET performed_by = NULL WHERE performed_by = $1`, [req.params.id]);
-    await db.query(`UPDATE activity_logs SET user_id = NULL WHERE user_id = $1`, [req.params.id]);
-    await db.query(`UPDATE notifications SET user_id = NULL WHERE user_id = $1`, [req.params.id]);
-    await db.query(`UPDATE visits SET cst_id = NULL WHERE cst_id = $1`, [req.params.id]);
-    await db.query(`UPDATE automation_logs SET performed_by = NULL WHERE performed_by = $1`, [req.params.id]);
-    await db.query(`UPDATE automation_settings SET updated_by = NULL WHERE updated_by = $1`, [req.params.id]);
+      // Update referencing columns to NULL to avoid constraint violation
+      await client.query(`UPDATE renewals SET created_by = NULL WHERE created_by = $1`, [req.params.id]);
+      await client.query(`UPDATE renewal_history SET performed_by = NULL WHERE performed_by = $1`, [req.params.id]);
+      await client.query(`UPDATE activity_logs SET user_id = NULL WHERE user_id = $1`, [req.params.id]);
+      await client.query(`UPDATE notifications SET user_id = NULL WHERE user_id = $1`, [req.params.id]);
+      await client.query(`UPDATE visits SET cst_id = NULL WHERE cst_id = $1`, [req.params.id]);
+      await client.query(`UPDATE automation_logs SET performed_by = NULL WHERE performed_by = $1`, [req.params.id]);
+      await client.query(`UPDATE automation_settings SET updated_by = NULL WHERE updated_by = $1`, [req.params.id]);
 
-    // Revoke all refresh tokens
-    await db.query(`DELETE FROM refresh_tokens WHERE user_id = $1`, [req.params.id]);
+      // Revoke all refresh tokens
+      await client.query(`DELETE FROM refresh_tokens WHERE user_id = $1`, [req.params.id]);
 
-    // Log the permanent deletion action (performed by the current admin)
-    await db.query(
-      `INSERT INTO activity_logs (user_id, action, entity_type, details) VALUES ($1, 'delete', 'user', $2)`,
-      [req.user.id, `Admin permanently deleted user: ${check[0].email}`]
-    );
+      // Log the permanent deletion action (performed by the current admin)
+      await client.query(
+        `INSERT INTO activity_logs (user_id, action, entity_type, details) VALUES ($1, 'delete', 'user', $2)`,
+        [req.user.id, `Admin permanently deleted user: ${check[0].email}`]
+      );
 
-    // Permanently delete the user
-    await db.query(`DELETE FROM users WHERE id = $1`, [req.params.id]);
+      // Permanently delete the user
+      await client.query(`DELETE FROM users WHERE id = $1`, [req.params.id]);
 
-    // Commit transaction
-    await db.query('COMMIT');
+      // Commit transaction
+      await client.query('COMMIT');
 
-    res.json({ message: 'User permanently deleted.' });
+      res.json({ message: 'User permanently deleted.' });
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
   } catch (err) {
-    await db.query('ROLLBACK');
     console.error('[Admin Users PERMANENT DELETE]', err);
     res.status(500).json({ error: 'Failed to permanently delete user.' });
   }

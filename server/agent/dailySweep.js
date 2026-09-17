@@ -3,10 +3,31 @@ import { computeRiskScore } from './riskScorer.js';
 import { validateDraftSafety } from './safetyGate.js';
 import { draftOutreach } from './geminiClient.js';
 
+// In-process concurrency guard. runDailySweep() can be triggered both by the
+// scheduled 09:05 IST job and by the manual "Trigger Catch-Up Daily Sweep"
+// admin action (POST /api/agent/daily-sweep) — without this, an overlapping
+// invocation would double-scan every renewal and risk racing itself on the
+// same rows. This only needs to protect a single Node process; a second
+// replica would need a real distributed lock, which is out of scope here.
+let sweepInProgress = false;
+
 /**
  * 09:05 IST Catch-Up Aware Daily Sweep
  */
 export async function runDailySweep() {
+  if (sweepInProgress) {
+    console.log('🤖 [Agent Daily Sweep] Skipped — a sweep is already in progress.');
+    return { skipped: true, reason: 'sweep_already_in_progress' };
+  }
+  sweepInProgress = true;
+  try {
+    return await runDailySweepInternal();
+  } finally {
+    sweepInProgress = false;
+  }
+}
+
+async function runDailySweepInternal() {
   console.log('🤖 [Agent Daily Sweep] Starting 09:05 IST catch-up aware renewal scan...');
 
   // Fetch all active or pending renewals with upcoming or past-due renewal dates

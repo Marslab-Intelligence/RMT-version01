@@ -10,6 +10,16 @@
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet" />
     <title>MarsLab — Renewal Management System</title>
     <script>
+      // Apply the stored/preferred theme class synchronously, before first
+      // paint — mirrors ThemeContext's readInitialTheme() logic exactly, so
+      // there's no flash of the wrong theme while React boots.
+      (function () {
+        try {
+          var isDark = localStorage.theme === 'dark' ||
+            (!('theme' in localStorage) && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          if (isDark) document.documentElement.classList.add('dark');
+        } catch (e) {}
+      })();
       // Suppress unhandled third-party analytics beacon bugs (e.g. Cloudflare Insights reportAllChanges undefined startTime)
       window.addEventListener('error', function(e) {
         var msg = e && (e.message || (e.error && e.error.message)) || '';

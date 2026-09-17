@@ -46,7 +46,6 @@ export const AuthProvider = ({ children }) => {
     }
 
     refreshTimerRef.current = setTimeout(() => {
-      console.log('⏰ Scheduled token refresh triggered');
       silentRefresh();
     }, msUntilRefresh);
   }, []);
@@ -73,7 +72,6 @@ export const AuthProvider = ({ children }) => {
           setToken(data.token);
           setUser(data.user);
           scheduleRefresh(data.token);
-          console.log('✅ Token silently refreshed');
           return data.token;
         } else {
           // Refresh token revoked or invalid (HTTP 401/403) — log out

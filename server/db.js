@@ -2,6 +2,19 @@ import pg from 'pg';
 import bcrypt from 'bcryptjs';
 const { Pool } = pg;
 
+// SECURITY: the hardcoded fallbacks below (marslab_user/marslab123/etc.) are
+// fine for a quick local/dev boot but must never be silently used in
+// production — refuse to start instead of connecting with known, weak
+// default credentials.
+if (process.env.NODE_ENV === 'production') {
+  const missing = ['PGUSER', 'PGPASSWORD', 'PGDATABASE', 'PGHOST'].filter((k) => !process.env[k]);
+  if (missing.length > 0) {
+    throw new Error(
+      `Missing required production database environment variable(s): ${missing.join(', ')}. Refusing to start with default credentials.`
+    );
+  }
+}
+
 const pool = new Pool({
   user: process.env.PGUSER || 'marslab_user',
   host: process.env.PGHOST || 'localhost',
@@ -386,6 +399,22 @@ export const initDb = async () => {
       CREATE INDEX IF NOT EXISTS idx_visits_cst_status ON visits(cst_id, status);
       CREATE INDEX IF NOT EXISTS idx_visits_renewal ON visits(renewal_id);
       CREATE INDEX IF NOT EXISTS idx_visit_locations_visit ON visit_locations(visit_id, captured_at DESC);
+
+      CREATE TABLE IF NOT EXISTS user_login_logs (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+        action VARCHAR(50) NOT NULL,
+        ip_address VARCHAR(100),
+        city VARCHAR(100),
+        region VARCHAR(100),
+        country VARCHAR(100),
+        latitude NUMERIC(10, 8),
+        longitude NUMERIC(11, 8),
+        isp VARCHAR(255),
+        user_agent TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE INDEX IF NOT EXISTS idx_user_login_logs_user ON user_login_logs(user_id, created_at DESC);
 
       -- PERF: renewals had zero indexes beyond the implicit primary key and
       -- the unique_id UNIQUE constraint, despite being the largest, most

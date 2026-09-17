@@ -2,8 +2,11 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
 import toast from 'react-hot-toast';
-import { formatDateTime, formatTimeAgo } from '../utils/formatters';
+import { formatTimeAgo } from '../utils/formatters';
+import { NotificationContext } from '../context/NotificationContext';
+import NotificationBell from './common/NotificationBell';
 import VersionNotifier from './VersionNotifier';
 import AgentDrawer from './AgentDrawer';
 import ChatGptSidebar from './common/ChatGptSidebar';
@@ -12,43 +15,27 @@ import {
   LayoutDashboard,
   FileText,
   BarChart3,
-  Settings,
-  LogOut,
   Bell,
   Menu,
-  X,
-  ShieldCheck,
   ShieldAlert,
-  Moon,
-  Sun,
   History,
   Trash2,
   AlertTriangle,
   Clock,
   ChevronDown,
-  ChevronUp,
   MapPin,
   Users,
   Mail,
-  Pin,
   Tag,
   CheckCircle2,
   Info,
-  TrendingUp,
-  BookOpen,
-  ChevronRight
+  TrendingUp
 } from 'lucide-react';
 
 const getRoleLabel = (role) => {
   if (role === 'super_admin') return 'Super Admin';
   if (role === 'dept_admin') return 'Dept Admin';
   if (role === 'user') return 'User';
-  return '';
-};
-
-const getRoleBadgeStyle = (role) => {
-  if (role === 'super_admin' || role === 'dept_admin') return 'bg-red-50 text-red-600 border border-red-200 dark:bg-red-950/20 dark:text-red-400 dark:border-red-800/50';
-  if (role === 'user') return 'bg-emerald-50 text-emerald-600 border border-emerald-200 dark:bg-emerald-950/20 dark:text-emerald-400 dark:border-emerald-800/50';
   return '';
 };
 
@@ -66,19 +53,16 @@ export default function Layout({ children }) {
   const { user, logout, token, getValidToken } = useAuth();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isSidebarPinned, setIsSidebarPinned] = useState(() => localStorage.getItem('sidebar_pinned') === 'true');
-  const [isDarkMode, setIsDarkMode] = useState(false);
+  const { isDarkMode, toggleTheme } = useTheme();
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [showNotifications, setShowNotifications] = useState(false);
-  const [isNotificationsModalOpen, setIsNotificationsModalOpen] = useState(false);
   const sidebarRef = useRef(null);
   const notificationsRef = useRef(null);
   const leaveTimeoutRef = useRef(null);
   const toastedIdsRef = useRef(new Set());
   const location = useLocation();
   const navigate = useNavigate();
-  const [showProfileDropdown, setShowProfileDropdown] = useState(false);
-  const profileDropdownRef = useRef(null);
 
   const [expiredNoReason, setExpiredNoReason] = useState([]);
   const [isWidgetOpen, setIsWidgetOpen] = useState(false);
@@ -202,49 +186,11 @@ export default function Layout({ children }) {
   };
 
 
-  // Dark mode toggle
-  useEffect(() => {
-    const isDark = localStorage.theme === 'dark' || (!('theme' in localStorage) && window.matchMedia('(prefers-color-scheme: dark)').matches);
-    setIsDarkMode(isDark);
-    if (isDark) {
-      document.documentElement.classList.add('dark');
-    } else {
-      document.documentElement.classList.remove('dark');
-    }
-  }, []);
-
-  const toggleDarkMode = () => {
-    const willBeDark = !isDarkMode;
-
-    const performThemeChange = () => {
-      if (willBeDark) {
-        document.documentElement.classList.add('dark');
-        localStorage.theme = 'dark';
-        setIsDarkMode(true);
-      } else {
-        document.documentElement.classList.remove('dark');
-        localStorage.theme = 'light';
-        setIsDarkMode(false);
-      }
-    };
-
-    if (typeof document.startViewTransition === 'function') {
-      document.startViewTransition(() => {
-        performThemeChange();
-      });
-    } else {
-      performThemeChange();
-    }
-  };
-
   // Click outside to close dropdowns
   useEffect(() => {
     const handleClickOutside = (event) => {
       if (notificationsRef.current && !notificationsRef.current.contains(event.target)) {
         setShowNotifications(false);
-      }
-      if (profileDropdownRef.current && !profileDropdownRef.current.contains(event.target)) {
-        setShowProfileDropdown(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -536,7 +482,6 @@ export default function Layout({ children }) {
     if (path) {
       navigate(path);
       setShowNotifications(false);
-      setIsNotificationsModalOpen(false);
     }
   };
 
@@ -631,17 +576,37 @@ export default function Layout({ children }) {
     ];
   }, [user?.role]);
 
-  const getInitials = (name) => {
-    return name.split(' ').map(n => n[0]).join('').toUpperCase().substring(0, 2);
-  };
+  const [pageBellCount, setPageBellCount] = useState(0);
+
+  const registerPageBell = useCallback(() => {
+    setPageBellCount((c) => c + 1);
+    return () => {
+      setPageBellCount((c) => Math.max(0, c - 1));
+    };
+  }, []);
+
+  const isPageBellMounted = pageBellCount > 0;
+
+  const notificationContextValue = React.useMemo(() => ({
+    notifications,
+    unreadCount,
+    showNotifications,
+    setShowNotifications,
+    handleMarkAsRead,
+    handleNotificationClick,
+    registerPageBell,
+  }), [notifications, unreadCount, showNotifications, handleMarkAsRead, handleNotificationClick, registerPageBell]);
 
   /* Hover detection zone on the left edge of the viewport (for desktop only) */
   return (
-    <div className="flex h-screen relative overflow-hidden selection:bg-indigo-500/30">
-      {/* Dynamic Version Update Notification Banner */}
-      <VersionNotifier />
-      {/* Floating AI Agent Assistant */}
-      <AgentDrawer />
+    <NotificationContext.Provider value={notificationContextValue}>
+      <div className="flex h-screen relative overflow-hidden selection:bg-brand-500/30">
+        {/* Dynamic Version Update Notification Banner */}
+        <VersionNotifier />
+        {/* Floating AI Agent Assistant (Hidden for standard 'user' / sales role) */}
+        {user?.role && user.role !== 'user' && user.role !== 'sales' && (
+          <AgentDrawer />
+        )}
 
       {/* Seamless Single Background Layer — Elegant Dark / Minimal Light */}
       <div 
@@ -653,11 +618,11 @@ export default function Layout({ children }) {
         }} 
       />
 
-      {/* Decorative blobs — brand/violet/cyan ambient glow */}
+      {/* Decorative blobs — brand/aubergine ambient glow (no blue/cyan tints) */}
       <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
         <div className="absolute -top-24 -left-24 w-96 h-96 rounded-full bg-brand-300/30 dark:bg-brand-700/15 blur-3xl transition-colors duration-300 ease-in-out" />
-        <div className="absolute top-1/2 right-0 w-80 h-80 rounded-full bg-violet-300/25 dark:bg-violet-800/10 blur-3xl transition-colors duration-300 ease-in-out" />
-        <div className="absolute -bottom-20 left-1/3 w-72 h-72 rounded-full bg-cyan-300/25 dark:bg-cyan-800/10 blur-3xl transition-colors duration-300 ease-in-out" />
+        <div className="absolute top-1/2 right-0 w-80 h-80 rounded-full bg-purple-300/20 dark:bg-purple-900/10 blur-3xl transition-colors duration-300 ease-in-out" />
+        <div className="absolute -bottom-20 left-1/3 w-72 h-72 rounded-full bg-brand-200/25 dark:bg-brand-900/10 blur-3xl transition-colors duration-300 ease-in-out" />
         <div className="absolute top-1/4 left-1/2 w-64 h-64 rounded-full bg-brand-200/20 dark:bg-brand-900/10 blur-3xl transition-colors duration-300 ease-in-out" />
       </div>
 
@@ -677,17 +642,7 @@ export default function Layout({ children }) {
         onCloseMobile={() => setIsMobileMenuOpen(false)}
         onLogout={handleLogout}
         isDarkMode={isDarkMode}
-        onToggleDarkMode={() => {
-          const nextDark = !isDarkMode;
-          setIsDarkMode(nextDark);
-          if (nextDark) {
-            document.documentElement.classList.add('dark');
-            localStorage.setItem('theme', 'dark');
-          } else {
-            document.documentElement.classList.remove('dark');
-            localStorage.setItem('theme', 'light');
-          }
-        }}
+        onToggleDarkMode={toggleTheme}
         automationStatus={automationStatus}
         onToggleAutomationAction={(action) => {
           setAutomationAction(action);
@@ -702,77 +657,12 @@ export default function Layout({ children }) {
           isSidebarPinned ? 'lg:pl-[260px]' : 'lg:pl-14'
         }`}
       >
-        {/* Floating Top-Right Notification Button */}
-        <div className="fixed top-3.5 right-4 sm:right-6 z-40">
-          <div ref={notificationsRef} className="relative" onMouseEnter={handleMouseEnter} onMouseLeave={handleMouseLeave}>
-            <button
-              onClick={() => setShowNotifications(!showNotifications)}
-              className="dropdown-btn-glass flex items-center justify-center relative h-9 w-9 !px-0 rounded-xl shadow-xs"
-              title="Notifications"
-              aria-label="Notifications"
-            >
-              <Bell className="w-4 h-4" />
-              {unreadCount > 0 && (
-                <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-red-500 border-2 border-white dark:border-surface-900 rounded-full" />
-              )}
-            </button>
-
-            {showNotifications && (
-              <div className="absolute right-0 mt-2 w-80 dropdown-menu-glass z-50 shadow-2xl">
-                <div className="px-4 py-3 flex justify-between items-center border-b border-black/[0.06] dark:border-white/[0.08]">
-                  <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">Notifications</h3>
-                  {unreadCount > 0 && (
-                    <span className="text-xs font-medium bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400 px-2 py-0.5 rounded-full">
-                      {unreadCount} new
-                    </span>
-                  )}
-                </div>
-                <div className="max-h-80 overflow-y-auto">
-                  {notifications.length === 0 ? (
-                    <div className="p-6 text-center text-sm text-gray-500 dark:text-gray-400">
-                      No notifications right now.
-                    </div>
-                  ) : (
-                    notifications.slice(0, 5).map(notif => (
-                      <div
-                        key={notif.id}
-                        onClick={() => handleNotificationClick(notif)}
-                        className={`p-3.5 border-b border-black/[0.04] dark:border-white/[0.04] hover:bg-black/[0.04] dark:hover:bg-white/[0.04] cursor-pointer transition-colors ${
-                          !notif.read ? 'bg-black/[0.02] dark:bg-white/[0.02]' : ''
-                        }`}
-                      >
-                        <div className="flex gap-3 items-start">
-                          <div className="mt-0.5">
-                            {getNotificationIcon(notif.type)}
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <p className={`text-xs ${!notif.read ? 'font-semibold text-gray-900 dark:text-gray-100' : 'text-gray-600 dark:text-gray-400'}`}>
-                              {notif.message}
-                            </p>
-                            <span className="text-[10px] text-gray-500 dark:text-gray-400 mt-1 block">
-                              {formatTimeAgo(notif.created_at)}
-                            </span>
-                          </div>
-                          {!notif.read && (
-                            <span className="w-1.5 h-1.5 bg-red-500 rounded-full mt-1.5 flex-shrink-0" />
-                          )}
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-                <div className="p-2 border-t border-black/[0.06] dark:border-white/[0.08]">
-                  <button
-                    onClick={() => { navigate('/notifications'); setShowNotifications(false); }}
-                    className="w-full text-center text-xs font-medium text-red-500 py-1.5 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
-                  >
-                    View all notifications
-                  </button>
-                </div>
-              </div>
-            )}
+        {/* Floating Top-Right Notification Button (Fallback if page hasn't mounted its own inline bell) */}
+        {!isPageBellMounted && (
+          <div className="fixed top-3.5 right-4 sm:right-6 z-40">
+            <NotificationBell isFloating />
           </div>
-        </div>
+        )}
 
         {/* Mobile Menu Toggle Button */}
         <button
@@ -783,7 +673,7 @@ export default function Layout({ children }) {
           <Menu className="w-5 h-5" />
         </button>
 
-        <main className="flex-1 overflow-y-auto p-4 pt-14 sm:p-6 sm:pr-16 custom-scrollbar relative">
+        <main className={`flex-1 overflow-y-auto p-4 custom-scrollbar relative ${isPageBellMounted ? 'sm:p-6' : 'pt-14 sm:p-6 sm:pr-16'}`}>
           <div className="w-full">
             {children}
           </div>
@@ -813,6 +703,7 @@ export default function Layout({ children }) {
           {/* Expanded Panel */}
           {isWidgetOpen && (
             <div
+              className="bg-[rgba(255,252,252,0.96)] dark:bg-[rgba(24,20,20,0.92)]"
               style={{
                 width: '360px',
                 maxHeight: '520px',
@@ -822,24 +713,21 @@ export default function Layout({ children }) {
                 overflow: 'hidden',
                 boxShadow: '0 25px 60px rgba(0,0,0,0.35)',
                 border: '1px solid rgba(239,68,68,0.30)',
-                background: isDarkMode
-                  ? 'rgba(24,20,20,0.92)'
-                  : 'rgba(255,252,252,0.96)',
                 backdropFilter: 'blur(20px)',
                 WebkitBackdropFilter: 'blur(20px)',
                 animation: 'slideUpFade 0.25s ease-out',
               }}
             >
               {/* Header */}
-              <div style={{
-                padding: '14px 16px',
-                borderBottom: isDarkMode ? '1px solid rgba(239,68,68,0.2)' : '1px solid rgba(239,68,68,0.15)',
-                background: isDarkMode ? 'rgba(239,68,68,0.12)' : 'rgba(255,241,241,0.8)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '8px',
-              }}>
+              <div
+                className="border-b border-[rgba(239,68,68,0.15)] dark:border-[rgba(239,68,68,0.2)] bg-[rgba(255,241,241,0.8)] dark:bg-[rgba(239,68,68,0.12)]"
+                style={{
+                  padding: '14px 16px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '8px',
+                }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <span style={{ position: 'relative', display: 'inline-flex' }}>
                     <span style={{
@@ -850,10 +738,10 @@ export default function Layout({ children }) {
                     <span style={{ position: 'relative', display: 'inline-flex', borderRadius: '50%', height: '10px', width: '10px', background: '#ef4444' }} />
                   </span>
                   <div>
-                    <p style={{ fontSize: '12px', fontWeight: 700, color: isDarkMode ? '#fca5a5' : '#dc2626', margin: 0 }}>
+                    <p className="text-[#dc2626] dark:text-[#fca5a5]" style={{ fontSize: '12px', fontWeight: 700, margin: 0 }}>
                       Action Required
                     </p>
-                    <p style={{ fontSize: '10px', color: isDarkMode ? '#a1a1aa' : '#71717a', margin: 0 }}>
+                    <p className="text-[#71717a] dark:text-[#a1a1aa]" style={{ fontSize: '10px', margin: 0 }}>
                       {expiredNoReason.length} expired renewal{expiredNoReason.length > 1 ? 's' : ''} need a reason
                     </p>
                   </div>
@@ -861,9 +749,10 @@ export default function Layout({ children }) {
                 <button
                   onClick={() => setIsWidgetOpen(false)}
                   title="Minimise"
+                  aria-label="Minimise expiry reminder widget"
+                  className="text-[#9f9f9f] dark:text-[#a1a1aa]"
                   style={{
                     background: 'none', border: 'none', cursor: 'pointer', padding: '4px',
-                    color: isDarkMode ? '#a1a1aa' : '#9f9f9f',
                     borderRadius: '6px',
                     display: 'flex', alignItems: 'center',
                   }}
@@ -877,9 +766,8 @@ export default function Layout({ children }) {
                 {expiredNoReason.map((renewal) => (
                   <div
                     key={renewal.id}
+                    className="bg-[rgba(0,0,0,0.02)] dark:bg-[rgba(255,255,255,0.04)] border border-[rgba(0,0,0,0.07)] dark:border-[rgba(255,255,255,0.08)]"
                     style={{
-                      background: isDarkMode ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.02)',
-                      border: isDarkMode ? '1px solid rgba(255,255,255,0.08)' : '1px solid rgba(0,0,0,0.07)',
                       borderRadius: '10px',
                       padding: '12px',
                     }}
@@ -889,29 +777,28 @@ export default function Layout({ children }) {
                         <button
                           onClick={() => navigate(`/renewals?search=${encodeURIComponent(renewal.unique_id)}`)}
                           title="View record details"
+                          className="text-[#2563eb] hover:text-[#1d4ed8] dark:text-[#93c5fd] dark:hover:text-[#bfdbfe]"
                           style={{
                             background: 'none', border: 'none', padding: 0, cursor: 'pointer',
                             fontSize: '13px', fontWeight: 600, margin: 0,
-                            color: isDarkMode ? '#93c5fd' : '#2563eb',
                             textDecoration: 'underline', textUnderlineOffset: '3px',
                             textDecorationStyle: 'dashed',
                             fontFamily: 'inherit',
                           }}
-                          onMouseEnter={e => e.currentTarget.style.color = isDarkMode ? '#bfdbfe' : '#1d4ed8'}
-                          onMouseLeave={e => e.currentTarget.style.color = isDarkMode ? '#93c5fd' : '#2563eb'}
                         >
                           {renewal.client_name}
                         </button>
-                        <p style={{ fontSize: '11px', color: isDarkMode ? '#71717a' : '#a1a1aa', margin: '2px 0 0 0' }}>
+                        <p className="text-[#a1a1aa] dark:text-[#71717a]" style={{ fontSize: '11px', margin: '2px 0 0 0' }}>
                           {renewal.service} · <span style={{ fontFamily: 'monospace' }}>{renewal.unique_id}</span>
                         </p>
                       </div>
-                      <span style={{
-                        fontSize: '10px', fontWeight: 700, color: '#ef4444',
-                        background: isDarkMode ? 'rgba(239,68,68,0.15)' : 'rgba(239,68,68,0.08)',
-                        border: '1px solid rgba(239,68,68,0.3)',
-                        padding: '2px 8px', borderRadius: '99px',
-                      }}>
+                      <span
+                        className="bg-[rgba(239,68,68,0.08)] dark:bg-[rgba(239,68,68,0.15)]"
+                        style={{
+                          fontSize: '10px', fontWeight: 700, color: '#ef4444',
+                          border: '1px solid rgba(239,68,68,0.3)',
+                          padding: '2px 8px', borderRadius: '99px',
+                        }}>
                         Expired {new Date(renewal.renewal_date).toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' })}
                       </span>
                     </div>
@@ -921,14 +808,14 @@ export default function Layout({ children }) {
                       placeholder="Reason: budget issue / migration / client request…"
                       value={expiryReasons[renewal.id] || ''}
                       onChange={(e) => setExpiryReasons(prev => ({ ...prev, [renewal.id]: e.target.value }))}
+                      className="border-[rgba(239,68,68,0.25)] dark:border-[rgba(239,68,68,0.3)] bg-white dark:bg-[rgba(0,0,0,0.3)] text-[#18181b] dark:text-[#f4f4f5]"
                       style={{
                         width: '100%', boxSizing: 'border-box',
                         fontSize: '12px', padding: '8px 10px',
                         borderRadius: '8px', resize: 'vertical',
                         outline: 'none',
-                        border: isDarkMode ? '1px solid rgba(239,68,68,0.3)' : '1px solid rgba(239,68,68,0.25)',
-                        background: isDarkMode ? 'rgba(0,0,0,0.3)' : '#fff',
-                        color: isDarkMode ? '#f4f4f5' : '#18181b',
+                        borderWidth: '1px',
+                        borderStyle: 'solid',
                         fontFamily: 'inherit',
                         lineHeight: 1.5,
                       }}
@@ -962,15 +849,14 @@ export default function Layout({ children }) {
                           } catch { toast.error('Network error'); }
                           finally { setSubmittingExpiry(prev => ({ ...prev, [renewal.id]: false })); }
                         }}
+                        className={
+                          (submittingExpiry[renewal.id] || !(expiryReasons[renewal.id] || '').trim())
+                            ? 'bg-[#e4e4e7] dark:bg-[#3f3f46] text-[#a1a1aa] dark:text-[#71717a]'
+                            : 'bg-[#ef4444] text-white'
+                        }
                         style={{
                           padding: '6px 14px', fontSize: '12px', fontWeight: 600,
                           borderRadius: '7px', border: 'none', cursor: 'pointer',
-                          background: (submittingExpiry[renewal.id] || !(expiryReasons[renewal.id] || '').trim())
-                            ? (isDarkMode ? '#3f3f46' : '#e4e4e7')
-                            : '#ef4444',
-                          color: (submittingExpiry[renewal.id] || !(expiryReasons[renewal.id] || '').trim())
-                            ? (isDarkMode ? '#71717a' : '#a1a1aa')
-                            : '#fff',
                           transition: 'all 0.15s',
                           display: 'flex', alignItems: 'center', gap: '6px',
                         }}
@@ -986,20 +872,19 @@ export default function Layout({ children }) {
               </div>
 
               {/* Footer */}
-              <div style={{
-                padding: '10px 16px',
-                borderTop: isDarkMode ? '1px solid rgba(255,255,255,0.07)' : '1px solid rgba(0,0,0,0.07)',
-                display: 'flex', justifyContent: 'flex-end',
-                background: isDarkMode ? 'rgba(0,0,0,0.15)' : 'rgba(0,0,0,0.02)',
-              }}>
+              <div
+                className="border-t border-[rgba(0,0,0,0.07)] dark:border-[rgba(255,255,255,0.07)] bg-[rgba(0,0,0,0.02)] dark:bg-[rgba(0,0,0,0.15)]"
+                style={{
+                  padding: '10px 16px',
+                  display: 'flex', justifyContent: 'flex-end',
+                }}>
                 <button
                   onClick={handleRemindLater}
+                  className="border border-[rgba(0,0,0,0.12)] dark:border-[rgba(255,255,255,0.12)] text-[#71717a] dark:text-[#a1a1aa]"
                   style={{
                     padding: '6px 14px', fontSize: '11px', fontWeight: 600,
                     borderRadius: '7px', cursor: 'pointer',
-                    border: isDarkMode ? '1px solid rgba(255,255,255,0.12)' : '1px solid rgba(0,0,0,0.12)',
                     background: 'transparent',
-                    color: isDarkMode ? '#a1a1aa' : '#71717a',
                     display: 'flex', alignItems: 'center', gap: '5px',
                     transition: 'all 0.15s',
                   }}
@@ -1015,6 +900,7 @@ export default function Layout({ children }) {
             id="expiry-widget-fab"
             onClick={() => setIsWidgetOpen(v => !v)}
             title={isWidgetOpen ? 'Minimise' : 'Expired renewals need attention'}
+            aria-label={isWidgetOpen ? 'Minimise expiry reminder widget' : 'Expired renewals need attention — open widget'}
             style={{
               width: '48px', height: '48px', borderRadius: '50%',
               background: 'linear-gradient(135deg, #ef4444, #dc2626)',
@@ -1124,6 +1010,7 @@ export default function Layout({ children }) {
         </div>,
         document.body
       )}
-    </div>
+      </div>
+    </NotificationContext.Provider>
   );
 }

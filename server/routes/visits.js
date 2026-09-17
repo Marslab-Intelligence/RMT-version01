@@ -2,8 +2,30 @@ import { Router } from 'express';
 import db from '../db.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { broadcastEvent } from '../services/realtime.js';
-import { isAdminLike } from '../utils/scope.js';
+import { isAdminLike, assertRecordVisible } from '../utils/scope.js';
 import { uploadVisitPhoto, getVisitPhotoUrl } from '../services/objectStorage.js';
+
+// Photo validation helper: enforces data URL MIME type and max size (2MB)
+function validatePhotoData(photoData) {
+  if (!photoData) return { valid: true };
+  if (typeof photoData !== 'string') {
+    return { valid: false, error: 'Photo data must be a string.' };
+  }
+  // Allow existing object-storage references (e.g. visits/12/1712345678.jpg)
+  if (/^visits\/\d+\/[a-zA-Z0-9._-]+\.jpg$/.test(photoData)) {
+    return { valid: true };
+  }
+  // Base64 limit for 2MB payload (~2.8MB in base64 text)
+  if (photoData.length > 2.8 * 1024 * 1024) {
+    return { valid: false, error: 'Photo size exceeds maximum allowed limit of 2MB.' };
+  }
+  // Validate data URI scheme with allowed image MIME types
+  const match = /^data:(image\/(jpeg|png|webp|jpg));base64,([A-Za-z0-9+/=\r\n]+)$/.exec(photoData);
+  if (!match) {
+    return { valid: false, error: 'Invalid photo format. Only JPEG, PNG, and WebP image uploads are supported.' };
+  }
+  return { valid: true };
+}
 
 // If object storage is configured, uploads the incoming base64 photo and
 // returns the object key to persist instead — otherwise returns the base64
@@ -18,14 +40,6 @@ async function resolvePhotoForStorage(visitId, photoData) {
 }
 
 const router = Router();
-
-// Middleware to restrict Finance users completely
-const forbidFinance = (req, res, next) => {
-  if (req.user.role === 'finance') {
-    return res.status(403).json({ error: 'Access Denied: Finance users are not authorized to access visit tracking data.' });
-  }
-  next();
-};
 
 // Middleware to restrict access to Admin only
 const requireAdmin = (req, res, next) => {
@@ -53,7 +67,7 @@ function getDistance(lat1, lon1, lat2, lon2) {
 // ────────────────────────────────────────────────────────
 
 // GET /api/visits/active - Get current active visit session
-router.get('/active', authenticateToken, forbidFinance, async (req, res) => {
+router.get('/active', authenticateToken, async (req, res) => {
   try {
     let query = `
       SELECT v.*, r.client_name, r.service, r.client_latitude, r.client_longitude, u.full_name as cst_name
@@ -64,10 +78,13 @@ router.get('/active', authenticateToken, forbidFinance, async (req, res) => {
     `;
     const params = [];
 
-    // CST users only see their own active visits
+    // CST users only see their own active visits; dept_admin only sees visits within their department
     if (req.user.role === 'user') {
       query += ` AND v.cst_id = $1`;
       params.push(req.user.id);
+    } else if (req.user.role === 'dept_admin') {
+      query += ` AND (u.department_id = $1 OR r.department_id = $1)`;
+      params.push(req.user.departmentId);
     }
 
     const { rows } = await db.query(query, params);
@@ -79,7 +96,7 @@ router.get('/active', authenticateToken, forbidFinance, async (req, res) => {
 });
 
 // POST /api/visits/start - Start a client visit
-router.post('/start', authenticateToken, forbidFinance, async (req, res) => {
+router.post('/start', authenticateToken, async (req, res) => {
   const { renewal_id, latitude, longitude } = req.body;
   if (!renewal_id || latitude === undefined || longitude === undefined) {
     return res.status(400).json({ error: 'Missing renewal_id, latitude, or longitude' });
@@ -96,15 +113,17 @@ router.post('/start', authenticateToken, forbidFinance, async (req, res) => {
       return res.status(400).json({ error: 'You already have an active visit. Please complete or cancel it first.' });
     }
 
-    // Check if client coordinates exist, if not fetch from renewal
+    // SECURITY: Fetch renewal and verify user authorization (role/department/assignment)
     const { rows: renewalRows } = await db.query(
-      `SELECT client_latitude, client_longitude, client_name FROM renewals WHERE id = $1`,
+      `SELECT * FROM renewals WHERE id = $1 AND is_deleted = FALSE`,
       [renewal_id]
     );
 
     if (renewalRows.length === 0) {
       return res.status(404).json({ error: 'Renewal record not found' });
     }
+
+    if (!assertRecordVisible(renewalRows[0], req.user, res)) return;
 
     const resVisit = await db.query(
       `INSERT INTO visits (renewal_id, cst_id, status, start_latitude, start_longitude, start_time)
@@ -141,7 +160,7 @@ router.post('/start', authenticateToken, forbidFinance, async (req, res) => {
 });
 
 // POST /api/visits/:id/location - Send periodic tracking coordinates
-router.post('/:id/location', authenticateToken, forbidFinance, async (req, res) => {
+router.post('/:id/location', authenticateToken, async (req, res) => {
   const visitId = parseInt(req.params.id);
   const { latitude, longitude, accuracy } = req.body;
 
@@ -195,7 +214,7 @@ router.post('/:id/location', authenticateToken, forbidFinance, async (req, res) 
 });
 
 // POST /api/visits/:id/check-in - Perform client check-in & verification
-router.post('/:id/check-in', authenticateToken, forbidFinance, async (req, res) => {
+router.post('/:id/check-in', authenticateToken, async (req, res) => {
   const visitId = parseInt(req.params.id);
   const { latitude, longitude, notes, photo_data } = req.body;
 
@@ -221,6 +240,12 @@ router.post('/:id/check-in', authenticateToken, forbidFinance, async (req, res) 
 
     if (req.user.role === 'user' && visit.cst_id !== req.user.id) {
       return res.status(403).json({ error: 'Access Denied: You cannot check-in for another executive.' });
+    }
+
+    // Validate photo format and size
+    const photoValidation = validatePhotoData(photo_data);
+    if (!photoValidation.valid) {
+      return res.status(400).json({ error: photoValidation.error });
     }
 
     // Proximity check is removed per user request (they do not have pre-set client coordinates)
@@ -274,7 +299,7 @@ router.post('/:id/check-in', authenticateToken, forbidFinance, async (req, res) 
 });
 
 // POST /api/visits/:id/notes - Save draft notes and photo data in real-time
-router.post('/:id/notes', authenticateToken, forbidFinance, async (req, res) => {
+router.post('/:id/notes', authenticateToken, async (req, res) => {
   const visitId = parseInt(req.params.id);
   const { notes, photo_data } = req.body;
 
@@ -295,6 +320,12 @@ router.post('/:id/notes', authenticateToken, forbidFinance, async (req, res) => 
 
     if (req.user.role === 'user' && visit.cst_id !== req.user.id) {
       return res.status(403).json({ error: 'Access Denied: You cannot update notes for another executive.' });
+    }
+
+    // Validate photo format and size
+    const photoValidation = validatePhotoData(photo_data);
+    if (!photoValidation.valid) {
+      return res.status(400).json({ error: photoValidation.error });
     }
 
     const storedPhotoData = photo_data !== undefined ? await resolvePhotoForStorage(visitId, photo_data) : null;
@@ -325,7 +356,7 @@ router.post('/:id/notes', authenticateToken, forbidFinance, async (req, res) => 
 
 
 // POST /api/visits/:id/check-out - Complete visit session
-router.post('/:id/check-out', authenticateToken, forbidFinance, async (req, res) => {
+router.post('/:id/check-out', authenticateToken, async (req, res) => {
   const visitId = parseInt(req.params.id);
 
   try {
@@ -348,6 +379,13 @@ router.post('/:id/check-out', authenticateToken, forbidFinance, async (req, res)
     }
 
     const { notes, photo_data } = req.body;
+
+    // Validate photo format and size
+    const photoValidation = validatePhotoData(photo_data);
+    if (!photoValidation.valid) {
+      return res.status(400).json({ error: photoValidation.error });
+    }
+
     const storedPhotoData = photo_data !== undefined ? await resolvePhotoForStorage(visitId, photo_data) : null;
 
     await db.query(
@@ -392,13 +430,13 @@ router.post('/:id/check-out', authenticateToken, forbidFinance, async (req, res)
 // GET /api/visits/admin/active - Fetch list of active/ongoing visits (Admin)
 router.get('/admin/active', authenticateToken, requireAdmin, async (req, res) => {
   try {
-    // PERF: was `v.*`, which includes visits.photo_data (base64 image TEXT,
-    // can be multi-MB per row). This list can return every org-wide
-    // active/checked-in visit at once with no cap — dragging every one of
-    // their photos over the wire on every poll of this endpoint, even though
-    // the admin overview only ever renders name/status/location. The single-
-    // visit detail route below (GET /admin/history/:id) still returns the
-    // photo, where it's actually needed.
+    let whereClause = 'WHERE v.status IN (\'active\', \'checked_in\')';
+    const params = [];
+    if (req.user.role === 'dept_admin') {
+      params.push(req.user.departmentId);
+      whereClause += ` AND (u.department_id = $${params.length} OR r.department_id = $${params.length})`;
+    }
+
     const { rows } = await db.query(`
       SELECT v.id, v.renewal_id, v.cst_id, v.status, v.start_time, v.arrival_time,
              v.check_in_time, v.check_out_time, v.start_latitude, v.start_longitude,
@@ -413,9 +451,9 @@ router.get('/admin/active', authenticateToken, requireAdmin, async (req, res) =>
       FROM visits v
       JOIN renewals r ON v.renewal_id = r.id
       JOIN users u ON v.cst_id = u.id
-      WHERE v.status IN ('active', 'checked_in')
+      ${whereClause}
       ORDER BY v.start_time DESC
-    `);
+    `, params);
     res.json(rows);
   } catch (err) {
     console.error('Error fetching admin active visits:', err);
@@ -428,9 +466,6 @@ router.get('/admin/history', authenticateToken, requireAdmin, async (req, res) =
   const { cst_id, renewal_id, start_date, end_date, client_reached, status } = req.query;
 
   try {
-    // PERF: same issue as GET /admin/active — this is a filtered history
-    // table view (up to 100 rows/page); `v.*` meant up to 100 base64 photos
-    // in a single response for a page that only renders a summary table.
     let query = `
       SELECT v.id, v.renewal_id, v.cst_id, v.status, v.start_time, v.arrival_time,
              v.check_in_time, v.check_out_time, v.start_latitude, v.start_longitude,
@@ -445,6 +480,12 @@ router.get('/admin/history', authenticateToken, requireAdmin, async (req, res) =
     `;
     const params = [];
     let pIdx = 1;
+
+    if (req.user.role === 'dept_admin') {
+      query += ` AND (u.department_id = $${pIdx} OR r.department_id = $${pIdx})`;
+      params.push(req.user.departmentId);
+      pIdx += 1;
+    }
 
     if (cst_id && String(cst_id).trim()) {
       const trimmed = String(cst_id).trim();
@@ -496,8 +537,8 @@ router.get('/admin/history/:id', authenticateToken, requireAdmin, async (req, re
 
   try {
     const { rows: visitRows } = await db.query(`
-      SELECT v.*, r.client_name, r.service, r.client_latitude, r.client_longitude,
-             u.full_name as cst_name, u.email as cst_email
+      SELECT v.*, r.client_name, r.service, r.client_latitude, r.client_longitude, r.department_id as renewal_dept_id,
+             u.full_name as cst_name, u.email as cst_email, u.department_id as user_dept_id
       FROM visits v
       JOIN renewals r ON v.renewal_id = r.id
       JOIN users u ON v.cst_id = u.id
@@ -506,6 +547,14 @@ router.get('/admin/history/:id', authenticateToken, requireAdmin, async (req, re
 
     if (visitRows.length === 0) {
       return res.status(404).json({ error: 'Visit record not found.' });
+    }
+
+    if (req.user.role === 'dept_admin') {
+      const userDept = visitRows[0].user_dept_id;
+      const renewalDept = visitRows[0].renewal_dept_id;
+      if (userDept !== req.user.departmentId && renewalDept !== req.user.departmentId) {
+        return res.status(403).json({ error: 'Access Denied: You do not have access to visits outside your department.' });
+      }
     }
 
     const { rows: locationRows } = await db.query(`
@@ -587,6 +636,37 @@ router.get('/admin/metrics', authenticateToken, requireAdmin, async (req, res) =
     });
   } catch (err) {
     console.error('Error fetching admin metrics:', err);
+    res.status(500).json({ error: 'Internal Server Error' });
+  }
+});
+
+// GET /api/visits/user-logins - Retrieve user login/logout IP geolocation records
+router.get('/user-logins', authenticateToken, async (req, res) => {
+  try {
+    let query = `
+      SELECT l.id, l.user_id, u.full_name, u.email, u.role,
+             l.action, l.ip_address, l.city, l.region, l.country,
+             l.latitude, l.longitude, l.isp, l.user_agent, l.created_at
+      FROM user_login_logs l
+      JOIN users u ON l.user_id = u.id
+      WHERE 1=1
+    `;
+    const params = [];
+
+    if (req.user.role === 'user') {
+      query += ` AND l.user_id = $1`;
+      params.push(req.user.id);
+    } else if (req.user.role === 'dept_admin') {
+      query += ` AND u.department_id = $1`;
+      params.push(req.user.departmentId);
+    }
+
+    query += ` ORDER BY l.created_at DESC LIMIT 100`;
+
+    const { rows } = await db.query(query, params);
+    res.json(rows);
+  } catch (err) {
+    console.error('Error fetching user login locations:', err);
     res.status(500).json({ error: 'Internal Server Error' });
   }
 });

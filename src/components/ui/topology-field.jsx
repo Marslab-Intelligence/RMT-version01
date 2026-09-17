@@ -399,9 +399,10 @@ const topologySource = `<!DOCTYPE html>
             requestAnimationFrame(animate);
             time += 1;
 
-            group.rotation.y = time * 0.0018;
+            // Slow, majestic planetary rotation
+            group.rotation.y = time * 0.00035;
             group.rotation.x = 0.2;
-            group.rotation.z = time * 0.0006;
+            group.rotation.z = time * 0.0001;
 
             hubMarkers.forEach(mesh => {
                 let p = mesh.userData;

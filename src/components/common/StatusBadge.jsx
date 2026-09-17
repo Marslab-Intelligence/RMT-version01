@@ -30,7 +30,7 @@ export default function StatusBadge({
   } else if (s === 'admin' || s === 'super_admin' || s === 'dept_admin') {
     colorClasses = 'bg-indigo-500/15 text-indigo-800 dark:text-indigo-300 border-indigo-500/30';
     dotColor = 'bg-indigo-500';
-  } else if (s === 'sales' || s === 'cst' || s === 'user') {
+  } else if (s === 'user') {
     colorClasses = 'bg-teal-500/15 text-teal-800 dark:text-teal-300 border-teal-500/30';
     dotColor = 'bg-teal-500';
   } else if (s === 'blue' || s === 'info') {

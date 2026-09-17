@@ -4,6 +4,7 @@ import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import db from '../db.js';
 import { authenticateToken } from '../middleware/auth.js';
+import { logUserSessionLocation } from '../utils/geoIp.js';
 import dotenv from 'dotenv';
 dotenv.config();
 
@@ -93,7 +94,11 @@ function setRefreshCookie(res, refreshToken) {
   res.cookie('rmt_refresh_token', refreshToken, {
     httpOnly: true,          // Not accessible by JavaScript
     secure: process.env.NODE_ENV === 'production' && process.env.FRONTEND_URL?.startsWith('https'), // HTTPS only if production domain is https
-    sameSite: 'lax',         // Allow top-level navigation within the app
+    sameSite: 'strict',      // Frontend always calls /api/auth/refresh via a same-origin
+                              // relative path (proxied in dev by vite.config.js, and served
+                              // under the same origin in production), so the browser never
+                              // needs to send this cookie cross-site — Strict is safe and
+                              // is the tightest setting available.
     maxAge: 10 * 365 * 24 * 60 * 60 * 1000, // 10 years in ms
     path: '/api/auth',       // Only sent to auth endpoints
   });
@@ -173,6 +178,9 @@ router.post('/login', async (req, res) => {
       VALUES ($1, 'login', 'user', $2)
     `, [user.id, `${user.full_name} logged in.`]);
 
+    // Track user login geolocation via application IP
+    logUserSessionLocation(user.id, 'login', req);
+
     setRefreshCookie(res, refreshToken);
 
     const scopeNames = await fetchScopeNames(user.department_id, user.category_id);
@@ -251,6 +259,9 @@ if (DEMO_MODE) {
         VALUES ($1, 'login', 'user', $2)
       `, [user.id, `${user.full_name} logged in via demo user switcher.`]);
 
+      // Track user login geolocation via application IP
+      logUserSessionLocation(user.id, 'login', req);
+
       setRefreshCookie(res, refreshToken);
 
       const scopeNames = await fetchScopeNames(user.department_id, user.category_id);
@@ -303,7 +314,21 @@ router.post('/refresh', async (req, res) => {
     );
 
     if (rows.length === 0) {
-      // Token reuse detected or already revoked — clear cookie
+      // Token reuse detected or already revoked. This is a strong signal that
+      // a previously-rotated (and thus already-revoked) refresh token is
+      // being replayed — e.g. an attacker got hold of an old token and used
+      // it after the legitimate client had already rotated past it. Treat
+      // this as a compromised token family: revoke every other active
+      // refresh token for this user so the stolen family is fully cut off,
+      // not just the one presented token.
+      try {
+        await db.query(
+          `UPDATE refresh_tokens SET revoked = 1 WHERE user_id = $1 AND revoked = 0`,
+          [decoded.id]
+        );
+      } catch (revokeErr) {
+        console.error('[Refresh reuse — revoke-all error]:', revokeErr.message);
+      }
       res.clearCookie('rmt_refresh_token', { path: '/api/auth' });
       return res.status(401).json({ error: 'Refresh token is invalid or has been revoked.' });
     }
@@ -384,6 +409,10 @@ router.post('/logout', async (req, res) => {
   if (incomingRefreshToken) {
     try {
       const tokenHash = crypto.createHash('sha256').update(incomingRefreshToken).digest('hex');
+      const { rows } = await db.query(`SELECT user_id FROM refresh_tokens WHERE token_hash = $1`, [tokenHash]);
+      if (rows.length > 0) {
+        logUserSessionLocation(rows[0].user_id, 'logout', req);
+      }
       await db.query(`UPDATE refresh_tokens SET revoked = 1 WHERE token_hash = $1`, [tokenHash]);
       console.log('🔐 Refresh token revoked on logout.');
     } catch (err) {

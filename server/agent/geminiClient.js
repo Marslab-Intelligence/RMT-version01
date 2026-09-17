@@ -71,6 +71,27 @@ const PER_MINUTE_REQUEST_LIMIT = parseInt(
   10
 );
 
+// No exported call here waits forever: the Gemini SDK has no built-in
+// request timeout, so a slow/hung upstream call would otherwise hold a
+// request (or a daily-sweep iteration) open indefinitely. 30s is generous for
+// these short classification/drafting prompts but still bounded.
+const GEMINI_TIMEOUT_MS = parseInt(process.env.AGENT_GEMINI_TIMEOUT_MS || '30000', 10);
+
+function withTimeout(promise, ms, label) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`Gemini API call timed out after ${Math.round(ms / 1000)}s${label ? ` (${label})` : ''}`));
+    }, ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+/** Lets callers tell a timeout apart from any other failure mode. */
+function classifyCallError(err) {
+  return /timed out/i.test(err?.message || '') ? 'timeout' : 'call_failed';
+}
+
 let client = null;
 let spendToday = 0;
 let requestsToday = 0;
@@ -145,7 +166,7 @@ export async function classifyIntent({ prompt, allowedTools, fallbackTool }) {
   const c = gate.client;
 
   try {
-    const response = await c.models.generateContent({
+    const response = await withTimeout(c.models.generateContent({
       model: MODEL_FLASH,
       contents: prompt,
       config: {
@@ -167,18 +188,23 @@ export async function classifyIntent({ prompt, allowedTools, fallbackTool }) {
         maxOutputTokens: 300,
         thinkingConfig: { thinkingBudget: 0 }, // classification needs no reasoning, keep it cheap
       },
-    });
+    }), GEMINI_TIMEOUT_MS, 'classifyIntent');
 
     trackUsage(MODEL_FLASH, response.usageMetadata);
 
     if (!response.text) return { ok: false, reason: 'empty_response' };
-    const parsed = JSON.parse(response.text.trim());
+    let parsed;
+    try {
+      parsed = JSON.parse(response.text.trim());
+    } catch (parseErr) {
+      return { ok: false, reason: 'malformed_response', error: parseErr.message };
+    }
     if (!allowedTools.includes(parsed.toolName)) {
       return { ok: false, reason: 'tool_not_allowed', raw: parsed.toolName };
     }
     return { ok: true, toolName: parsed.toolName, params: parsed.params || {} };
   } catch (err) {
-    return { ok: false, reason: 'call_failed', error: err.message };
+    return { ok: false, reason: classifyCallError(err), error: err.message };
   }
 }
 
@@ -199,7 +225,7 @@ export async function extractFieldEdits({ utterance, allowedFields, enums = {}, 
     .join('\n');
 
   try {
-    const response = await c.models.generateContent({
+    const response = await withTimeout(c.models.generateContent({
       model: MODEL_FLASH,
       contents: `Current record (for context, e.g. to know a phone number is actually changing): ${JSON.stringify(currentRecord || {})}\n\nInstruction: ${utterance}`,
       config: {
@@ -213,12 +239,17 @@ export async function extractFieldEdits({ utterance, allowedFields, enums = {}, 
         maxOutputTokens: 400,
         thinkingConfig: { thinkingBudget: 0 },
       },
-    });
+    }), GEMINI_TIMEOUT_MS, 'extractFieldEdits');
 
     trackUsage(MODEL_FLASH, response.usageMetadata);
 
     if (!response.text) return { ok: false, reason: 'empty_response' };
-    const parsed = JSON.parse(response.text.trim());
+    let parsed;
+    try {
+      parsed = JSON.parse(response.text.trim());
+    } catch (parseErr) {
+      return { ok: false, reason: 'malformed_response', error: parseErr.message };
+    }
     if (!Array.isArray(parsed)) return { ok: false, reason: 'malformed_response' };
 
     // Defense in depth: even though the prompt says field-only, still drop
@@ -226,7 +257,7 @@ export async function extractFieldEdits({ utterance, allowedFields, enums = {}, 
     const edits = parsed.filter((e) => e && allowedFields.includes(e.field) && e.value !== undefined);
     return { ok: true, edits };
   } catch (err) {
-    return { ok: false, reason: 'call_failed', error: err.message };
+    return { ok: false, reason: classifyCallError(err), error: err.message };
   }
 }
 
@@ -245,7 +276,7 @@ export async function draftOutreach({ clientName, service, uniqueId, renewalDate
     `Renewal date: ${renewalDate}\nContract value: ₹${value.toLocaleString('en-IN')}\nDays left: ${daysLeft}`;
 
   try {
-    const response = await c.models.generateContent({
+    const response = await withTimeout(c.models.generateContent({
       model: MODEL_PRO,
       contents: facts,
       config: {
@@ -256,7 +287,7 @@ export async function draftOutreach({ clientName, service, uniqueId, renewalDate
         maxOutputTokens: 500,
         thinkingConfig: { thinkingBudget: 0 }, // short templated prose, no reasoning depth needed
       },
-    });
+    }), GEMINI_TIMEOUT_MS, 'draftOutreach');
 
     trackUsage(MODEL_PRO, response.usageMetadata);
 
@@ -267,7 +298,7 @@ export async function draftOutreach({ clientName, service, uniqueId, renewalDate
     // to trust literally.
     return { ok: true, text: response.text.trim(), model: MODEL_PRO };
   } catch (err) {
-    return { ok: false, reason: 'call_failed', error: err.message };
+    return { ok: false, reason: classifyCallError(err), error: err.message };
   }
 }
 
@@ -285,7 +316,7 @@ export async function explainRiskScore({ score, tier, factors }) {
   const factorList = factors.map((f) => `- ${f.note}`).join('\n');
 
   try {
-    const response = await c.models.generateContent({
+    const response = await withTimeout(c.models.generateContent({
       model: MODEL_PRO,
       contents: `Risk tier: ${tier} (${score}/100)\nFactors:\n${factorList}`,
       config: {
@@ -294,14 +325,14 @@ export async function explainRiskScore({ score, tier, factors }) {
         maxOutputTokens: 150,
         thinkingConfig: { thinkingBudget: 0 },
       },
-    });
+    }), GEMINI_TIMEOUT_MS, 'explainRiskScore');
 
     trackUsage(MODEL_PRO, response.usageMetadata);
 
     if (!response.text || !response.text.trim()) return { ok: false, reason: 'empty_response' };
     return { ok: true, text: response.text.trim() };
   } catch (err) {
-    return { ok: false, reason: 'call_failed', error: err.message };
+    return { ok: false, reason: classifyCallError(err), error: err.message };
   }
 }
 
@@ -313,15 +344,28 @@ export async function explainRiskScore({ score, tier, factors }) {
  * against its own allow-list before compiling anything; this function's
  * output is a proposal, never trusted directly.
  */
-const QUERY_SPEC_SCHEMA_DESC = `Available columns on the renewals table: unique_id, client_name, service, ` +
-  `renewal_date, value, owner, client_email, sales_email, contact_number, status (Active/Pending Renewal/` +
-  `Renewed/Expired), follow_up_status, follow_up_remarks, renewal_confirmation, expiry_reason, invoice_status ` +
-  `(Sent/Not), invoice_number, invoice_value, invoice_sent_date, plan_period, plan_duration, product, ` +
-  `description, quantity, purchase_cost, total_purchase_cost, sales_cost, total_sales_cost, profit, vendor, ` +
-  `entity, payment_state (unpaid/partially_paid/paid/overdue/disputed/unknown), payment_status, payment_amount, ` +
-  `payment_received_date, quotation_number, created_at, updated_at.
+// Kept in exact sync with queryEngine.js's COLUMNS/AGGREGATE_FNS/OPERATORS
+// allow-lists on purpose — the model should never have to guess at a column
+// name it can't actually use, and every name listed here MUST already be in
+// queryEngine.js's COLUMNS set (queryEngine.js re-validates independently
+// regardless, but a prompt that omits a real, allowed column just means the
+// model quietly can't use it, which is its own kind of wrong answer).
+const QUERY_SPEC_SCHEMA_DESC = `Available columns on the renewals table (never use one outside this list): ` +
+  `id, unique_id, client_name, service, renewal_date, value, owner, client_email, sales_email, contact_number, ` +
+  `reference_id, status (Active/Pending Renewal/Renewed/Expired), locked, follow_up_status, follow_up_remarks, ` +
+  `day_30_sent/day_20_sent/day_15_sent/day_10_sent/day_5_sent/day_3_sent/day_0_sent (Yes/No — whether that ` +
+  `reminder rung has been sent to the client), sales_15_sent/sales_5_sent/sales_3_sent (Yes/No — internal sales ` +
+  `reminders), renewal_confirmation (pending/reminder_sent/quote_sent/awaiting_client_approval/renewed/` +
+  `cancelled/lost), edit_status, edit_reason, expiry_reason, invoice_status (Sent/Not), invoice_number, ` +
+  `invoice_value, invoice_sent_date, invoice_type, plan_period (monthly_plan/quarterly_plan/halfly_plan/` +
+  `yearly_plan), plan_duration, product, description, quantity, purchase_cost, total_purchase_cost, sales_cost, ` +
+  `total_sales_cost, profit, vendor, entity, payment_state (unpaid/partially_paid/paid/overdue/disputed/` +
+  `unknown), payment_status, payment_amount, payment_received_date, last_reminder_sent_date, quotation_number, ` +
+  `department_id, category_id, stop_email (true/false), created_at, updated_at.
 
-Reply with ONLY a JSON object, no prose, matching this shape:
+Available aggregate functions: COUNT, SUM, AVG, MIN, MAX. Available where operators: =, !=, >, <, >=, <=, LIKE, IN.
+
+Reply with ONLY a JSON object, no prose, no markdown code fences, matching this exact shape:
 {
   "select": ["column", ...],            // omit for a sensible default projection
   "aggregate": [{"fn": "COUNT|SUM|AVG|MIN|MAX", "column": "column or * for COUNT", "as": "alias"}],
@@ -331,37 +375,80 @@ Reply with ONLY a JSON object, no prose, matching this shape:
   "limit": <integer, max 100>
 }
 
-Only ever use column names from the list above — never invent one. If the question cannot be answered with
-these columns (e.g. it asks about something not tracked here), reply with exactly {"unanswerable": true,
-"reason": "<short reason>"} instead.`;
+Examples of well-formed replies:
+Q: "How many active renewals do we have?"
+A: {"aggregate": [{"fn": "COUNT", "column": "*", "as": "count"}], "where": [{"field": "status", "op": "=", "value": "Active"}]}
 
-export async function generateQuerySpec(question) {
+Q: "Total contract value owned by Priya"
+A: {"aggregate": [{"fn": "SUM", "column": "value", "as": "total_value"}], "where": [{"field": "owner", "op": "=", "value": "Priya"}]}
+
+Q: "Break down renewal count and value by vendor"
+A: {"select": ["vendor"], "aggregate": [{"fn": "COUNT", "column": "*", "as": "count"}, {"fn": "SUM", "column": "value", "as": "total_value"}], "groupBy": ["vendor"], "orderBy": {"field": "total_value", "direction": "DESC"}}
+
+Q: "Which clients still have an unpaid invoice over 50000?"
+A: {"select": ["client_name", "unique_id", "invoice_value"], "where": [{"field": "payment_state", "op": "=", "value": "unpaid"}, {"field": "invoice_value", "op": ">", "value": 50000}]}
+
+Only ever use column names from the list above — never invent one, and never guess a plausible-sounding name
+that isn't listed. If the question cannot be answered with these columns (e.g. it asks about something not
+tracked here, such as a table this schema doesn't cover), reply with exactly {"unanswerable": true, "reason":
+"<short reason>"} instead of guessing. If the question is genuinely ambiguous — it could reasonably map to two
+different columns or filters and answering the wrong one would mislead the user (e.g. "show me the important
+ones" or "the recent clients" with no definition of important/recent) — reply with exactly
+{"needs_clarification": true, "question": "<one short, specific clarifying question>"} instead of picking an
+interpretation. Do not use needs_clarification merely because a question is broad or requires several filters —
+only when it is genuinely underspecified in a way that would change the answer.`;
+
+export async function generateQuerySpec(question, _retryHint) {
   const gate = gateStatus();
   if (gate.blocked) return { ok: false, reason: gate.reason };
   const c = gate.client;
 
+  const systemInstruction = _retryHint ? `${QUERY_SPEC_SCHEMA_DESC}\n\n${_retryHint}` : QUERY_SPEC_SCHEMA_DESC;
+
   try {
-    const response = await c.models.generateContent({
+    const response = await withTimeout(c.models.generateContent({
       model: MODEL_PRO,
       contents: question,
       config: {
-        systemInstruction: QUERY_SPEC_SCHEMA_DESC,
+        systemInstruction,
         responseMimeType: 'application/json',
         maxOutputTokens: 600,
         thinkingConfig: { thinkingBudget: 0 },
       },
-    });
+    }), GEMINI_TIMEOUT_MS, 'generateQuerySpec');
 
     trackUsage(MODEL_PRO, response.usageMetadata);
 
     if (!response.text) return { ok: false, reason: 'empty_response' };
-    const parsed = JSON.parse(response.text.trim());
+
+    let parsed;
+    try {
+      parsed = JSON.parse(response.text.trim());
+    } catch (parseErr) {
+      // Bounded single retry (never more, matching agentRunner's own MAX_STEPS
+      // circuit-breaker philosophy) — sometimes a model reply is nearly valid
+      // JSON (e.g. wrapped in a markdown fence despite the instruction); one
+      // stricter reminder often fixes it without spending a whole extra
+      // user-facing round trip on an honest "I couldn't answer that".
+      if (!_retryHint) {
+        return generateQuerySpec(
+          question,
+          'REMINDER: your previous reply was not valid JSON and could not be parsed. Return ONLY a single ' +
+          'raw JSON object matching the exact shape above — no markdown code fences, no prose before or after it.'
+        );
+      }
+      return { ok: false, reason: 'malformed_response', error: parseErr.message };
+    }
+
     if (parsed.unanswerable) {
       return { ok: false, reason: 'unanswerable', explanation: parsed.reason || 'Not something I can look up.' };
     }
+    if (parsed.needs_clarification) {
+      return { ok: false, reason: 'needs_clarification', explanation: parsed.question || 'Could you clarify your question?' };
+    }
     return { ok: true, spec: parsed };
   } catch (err) {
-    return { ok: false, reason: 'call_failed', error: err.message };
+    return { ok: false, reason: classifyCallError(err), error: err.message };
   }
 }
 
@@ -381,7 +468,7 @@ export async function rephraseDataQuestion({ originalQuestion, priorAttempts = [
   const c = gate.client;
 
   try {
-    const response = await c.models.generateContent({
+    const response = await withTimeout(c.models.generateContent({
       model: MODEL_FLASH,
       contents: `Original question: "${originalQuestion}"\n` +
         `Interpretations already tried and unsuccessful: ${priorAttempts.length ? priorAttempts.join('; ') : 'none'}`,
@@ -394,14 +481,14 @@ export async function rephraseDataQuestion({ originalQuestion, priorAttempts = [
         maxOutputTokens: 120,
         thinkingConfig: { thinkingBudget: 0 },
       },
-    });
+    }), GEMINI_TIMEOUT_MS, 'rephraseDataQuestion');
 
     trackUsage(MODEL_FLASH, response.usageMetadata);
 
     if (!response.text || !response.text.trim()) return { ok: false, reason: 'empty_response' };
     return { ok: true, question: response.text.trim() };
   } catch (err) {
-    return { ok: false, reason: 'call_failed', error: err.message };
+    return { ok: false, reason: classifyCallError(err), error: err.message };
   }
 }
 

@@ -153,6 +153,17 @@ export async function executeNaturalLanguageMutation(mutation, user) {
 
   const { id } = mutation.target;
 
+  // SECURITY: Verify record existence and enforce RBAC v2 row scoping
+  // Prevents IDOR where an attacker sends a craft mutation target id directly to /api/agent/nl-edit/confirm
+  const { rows: recordRows } = await db.query('SELECT * FROM renewals WHERE id = $1 AND is_deleted = FALSE', [id]);
+  if (recordRows.length === 0) {
+    throw new Error('Target renewal record not found.');
+  }
+  const renewalRecord = recordRows[0];
+  if (!isRecordVisibleToUser(renewalRecord, user)) {
+    throw new Error('Access denied: You do not have permission to modify this renewal record.');
+  }
+
   for (const change of mutation.changes) {
     if (!EDITABLE_FIELDS_ALLOWLIST.has(change.field)) {
       throw new Error(`Field ${change.field} is not in the editable allow-list.`);

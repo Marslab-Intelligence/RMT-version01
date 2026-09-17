@@ -109,7 +109,7 @@ export default function ClientDetails() {
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [activeTab, setActiveTab] = useState('overview');
 
-  const canEdit = user?.role === 'user' || user?.role === 'cst' || user?.role === 'super_admin' || user?.role === 'dept_admin';
+  const canEdit = user?.role === 'user' || user?.role === 'super_admin' || user?.role === 'dept_admin';
 
   const fetchClient = useCallback(async () => {
     if (!token) return;

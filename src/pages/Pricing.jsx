@@ -506,42 +506,30 @@ export default function Pricing() {
       {/* ── HEADER WITH ACTIONS ── */}
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2.5">
-            <span className={`p-2.5 rounded-2xl border shadow-xs ${
-              isRegularUser
-                ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
-                : isDeptAdmin
-                ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20'
-                : 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/20'
-            }`}>
-              <Tag className="w-6 h-6" />
+          <div className="flex items-center gap-3">
+            <span className="p-3 rounded-2xl glass-tile-primary shadow-sm flex items-center justify-center">
+              <Tag className="w-6 h-6 text-[var(--accent-primary)]" />
             </span>
             <div>
               <div className="flex items-center gap-2">
-                <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider ${
-                  isRegularUser
-                    ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
-                    : isDeptAdmin
-                    ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20'
-                    : 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20'
-                }`}>
+                <span className="glass-pill glass-pill-primary text-[10.5px] uppercase tracking-wider font-extrabold">
                   {isRegularUser ? (
-                    <ShieldCheck className="w-3 h-3" />
+                    <ShieldCheck className="w-3.5 h-3.5" />
                   ) : isDeptAdmin ? (
-                    <Building2 className="w-3 h-3" />
+                    <Building2 className="w-3.5 h-3.5" />
                   ) : (
-                    <Sparkles className="w-3 h-3" />
+                    <Sparkles className="w-3.5 h-3.5" />
                   )}
                   {scopeBadgeText}
                 </span>
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                <span className="w-2 h-2 rounded-full bg-[var(--accent-success)] animate-pulse shadow-xs" />
               </div>
-              <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-[var(--text-primary)] mt-1">
+              <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-[var(--text-primary)] mt-1.5">
                 {pageTitle}
               </h1>
             </div>
           </div>
-          <p className="mt-1.5 text-xs sm:text-sm text-[var(--text-secondary)]">
+          <p className="mt-2 text-xs sm:text-sm text-[var(--text-secondary)] font-medium">
             {pageSubtitle}
           </p>
         </div>
@@ -584,14 +572,14 @@ export default function Pricing() {
 
       {/* ── EXECUTIVE DATA ANALYTICAL DASHBOARD ── */}
       {analytics && (
-        <div className="glass p-6 sm:p-7 space-y-6 relative overflow-hidden border border-[var(--glass-border)] shadow-lg rounded-2xl">
+        <div className="glass-panel p-6 sm:p-7 space-y-6 relative overflow-hidden">
           
           {/* Top Banner: Profit/Loss Status + Key Metrics */}
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5 pb-5 border-b border-[var(--glass-border)]">
-            <div className="space-y-1.5">
-              <div className="flex items-center gap-2">
-                <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider ${
-                  analytics.is_profitable ? 'badge-success' : 'badge-danger'
+            <div className="space-y-2">
+              <div className="flex items-center gap-2.5">
+                <span className={`glass-pill ${
+                  analytics.is_profitable ? 'glass-pill-success' : 'glass-pill-danger'
                 }`}>
                   {analytics.is_profitable ? <CheckCircle2 className="w-3.5 h-3.5" /> : <AlertTriangle className="w-3.5 h-3.5" />}
                   {analytics.status_label || 'Profitable'}
@@ -600,19 +588,19 @@ export default function Pricing() {
                   • {analytics.active_contracts_count || 0} active contract{analytics.active_contracts_count === 1 ? '' : 's'} tracked
                 </span>
               </div>
-              <h2 className="text-xl sm:text-2xl font-black text-[var(--text-primary)] flex items-center gap-2">
-                <Sparkles className="w-5 h-5 text-indigo-500" />
+              <h2 className="text-xl sm:text-2xl font-black text-[var(--text-primary)] flex items-center gap-2.5">
+                <Sparkles className="w-5 h-5 text-[var(--accent-primary)]" />
                 {sectionSummaryTitle}
               </h2>
             </div>
 
             {/* Prominent High-Impact KPI Badges */}
-            <div className="flex items-center gap-4 p-2.5 sm:p-3 rounded-2xl glass-subtle border border-[var(--glass-border)] shadow-xs">
+            <div className="flex items-center gap-4 p-3 rounded-2xl glass-tile shadow-xs">
               <div className="px-3">
                 <p className="text-[10px] font-extrabold text-[var(--text-muted)] uppercase tracking-wider">Net Margin</p>
                 <div className="flex items-center gap-1.5 mt-0.5">
-                  <TrendingUp className="w-4 h-4 text-emerald-500" />
-                  <p className="text-xl sm:text-2xl font-black text-emerald-600 dark:text-emerald-400">
+                  <TrendingUp className="w-4 h-4 text-[var(--accent-success)]" />
+                  <p className="text-xl sm:text-2xl font-black text-[var(--accent-success)]">
                     +{analytics.net_margin_percent}%
                   </p>
                 </div>
@@ -628,15 +616,15 @@ export default function Pricing() {
           </div>
 
           {/* AI / Non-Technical Business Takeaway Callout */}
-          <div className="p-4 rounded-2xl flex items-start gap-3.5 border border-indigo-500/20 bg-indigo-50/50 dark:bg-indigo-950/20 shadow-xs">
-            <div className="p-2 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex-shrink-0 mt-0.5">
+          <div className="glass-callout flex items-start gap-3.5">
+            <div className="p-2 rounded-xl bg-[var(--glass-tint-primary)] text-[var(--accent-primary)] border border-[var(--glass-border-tint-primary)] flex-shrink-0 mt-0.5">
               <Sparkles className="w-4 h-4" />
             </div>
             <div className="text-xs sm:text-sm leading-relaxed space-y-1">
-              <span className="font-extrabold text-indigo-900 dark:text-indigo-300">
+              <span className="font-extrabold text-[var(--accent-primary)] tracking-wide">
                 {isRegularUser ? 'Service Takeaway:' : isDeptAdmin ? 'Department Takeaway:' : 'Executive Takeaway:'}
               </span>
-              <p className="text-slate-700 dark:text-slate-300 font-medium">
+              <p className="text-[var(--text-secondary)] font-medium">
                 {analytics.executive_summary}
               </p>
             </div>
@@ -646,10 +634,10 @@ export default function Pricing() {
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             
             {/* KPI 1: Total Portfolio Value */}
-            <div className="stat-card p-5 space-y-2 rounded-2xl border border-[var(--glass-border)] hover:border-indigo-400/40 transition-all">
+            <div className="glass-tile-primary p-5 space-y-2.5 rounded-2xl">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-bold text-[var(--text-muted)] uppercase tracking-wider">Portfolio Revenue</span>
-                <span className="p-1.5 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400">
+                <span className="p-2 rounded-xl bg-[var(--glass-tint-primary)] text-[var(--accent-primary)] border border-[var(--glass-border-tint-primary)]">
                   <DollarSign className="w-4 h-4" />
                 </span>
               </div>
@@ -657,18 +645,18 @@ export default function Pricing() {
                 <p className="text-xl sm:text-2xl font-black text-[var(--text-primary)] tracking-tight">
                   {formatINR(analytics.total_revenue)}
                 </p>
-                <div className="flex items-center gap-1.5 mt-1 text-[11px] text-[var(--text-secondary)] font-semibold">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                <div className="flex items-center gap-1.5 mt-1.5 text-[11px] text-[var(--text-secondary)] font-semibold">
+                  <span className="w-2 h-2 rounded-full bg-[var(--accent-primary)]" />
                   <span>{analytics.active_contracts_count} Active Contracts</span>
                 </div>
               </div>
             </div>
 
             {/* KPI 2: Total Purchase Cost */}
-            <div className="stat-card p-5 space-y-2 rounded-2xl border border-[var(--glass-border)] hover:border-amber-400/40 transition-all">
+            <div className="glass-tile-warning p-5 space-y-2.5 rounded-2xl">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-bold text-[var(--text-muted)] uppercase tracking-wider">Procurement Cost</span>
-                <span className="p-1.5 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400">
+                <span className="p-2 rounded-xl bg-[var(--glass-tint-warning)] text-[var(--accent-warning)] border border-[var(--glass-border-tint-warning)]">
                   <Building2 className="w-4 h-4" />
                 </span>
               </div>
@@ -676,9 +664,9 @@ export default function Pricing() {
                 <p className="text-xl sm:text-2xl font-black text-[var(--text-primary)] tracking-tight">
                   {formatINR(analytics.total_purchase_cost)}
                 </p>
-                <div className="flex items-center gap-1.5 mt-1 text-[11px] text-[var(--text-secondary)] font-semibold">
+                <div className="flex items-center gap-1.5 mt-1.5 text-[11px] text-[var(--text-secondary)] font-semibold">
                   <span className="text-[var(--text-muted)]">Cost of Goods (COGS):</span>
-                  <span className="font-bold text-amber-600 dark:text-amber-400">
+                  <span className="font-bold text-[var(--accent-warning)]">
                     {Math.round((analytics.total_purchase_cost / (analytics.total_revenue || 1)) * 100)}%
                   </span>
                 </div>
@@ -686,38 +674,38 @@ export default function Pricing() {
             </div>
 
             {/* KPI 3: Catalog Avg ERP Margin */}
-            <div className="stat-card p-5 space-y-2 rounded-2xl border border-[var(--glass-border)] hover:border-emerald-400/40 transition-all">
+            <div className="glass-tile-success p-5 space-y-2.5 rounded-2xl">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-bold text-[var(--text-muted)] uppercase tracking-wider">Target Catalog Margin</span>
-                <span className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                <span className="p-2 rounded-xl bg-[var(--glass-tint-success)] text-[var(--accent-success)] border border-[var(--glass-border-tint-success)]">
                   <Percent className="w-4 h-4" />
                 </span>
               </div>
               <div>
-                <p className="text-xl sm:text-2xl font-black text-emerald-600 dark:text-emerald-400 tracking-tight">
+                <p className="text-xl sm:text-2xl font-black text-[var(--accent-success)] tracking-tight">
                   {analytics.catalog_avg_margin_percent}%
                 </p>
-                <div className="flex items-center gap-1.5 mt-1 text-[11px] text-[var(--text-secondary)] font-semibold">
-                  <CheckCircle2 className="w-3 h-3 text-emerald-500" />
+                <div className="flex items-center gap-1.5 mt-1.5 text-[11px] text-[var(--text-secondary)] font-semibold">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-[var(--accent-success)]" />
                   <span>ERP Baseline Target (Healthy)</span>
                 </div>
               </div>
             </div>
 
             {/* KPI 4: Expired Contract Risk */}
-            <div className="stat-card p-5 space-y-2 rounded-2xl border border-[var(--glass-border)] hover:border-rose-400/40 transition-all">
+            <div className="glass-tile-danger p-5 space-y-2.5 rounded-2xl">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-bold text-[var(--text-muted)] uppercase tracking-wider">Expired Churn Exposure</span>
-                <span className="p-1.5 rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400">
+                <span className="p-2 rounded-xl bg-[var(--glass-tint-danger)] text-[var(--accent-danger)] border border-[var(--glass-border-tint-danger)]">
                   <AlertTriangle className="w-4 h-4" />
                 </span>
               </div>
               <div>
-                <p className="text-xl sm:text-2xl font-black text-rose-600 dark:text-rose-400 tracking-tight">
+                <p className="text-xl sm:text-2xl font-black text-[var(--accent-danger)] tracking-tight">
                   {formatINR(analytics.total_loss_value)}
                 </p>
-                <div className="flex items-center gap-1.5 mt-1 text-[11px] text-[var(--text-secondary)] font-semibold">
-                  <span className="font-bold text-rose-500">{analytics.expired_contracts_count} accounts</span>
+                <div className="flex items-center gap-1.5 mt-1.5 text-[11px] text-[var(--text-secondary)] font-semibold">
+                  <span className="font-bold text-[var(--accent-danger)]">{analytics.expired_contracts_count} accounts</span>
                   <span>pending renewal</span>
                 </div>
               </div>
@@ -732,36 +720,36 @@ export default function Pricing() {
                 Portfolio Capital Allocation Spread:
               </span>
               <div className="flex items-center gap-4 text-[11px]">
-                <span className="flex items-center gap-1.5 font-bold text-emerald-600 dark:text-emerald-400">
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+                <span className="flex items-center gap-1.5 font-bold text-[var(--accent-success)]">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[var(--accent-success)]" />
                   Net Profit ({analytics.net_margin_percent}%) • {formatINR(analytics.total_profit)}
                 </span>
-                <span className="flex items-center gap-1.5 font-bold text-amber-600 dark:text-amber-400">
-                  <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
+                <span className="flex items-center gap-1.5 font-bold text-[var(--accent-warning)]">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[var(--accent-warning)]" />
                   Cost of Goods ({Math.round((analytics.total_purchase_cost / (analytics.total_revenue || 1)) * 100)}%) • {formatINR(analytics.total_purchase_cost)}
                 </span>
                 {analytics.total_loss_value > 0 && (
-                  <span className="flex items-center gap-1.5 font-bold text-rose-600 dark:text-rose-400">
-                    <span className="w-2.5 h-2.5 rounded-full bg-rose-500" />
+                  <span className="flex items-center gap-1.5 font-bold text-[var(--accent-danger)]">
+                    <span className="w-2.5 h-2.5 rounded-full bg-[var(--accent-danger)]" />
                     Expired At-Risk ({Math.round((analytics.total_loss_value / (analytics.total_revenue || 1)) * 100)}%) • {formatINR(analytics.total_loss_value)}
                   </span>
                 )}
               </div>
             </div>
             
-            <div className="h-3.5 w-full rounded-full overflow-hidden flex bg-slate-200/70 dark:bg-slate-800 p-0.5 border border-[var(--glass-border)] shadow-inner">
+            <div className="h-3.5 w-full rounded-full overflow-hidden flex glass-tile p-0.5 border border-[var(--glass-border)] shadow-inner">
               <div 
                 style={{ 
                   width: `${Math.min(100, Math.max(8, (analytics.total_profit / (analytics.total_revenue + analytics.total_loss_value || 1)) * 100))}%`
                 }} 
-                className="bg-emerald-500 rounded-l-full transition-all duration-500 hover:brightness-110 cursor-pointer" 
+                className="bg-[var(--accent-success)] rounded-l-full transition-all duration-500 hover:brightness-110 cursor-pointer" 
                 title={`Net Profit: ${formatINR(analytics.total_profit)} (${analytics.net_margin_percent}%)`}
               />
               <div 
                 style={{ 
                   width: `${Math.min(100, Math.max(8, (analytics.total_purchase_cost / (analytics.total_revenue + analytics.total_loss_value || 1)) * 100))}%`
                 }} 
-                className="bg-amber-500 transition-all duration-500 hover:brightness-110 cursor-pointer" 
+                className="bg-[var(--accent-warning)] transition-all duration-500 hover:brightness-110 cursor-pointer" 
                 title={`Procurement Cost: ${formatINR(analytics.total_purchase_cost)}`}
               />
               {analytics.total_loss_value > 0 && (
@@ -769,7 +757,7 @@ export default function Pricing() {
                   style={{ 
                     width: `${Math.min(100, (analytics.total_loss_value / (analytics.total_revenue + analytics.total_loss_value || 1)) * 100)}%`
                   }} 
-                  className="bg-rose-500 rounded-r-full transition-all duration-500 hover:brightness-110 cursor-pointer" 
+                  className="bg-[var(--accent-danger)] rounded-r-full transition-all duration-500 hover:brightness-110 cursor-pointer" 
                   title={`Expired Risk: ${formatINR(analytics.total_loss_value)}`}
                 />
               )}
@@ -782,58 +770,58 @@ export default function Pricing() {
       {/* ── STRATEGIC VENDOR PERFORMANCE SUMMARY CARDS ── */}
       {strategicHighlights && (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="p-4 rounded-2xl glass border border-emerald-500/20 flex items-center justify-between shadow-xs">
+          <div className="p-4 rounded-2xl glass-tile-success flex items-center justify-between shadow-xs">
             <div className="space-y-0.5">
-              <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--accent-success)]">
                 Top Margin Producer
               </span>
               <p className="text-base font-black text-[var(--text-primary)]">
                 {strategicHighlights.topMargin.vendor}
               </p>
-              <p className="text-xs text-[var(--text-secondary)]">
+              <p className="text-xs text-[var(--text-secondary)] font-medium">
                 {formatINR(strategicHighlights.topMargin.profit)} profit generated
               </p>
             </div>
             <div className="text-right">
-              <span className="inline-flex items-center px-2.5 py-1 rounded-xl text-xs font-black bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
+              <span className="glass-pill glass-pill-success font-black">
                 +{strategicHighlights.topMargin.margin_percent}% Margin
               </span>
             </div>
           </div>
 
-          <div className="p-4 rounded-2xl glass border border-blue-500/20 flex items-center justify-between shadow-xs">
+          <div className="p-4 rounded-2xl glass-tile-primary flex items-center justify-between shadow-xs">
             <div className="space-y-0.5">
-              <span className="text-[10px] font-extrabold uppercase tracking-wider text-blue-600 dark:text-blue-400">
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--accent-primary)]">
                 Volume Anchor Partner
               </span>
               <p className="text-base font-black text-[var(--text-primary)]">
                 {strategicHighlights.topRevenue.vendor}
               </p>
-              <p className="text-xs text-[var(--text-secondary)]">
+              <p className="text-xs text-[var(--text-secondary)] font-medium">
                 {formatINR(strategicHighlights.topRevenue.sales_cost)} sales value
               </p>
             </div>
             <div className="text-right">
-              <span className="inline-flex items-center px-2.5 py-1 rounded-xl text-xs font-black bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/30">
+              <span className="glass-pill glass-pill-primary font-black">
                 {strategicHighlights.topRevenue.share_percent}% Portfolio
               </span>
             </div>
           </div>
 
-          <div className="p-4 rounded-2xl glass border border-indigo-500/20 flex items-center justify-between shadow-xs">
+          <div className="p-4 rounded-2xl glass-tile-primary flex items-center justify-between shadow-xs">
             <div className="space-y-0.5">
-              <span className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--accent-primary)]">
                 Net Profit Driver
               </span>
               <p className="text-base font-black text-[var(--text-primary)]">
                 {strategicHighlights.topProfit.vendor}
               </p>
-              <p className="text-xs text-[var(--text-secondary)]">
+              <p className="text-xs text-[var(--text-secondary)] font-medium">
                 {strategicHighlights.topProfit.contracts} active accounts
               </p>
             </div>
             <div className="text-right">
-              <span className="inline-flex items-center px-2.5 py-1 rounded-xl text-xs font-black bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30">
+              <span className="glass-pill glass-pill-primary font-black">
                 {formatINR(strategicHighlights.topProfit.profit)}
               </span>
             </div>
@@ -848,65 +836,61 @@ export default function Pricing() {
           {/* Section Header with Graph Switching Toolbar */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-1">
             <div className="flex items-center gap-2">
-              <BarChart3 className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+              <BarChart3 className="w-5 h-5 text-[var(--accent-primary)]" />
               <h2 className="text-lg font-black text-[var(--text-primary)]">
                 Visual Analytics & Profitability Dynamics
               </h2>
             </div>
 
             {/* Interactive Graph Display Tabs & Sorter */}
-            <div className="flex items-center gap-2">
-              <div className="flex items-center glass-subtle p-1 rounded-xl border border-[var(--glass-border)]">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="glass-segmented">
                 <button
                   onClick={() => setChartMode('comparison')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${
-                    chartMode === 'comparison'
-                      ? 'bg-indigo-600 text-white shadow-xs'
-                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  className={`glass-segmented-item ${
+                    chartMode === 'comparison' ? 'glass-segmented-active' : ''
                   }`}
                   title="Revenue vs Cost vs Profit"
                 >
                   <BarChart3 className="w-3.5 h-3.5" />
-                  Financial Comparison
+                  <span>Financial Comparison</span>
                 </button>
 
                 <button
                   onClick={() => setChartMode('margin')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${
-                    chartMode === 'margin'
-                      ? 'bg-indigo-600 text-white shadow-xs'
-                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  className={`glass-segmented-item ${
+                    chartMode === 'margin' ? 'glass-segmented-active' : ''
                   }`}
                   title="Ranked Margin % Performance"
                 >
                   <TrendingUp className="w-3.5 h-3.5" />
-                  Margin % Ranking
+                  <span>Margin % Ranking</span>
                 </button>
               </div>
 
               {/* Sort selector */}
-              <div className="flex items-center glass-subtle p-1 rounded-xl border border-[var(--glass-border)] text-xs">
-                <span className="px-2 text-[var(--text-muted)] font-semibold">Sort:</span>
+              <div className="glass-segmented text-xs">
+                <span className="px-2 text-[var(--text-muted)] font-bold text-[11px]">Sort:</span>
                 <button
                   onClick={() => setChartSort('revenue')}
-                  className={`px-2.5 py-1 rounded-lg font-bold transition-all ${
-                    chartSort === 'revenue' ? 'bg-[var(--glass-surface-1)] text-[var(--text-primary)] shadow-xs' : 'text-[var(--text-muted)]'
+                  className={`glass-segmented-item ${
+                    chartSort === 'revenue' ? 'glass-segmented-active' : ''
                   }`}
                 >
                   Revenue
                 </button>
                 <button
                   onClick={() => setChartSort('profit')}
-                  className={`px-2.5 py-1 rounded-lg font-bold transition-all ${
-                    chartSort === 'profit' ? 'bg-[var(--glass-surface-1)] text-[var(--text-primary)] shadow-xs' : 'text-[var(--text-muted)]'
+                  className={`glass-segmented-item ${
+                    chartSort === 'profit' ? 'glass-segmented-active' : ''
                   }`}
                 >
                   Profit
                 </button>
                 <button
                   onClick={() => setChartSort('margin')}
-                  className={`px-2.5 py-1 rounded-lg font-bold transition-all ${
-                    chartSort === 'margin' ? 'bg-[var(--glass-surface-1)] text-[var(--text-primary)] shadow-xs' : 'text-[var(--text-muted)]'
+                  className={`glass-segmented-item ${
+                    chartSort === 'margin' ? 'glass-segmented-active' : ''
                   }`}
                 >
                   Margin %
@@ -918,18 +902,18 @@ export default function Pricing() {
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             
             {/* Chart 1: Main Financial Comparison or Margin % Ranking Bar Chart */}
-            <div className="lg:col-span-2 glass p-6 space-y-4 rounded-2xl border border-[var(--glass-border)] shadow-md">
+            <div className="lg:col-span-2 glass-panel p-6 space-y-4 rounded-2xl">
               <div className="flex items-center justify-between border-b border-[var(--glass-border)] pb-3">
                 <div>
                   <h3 className="text-sm font-extrabold text-[var(--text-primary)] flex items-center gap-2">
                     {chartMode === 'comparison' ? (
                       <>
-                        <Building2 className="w-4 h-4 text-indigo-500" />
+                        <Building2 className="w-4 h-4 text-[var(--accent-primary)]" />
                         Vendor Financial Matrix (Revenue vs Procurement Cost vs Profit)
                       </>
                     ) : (
                       <>
-                        <Award className="w-4 h-4 text-emerald-500" />
+                        <Award className="w-4 h-4 text-[var(--accent-success)]" />
                         Vendor Profit Margin % Performance (Highest to Lowest)
                       </>
                     )}
@@ -948,16 +932,16 @@ export default function Pricing() {
                     <BarChart data={chartVendorData} margin={{ top: 15, right: 10, left: -10, bottom: 25 }}>
                       <defs>
                         <linearGradient id="revenueGradient" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor="#611c69" stopOpacity={0.9} />
-                          <stop offset="100%" stopColor="#1d4ed8" stopOpacity={0.7} />
+                          <stop offset="0%" stopColor="rgb(var(--accent-primary-rgb))" stopOpacity={0.9} />
+                          <stop offset="100%" stopColor="rgb(var(--accent-primary-rgb))" stopOpacity={0.5} />
                         </linearGradient>
                         <linearGradient id="costGradient" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor="#f59e0b" stopOpacity={0.9} />
-                          <stop offset="100%" stopColor="#d97706" stopOpacity={0.7} />
+                          <stop offset="0%" stopColor="rgb(var(--accent-warning-rgb))" stopOpacity={0.9} />
+                          <stop offset="100%" stopColor="rgb(var(--accent-warning-rgb))" stopOpacity={0.5} />
                         </linearGradient>
                         <linearGradient id="profitGradient" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor="#10b981" stopOpacity={0.95} />
-                          <stop offset="100%" stopColor="#059669" stopOpacity={0.7} />
+                          <stop offset="0%" stopColor="rgb(var(--accent-success-rgb))" stopOpacity={0.95} />
+                          <stop offset="100%" stopColor="rgb(var(--accent-success-rgb))" stopOpacity={0.5} />
                         </linearGradient>
                       </defs>
                       <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" vertical={false} />
@@ -977,19 +961,19 @@ export default function Pricing() {
                         tickFormatter={(val) => val >= 100000 ? `₹${(val / 100000).toFixed(1)}L` : `₹${val}`}
                         tickLine={false}
                       />
-                      <Tooltip content={<CustomBarTooltip />} cursor={{ fill: 'rgba(99, 102, 241, 0.05)' }} />
+                      <Tooltip content={<CustomBarTooltip />} cursor={{ fill: 'rgba(var(--brand-rgb), 0.05)' }} />
                       <Legend 
                         wrapperStyle={{ paddingTop: 10, fontSize: '11px' }}
                         formatter={(value) => {
-                          if (value === 'sales_cost') return <span className="font-extrabold text-blue-600 dark:text-blue-400">Sales Cost (Revenue)</span>;
-                          if (value === 'purchase_cost') return <span className="font-extrabold text-amber-600 dark:text-amber-400">Purchase Cost</span>;
-                          if (value === 'profit') return <span className="font-extrabold text-emerald-600 dark:text-emerald-400">Net Profit</span>;
+                          if (value === 'sales_cost') return <span className="font-extrabold text-[var(--accent-primary)]">Sales Cost (Revenue)</span>;
+                          if (value === 'purchase_cost') return <span className="font-extrabold text-[var(--accent-warning)]">Purchase Cost</span>;
+                          if (value === 'profit') return <span className="font-extrabold text-[var(--accent-success)]">Net Profit</span>;
                           return value;
                         }}
                       />
-                      <Bar dataKey="sales_cost" name="sales_cost" fill="#611c69" radius={[6, 6, 0, 0]} maxBarSize={32} />
-                      <Bar dataKey="purchase_cost" name="purchase_cost" fill="#f59e0b" radius={[6, 6, 0, 0]} maxBarSize={32} />
-                      <Bar dataKey="profit" name="profit" fill="#10b981" radius={[6, 6, 0, 0]} maxBarSize={32} />
+                      <Bar dataKey="sales_cost" name="sales_cost" fill="url(#revenueGradient)" radius={[6, 6, 0, 0]} maxBarSize={32} />
+                      <Bar dataKey="purchase_cost" name="purchase_cost" fill="url(#costGradient)" radius={[6, 6, 0, 0]} maxBarSize={32} />
+                      <Bar dataKey="profit" name="profit" fill="url(#profitGradient)" radius={[6, 6, 0, 0]} maxBarSize={32} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
@@ -1028,7 +1012,7 @@ export default function Pricing() {
                         {[...chartVendorData].sort((a, b) => b.margin_percent - a.margin_percent).map((entry, index) => (
                           <Cell 
                             key={`margin-cell-${index}`} 
-                            fill={entry.margin_percent >= 20 ? '#10b981' : entry.margin_percent >= 10 ? '#611c69' : '#f59e0b'} 
+                            fill={entry.margin_percent >= 20 ? 'var(--accent-success)' : entry.margin_percent >= 10 ? 'var(--accent-primary)' : 'var(--accent-warning)'} 
                           />
                         ))}
                       </Bar>
@@ -1039,10 +1023,10 @@ export default function Pricing() {
             </div>
 
             {/* Chart 2: Vendor Portfolio Share Donut Chart with Center Metric */}
-            <div className="glass p-6 space-y-4 flex flex-col justify-between rounded-2xl border border-[var(--glass-border)] shadow-md">
+            <div className="glass-panel p-6 space-y-4 flex flex-col justify-between rounded-2xl">
               <div className="border-b border-[var(--glass-border)] pb-3">
                 <h3 className="text-sm font-extrabold text-[var(--text-primary)] flex items-center gap-2">
-                  <PieChartIcon className="w-4 h-4 text-indigo-500" />
+                  <PieChartIcon className="w-4 h-4 text-[var(--accent-primary)]" />
                   Portfolio Share Distribution
                 </h3>
                 <p className="text-[11px] text-[var(--text-muted)] font-semibold mt-0.5">
@@ -1120,18 +1104,18 @@ export default function Pricing() {
       <div className="space-y-3 pt-2">
         
         {/* Vendor Filter Pill Tabs with Counts */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 max-w-full no-scrollbar">
+        <div className="flex items-center gap-2 overflow-x-auto pb-1.5 max-w-full no-scrollbar">
           <button
             onClick={() => setSelectedVendor('all')}
-            className={`px-4 py-2 rounded-xl text-xs font-black whitespace-nowrap transition-all flex items-center gap-1.5 ${
+            className={`glass-pill text-xs whitespace-nowrap cursor-pointer transition-all ${
               selectedVendor === 'all'
-                ? 'bg-indigo-600 text-white shadow-md'
-                : 'glass-subtle text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--glass-border)]'
+                ? 'glass-pill-primary !font-black shadow-xs'
+                : 'glass-pill-neutral font-medium hover:border-[var(--glass-border)]'
             }`}
           >
             <span>All Vendors</span>
-            <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${
-              selectedVendor === 'all' ? 'bg-white/20 text-white' : 'bg-slate-200/80 dark:bg-slate-800 text-[var(--text-muted)]'
+            <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
+              selectedVendor === 'all' ? 'bg-[var(--accent-primary)] text-white' : 'bg-black/5 dark:bg-white/10 text-[var(--text-muted)]'
             }`}>
               {products.length}
             </span>
@@ -1141,15 +1125,15 @@ export default function Pricing() {
             <button
               key={v}
               onClick={() => setSelectedVendor(v)}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1.5 ${
+              className={`glass-pill text-xs whitespace-nowrap cursor-pointer transition-all ${
                 selectedVendor === v
-                  ? 'bg-indigo-600 text-white shadow-md'
-                  : 'glass-subtle text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--glass-border)]'
+                  ? 'glass-pill-primary !font-black shadow-xs'
+                  : 'glass-pill-neutral font-medium hover:border-[var(--glass-border)]'
               }`}
             >
               <span>{v}</span>
-              <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${
-                selectedVendor === v ? 'bg-white/20 text-white' : 'bg-slate-200/80 dark:bg-slate-800 text-[var(--text-muted)]'
+              <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
+                selectedVendor === v ? 'bg-[var(--accent-primary)] text-white' : 'bg-black/5 dark:bg-white/10 text-[var(--text-muted)]'
               }`}>
                 {vendorCounts[v] || 0}
               </span>
@@ -1161,65 +1145,49 @@ export default function Pricing() {
         <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3">
           
           {/* View Format Switcher */}
-          <div className="flex items-center glass-subtle p-1 rounded-xl border border-[var(--glass-border)] shadow-xs">
+          <div className="glass-segmented">
             <button
               onClick={() => setViewMode('all')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${
-                viewMode === 'all' 
-                  ? 'bg-indigo-600 text-white shadow-xs' 
-                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-              }`}
+              className={`glass-segmented-item ${viewMode === 'all' ? 'glass-segmented-active' : ''}`}
               title="Show Graphs + Table View"
             >
               <Sparkles className="w-3.5 h-3.5" />
-              All Views
+              <span>All Views</span>
             </button>
 
             <button
               onClick={() => setViewMode('graphs')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${
-                viewMode === 'graphs' 
-                  ? 'bg-indigo-600 text-white shadow-xs' 
-                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-              }`}
+              className={`glass-segmented-item ${viewMode === 'graphs' ? 'glass-segmented-active' : ''}`}
               title="Focus on Visual Graphs"
             >
               <BarChart3 className="w-3.5 h-3.5" />
-              Graphs Only
+              <span>Graphs Only</span>
             </button>
 
             <button
               onClick={() => setViewMode('table')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${
-                viewMode === 'table' 
-                  ? 'bg-indigo-600 text-white shadow-xs' 
-                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-              }`}
+              className={`glass-segmented-item ${viewMode === 'table' ? 'glass-segmented-active' : ''}`}
               title="Focus on Detailed Data Table"
             >
               <TableIcon className="w-3.5 h-3.5" />
-              Catalog Table
+              <span>Catalog Table</span>
             </button>
 
             <button
               onClick={() => setViewMode('cards')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${
-                viewMode === 'cards' 
-                  ? 'bg-indigo-600 text-white shadow-xs' 
-                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-              }`}
+              className={`glass-segmented-item ${viewMode === 'cards' ? 'glass-segmented-active' : ''}`}
               title="Visual Cards Format"
             >
               <LayoutGrid className="w-3.5 h-3.5" />
-              Product Cards
+              <span>Product Cards</span>
             </button>
           </div>
 
           <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 w-full lg:w-auto">
             {/* Service Plan Filter */}
             {isRegularUser ? (
-              <div className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 shadow-xs whitespace-nowrap">
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+              <div className="glass-pill glass-pill-primary font-bold">
+                <ShieldCheck className="w-3.5 h-3.5" />
                 <span>Service: {analytics?.scope?.service_name || user?.categoryName || 'My Service'}</span>
               </div>
             ) : (
@@ -1244,7 +1212,7 @@ export default function Pricing() {
                 placeholder="Search product, vendor, client..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-9 pr-8 py-2 rounded-xl text-xs bg-[var(--glass-surface-2)] border border-[var(--glass-border)] focus:outline-none focus:ring-2 focus:ring-indigo-500 text-[var(--text-primary)] placeholder:text-[var(--text-muted)] shadow-xs transition-all"
+                className="input-field w-full !pl-9 !pr-8 !py-2 !rounded-xl text-xs"
               />
               {searchQuery && (
                 <button
@@ -1264,11 +1232,11 @@ export default function Pricing() {
                   setSelectedServicePlan('all');
                   setSearchQuery('');
                 }}
-                className="px-3 py-2 rounded-xl text-xs font-extrabold bg-rose-500/10 text-rose-600 dark:text-rose-400 hover:bg-rose-500/20 border border-rose-500/20 transition-all whitespace-nowrap flex items-center gap-1"
+                className="glass-pill glass-pill-danger font-extrabold cursor-pointer"
                 title="Reset all filters"
               >
                 <X className="w-3.5 h-3.5" />
-                Reset
+                <span>Reset</span>
               </button>
             )}
           </div>
@@ -1279,12 +1247,12 @@ export default function Pricing() {
       {(viewMode === 'cards') && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {loading ? (
-            <div className="col-span-full p-16 text-center text-[var(--text-muted)] text-sm glass rounded-2xl">
-              <RefreshCw className="w-7 h-7 animate-spin mx-auto mb-3 text-indigo-500" />
+            <div className="col-span-full p-16 text-center text-[var(--text-muted)] text-sm glass-panel rounded-2xl">
+              <RefreshCw className="w-7 h-7 animate-spin mx-auto mb-3 text-[var(--accent-primary)]" />
               Loading Visual Catalog Cards...
             </div>
           ) : filteredProducts.length === 0 ? (
-            <div className="col-span-full p-16 text-center text-[var(--text-muted)] text-sm glass rounded-2xl">
+            <div className="col-span-full p-16 text-center text-[var(--text-muted)] text-sm glass-panel rounded-2xl">
               No products found matching your active filters.
             </div>
           ) : (
@@ -1298,11 +1266,11 @@ export default function Pricing() {
               return (
                 <div 
                   key={p.id} 
-                  className="glass p-5 space-y-4 rounded-2xl border border-[var(--glass-border)] hover:border-indigo-400/40 hover:shadow-xl transition-all"
+                  className="glass-card p-5 space-y-4 rounded-2xl transition-all"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-3">
-                      <span className="w-10 h-10 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20 flex items-center justify-center font-black text-sm flex-shrink-0">
+                      <span className="w-10 h-10 rounded-xl bg-[var(--glass-tint-primary)] text-[var(--accent-primary)] border border-[var(--glass-border-tint-primary)] flex items-center justify-center font-black text-sm flex-shrink-0">
                         {p.vendor.substring(0, 2).toUpperCase()}
                       </span>
                       <div>
@@ -1313,23 +1281,23 @@ export default function Pricing() {
                       </div>
                     </div>
 
-                    <span className={`px-2.5 py-1 rounded-full text-xs font-black ${
-                      profitAmount > 0 ? 'badge-success' : 'badge-danger'
+                    <span className={`glass-pill text-xs font-black ${
+                      profitAmount > 0 ? 'glass-pill-success' : 'glass-pill-danger'
                     }`}>
                       {marginPct >= 0 ? '+' : ''}{marginPct}% margin
                     </span>
                   </div>
 
                   {/* Financial Breakdown Boxes */}
-                  <div className="grid grid-cols-3 gap-2 text-center p-3 rounded-xl glass-subtle border border-[var(--glass-border)]">
+                  <div className="grid grid-cols-3 gap-2 text-center p-3 rounded-xl glass-tile border border-[var(--glass-border)]">
                     <div>
                       <p className="text-[10px] text-[var(--text-muted)] font-extrabold uppercase">Purchase Cost</p>
                       <p className="text-xs font-black text-[var(--text-primary)] mt-0.5">{formatINR(purchaseCost)}</p>
                       <p className="text-[9px] text-[var(--text-muted)] font-semibold">{costPct}% cost</p>
                     </div>
-                    <div className="rounded-lg p-1 bg-amber-500/10 border border-amber-500/20">
-                      <p className="text-[10px] font-black uppercase text-amber-600 dark:text-amber-400">ERP Price</p>
-                      <p className="text-xs font-black mt-0.5 text-amber-600 dark:text-amber-400">{formatINR(p.erp_price)}</p>
+                    <div className="rounded-lg p-1.5 glass-tile-warning border border-[var(--glass-border-tint-warning)]">
+                      <p className="text-[10px] font-black uppercase text-[var(--accent-warning)]">ERP Price</p>
+                      <p className="text-xs font-black mt-0.5 text-[var(--accent-warning)]">{formatINR(p.erp_price)}</p>
                     </div>
                     <div>
                       <p className="text-[10px] text-[var(--text-muted)] font-extrabold uppercase">Sales Cost</p>
@@ -1341,11 +1309,11 @@ export default function Pricing() {
                   <div className="space-y-1">
                     <div className="flex justify-between text-[10px] font-extrabold">
                       <span className="text-[var(--text-muted)]">Cost vs Profit Share</span>
-                      <span className="text-emerald-600 dark:text-emerald-400">{formatINR(profitAmount)} Net Profit</span>
+                      <span className="text-[var(--accent-success)]">{formatINR(profitAmount)} Net Profit</span>
                     </div>
-                    <div className="h-2 w-full rounded-full overflow-hidden flex bg-slate-200 dark:bg-slate-800">
-                      <div style={{ width: `${Math.min(100, Math.max(0, costPct))}%` }} className="bg-amber-500" title={`Cost ${costPct}%`} />
-                      <div style={{ width: `${Math.min(100, Math.max(0, marginPct))}%` }} className="bg-emerald-500" title={`Profit ${marginPct}%`} />
+                    <div className="h-2 w-full rounded-full overflow-hidden flex bg-black/5 dark:bg-white/5 border border-[var(--glass-border)]">
+                      <div style={{ width: `${Math.min(100, Math.max(0, costPct))}%` }} className="bg-[var(--accent-warning)]" title={`Cost ${costPct}%`} />
+                      <div style={{ width: `${Math.min(100, Math.max(0, marginPct))}%` }} className="bg-[var(--accent-success)]" title={`Profit ${marginPct}%`} />
                     </div>
                   </div>
 
@@ -1358,7 +1326,7 @@ export default function Pricing() {
                     <div className="flex items-center gap-2">
                       <button
                         onClick={() => handleOpenEdit(p)}
-                        className="btn-secondary !px-2.5 !py-1 !rounded-lg text-amber-600 dark:text-amber-400 font-bold"
+                        className="glass-pill !px-2.5 !py-1 text-[var(--accent-warning)] hover:bg-[var(--glass-tint-warning)] font-bold cursor-pointer transition-all"
                       >
                         <Edit2 className="w-3 h-3" />
                         Edit ERP
@@ -1366,7 +1334,7 @@ export default function Pricing() {
                       {!isRegularUser && (
                         <button
                           onClick={() => handleDeleteProduct(p.id, p.product_name)}
-                          className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-rose-600 hover:bg-rose-500/10 transition-all"
+                          className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-rose-600 hover:bg-rose-500/10 transition-all cursor-pointer"
                           title="Delete product"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -1384,10 +1352,10 @@ export default function Pricing() {
 
       {/* ── PRODUCT PRICING CATALOG TABLE ── */}
       {(viewMode === 'all' || viewMode === 'table') && (
-        <div className="glass overflow-hidden rounded-2xl border border-[var(--glass-border)] shadow-md">
+        <div className="glass-panel overflow-hidden rounded-2xl border border-[var(--glass-border)] shadow-md">
           {loading ? (
             <div className="p-16 text-center text-[var(--text-muted)] text-sm">
-              <RefreshCw className="w-7 h-7 animate-spin mx-auto mb-3 text-indigo-500" />
+              <RefreshCw className="w-7 h-7 animate-spin mx-auto mb-3 text-[var(--accent-primary)]" />
               Loading Vendor Pricing Catalog...
             </div>
           ) : filteredProducts.length === 0 ? (
@@ -1398,7 +1366,7 @@ export default function Pricing() {
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="bg-[var(--glass-surface-2)] border-b border-[var(--glass-border)] text-[11px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
+                  <tr className="bg-[var(--glass-bg-nested)] border-b border-[var(--glass-border)] text-[11px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
                     <th className="px-5 py-4">
                       Vendor & Product
                     </th>
@@ -1408,7 +1376,7 @@ export default function Pricing() {
                     <th className="px-4 py-4 text-right">
                       Purchase Cost (COGS)
                     </th>
-                    <th className="px-4 py-4 text-right bg-amber-500/10 text-amber-600 dark:text-amber-400 border-x border-amber-500/20">
+                    <th className="px-4 py-4 text-right bg-[var(--glass-tint-warning)] text-[var(--accent-warning)] border-x border-[var(--glass-border-tint-warning)]">
                       Standard ERP Price
                     </th>
                     <th className="px-4 py-4 text-right">
@@ -1431,12 +1399,12 @@ export default function Pricing() {
                     const costPct = salesCost > 0 ? Math.round((purchaseCost / salesCost) * 1000) / 10 : 0;
 
                     return (
-                      <tr key={p.id} className="hover:bg-indigo-500/[0.03] transition-colors group">
+                      <tr key={p.id} className="hover:bg-[var(--glass-tint-primary)] transition-colors group">
                         
                         {/* Vendor & Product */}
                         <td className="px-5 py-4 font-medium">
                           <div className="flex items-center gap-3">
-                            <span className="w-8 h-8 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20 flex items-center justify-center font-black text-xs flex-shrink-0">
+                            <span className="w-8 h-8 rounded-xl bg-[var(--glass-tint-primary)] text-[var(--accent-primary)] border border-[var(--glass-border-tint-primary)] flex items-center justify-center font-black text-xs flex-shrink-0">
                               {p.vendor.substring(0, 2).toUpperCase()}
                             </span>
                             <div>
@@ -1444,7 +1412,7 @@ export default function Pricing() {
                               <div className="flex items-center gap-2 mt-0.5">
                                 <span className="text-[11px] text-[var(--text-muted)] font-semibold">{p.vendor}</span>
                                 {parseInt(p.active_client_contracts || 0) > 0 && (
-                                  <span className="px-2 py-0.5 text-[9px] font-black rounded-full badge-success">
+                                  <span className="glass-pill glass-pill-success !text-[9px] !py-0.5 !px-2 font-black">
                                     {p.active_client_contracts} contract{parseInt(p.active_client_contracts) > 1 ? 's' : ''}
                                   </span>
                                 )}
@@ -1455,7 +1423,7 @@ export default function Pricing() {
 
                         {/* Service Plan / Category */}
                         <td className="px-4 py-4">
-                          <span className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-200/60 dark:bg-slate-800 text-[var(--text-secondary)] border border-[var(--glass-border)]">
+                          <span className="glass-pill !text-[11px] text-[var(--text-secondary)] font-bold">
                             {p.service_category || 'General'}
                           </span>
                         </td>
@@ -1467,10 +1435,10 @@ export default function Pricing() {
                         </td>
 
                         {/* ERP Price (Editable) */}
-                        <td className="px-4 py-4 text-right font-black bg-amber-500/5 border-x border-amber-500/20">
+                        <td className="px-4 py-4 text-right font-black bg-[var(--glass-tint-warning)]/40 border-x border-[var(--glass-border-tint-warning)]">
                           <button
                             onClick={() => handleOpenEdit(p)}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-amber-600 dark:text-amber-400 hover:bg-amber-500/10 transition-all cursor-pointer font-black"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[var(--accent-warning)] hover:bg-[var(--glass-tint-warning)] transition-all cursor-pointer font-black"
                             title="Click to Edit ERP Price"
                           >
                             <span>{formatINR(p.erp_price)}</span>
@@ -1486,16 +1454,16 @@ export default function Pricing() {
                         {/* Net Margin & Profit */}
                         <td className="px-4 py-4 text-right">
                           <div className="flex flex-col items-end gap-1">
-                            <span className={`px-2.5 py-0.5 rounded-full text-xs font-black inline-flex items-center gap-1 ${
+                            <span className={`glass-pill text-xs font-black inline-flex items-center gap-1 ${
                               profitAmount > 0 
-                                ? 'badge-success' 
+                                ? 'glass-pill-success' 
                                 : profitAmount === 0
-                                ? 'badge-warning'
-                                : 'badge-danger'
+                                ? 'glass-pill-warning'
+                                : 'glass-pill-danger'
                             }`}>
                               {marginPct >= 0 ? '+' : ''}{marginPct}%
                             </span>
-                            <span className="text-[10px] font-extrabold" style={{ color: profitAmount > 0 ? 'var(--success)' : profitAmount === 0 ? 'var(--text-muted)' : 'var(--danger)' }}>
+                            <span className="text-[10px] font-extrabold" style={{ color: profitAmount > 0 ? 'var(--accent-success)' : profitAmount === 0 ? 'var(--text-muted)' : 'var(--accent-danger)' }}>
                               {profitAmount >= 0 ? `+${formatINR(profitAmount)} profit` : `-${formatINR(Math.abs(profitAmount))} loss`}
                             </span>
                           </div>
@@ -1506,7 +1474,7 @@ export default function Pricing() {
                           <div className="flex items-center justify-center gap-1.5">
                             <button
                               onClick={() => handleOpenEdit(p)}
-                              className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-indigo-600 hover:bg-indigo-500/10 transition-all"
+                              className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--accent-primary)] hover:bg-[var(--glass-tint-primary)] transition-all cursor-pointer"
                               title="Edit Pricing & ERP"
                             >
                               <Edit2 className="w-4 h-4" />
@@ -1514,7 +1482,7 @@ export default function Pricing() {
                             {!isRegularUser && (
                               <button
                                 onClick={() => handleDeleteProduct(p.id, p.product_name)}
-                                className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-rose-600 hover:bg-rose-500/10 transition-all"
+                                className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-rose-600 hover:bg-rose-500/10 transition-all cursor-pointer"
                                 title="Delete Product"
                               >
                                 <Trash2 className="w-4 h-4" />
@@ -1541,7 +1509,7 @@ export default function Pricing() {
             {/* Modal Header */}
             <div className="flex items-center justify-between border-b border-[var(--glass-border)] pb-4">
               <div className="flex items-center gap-2.5">
-                <span className="p-2 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
+                <span className="p-2 rounded-xl bg-[var(--glass-tint-primary)] text-[var(--accent-primary)] border border-[var(--glass-border-tint-primary)]">
                   <Calculator className="w-5 h-5" />
                 </span>
                 <div>
@@ -1555,7 +1523,7 @@ export default function Pricing() {
               </div>
               <button
                 onClick={() => { setIsEditModalOpen(false); setIsAddModalOpen(false); }}
-                className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-black/5 dark:hover:bg-white/5 transition-all"
+                className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-black/5 dark:hover:bg-white/5 transition-all cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1599,7 +1567,7 @@ export default function Pricing() {
                       <button
                         type="button"
                         onClick={() => setIsCustomVendor(false)}
-                        className="text-[10px] text-indigo-600 dark:text-indigo-400 font-bold hover:underline"
+                        className="text-[10px] text-[var(--accent-primary)] font-bold hover:underline cursor-pointer"
                       >
                         ← Select from existing list
                       </button>
@@ -1617,7 +1585,7 @@ export default function Pricing() {
                         value={formData.service_category}
                         className="input-field w-full bg-slate-100 dark:bg-slate-800 text-[var(--text-muted)] cursor-not-allowed font-medium"
                       />
-                      <p className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1">
+                      <p className="text-[10px] text-[var(--accent-success)] font-semibold flex items-center gap-1">
                         <ShieldCheck className="w-3 h-3" />
                         Scoped to your assigned service: {formData.service_category}
                       </p>
@@ -1654,7 +1622,7 @@ export default function Pricing() {
                       <button
                         type="button"
                         onClick={() => setIsCustomServicePlan(false)}
-                        className="text-[10px] text-indigo-600 dark:text-indigo-400 font-bold hover:underline"
+                        className="text-[10px] text-[var(--accent-primary)] font-bold hover:underline cursor-pointer"
                       >
                         ← Select from existing list
                       </button>
@@ -1701,7 +1669,7 @@ export default function Pricing() {
                 </div>
 
                 <div>
-                  <label className="block font-bold text-amber-600 dark:text-amber-400 mb-1">ERP Price (₹)</label>
+                  <label className="block font-bold text-[var(--accent-warning)] mb-1">ERP Price (₹)</label>
                   <input
                     type="number"
                     step="0.01"
@@ -1714,13 +1682,13 @@ export default function Pricing() {
               </div>
 
               {/* Dynamic Live Margin Preview Box */}
-              <div className="p-3.5 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-[var(--glass-border)] space-y-2">
+              <div className="p-3.5 rounded-xl glass-tile border border-[var(--glass-border)] space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-[10px] font-extrabold uppercase text-[var(--text-muted)] tracking-wider">
                     Dynamic Margin Preview
                   </span>
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-                    liveModalCalc.margin >= 20 ? 'badge-success' : liveModalCalc.margin >= 10 ? 'badge-warning' : 'badge-danger'
+                  <span className={`glass-pill text-[10px] font-black ${
+                    liveModalCalc.margin >= 20 ? 'glass-pill-success' : liveModalCalc.margin >= 10 ? 'glass-pill-warning' : 'glass-pill-danger'
                   }`}>
                     {liveModalCalc.margin >= 20 ? 'Healthy Margin' : liveModalCalc.margin >= 10 ? 'Moderate Margin' : 'Low / Negative Margin'}
                   </span>
@@ -1728,13 +1696,13 @@ export default function Pricing() {
                 <div className="grid grid-cols-2 gap-3 pt-1">
                   <div>
                     <span className="text-[10px] text-[var(--text-muted)]">Projected Gross Profit:</span>
-                    <p className={`text-sm font-black ${liveModalCalc.profit >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600'}`}>
+                    <p className={`text-sm font-black ${liveModalCalc.profit >= 0 ? 'text-[var(--accent-success)]' : 'text-[var(--accent-danger)]'}`}>
                       {liveModalCalc.profit >= 0 ? `+${formatINR(liveModalCalc.profit)}` : `-${formatINR(Math.abs(liveModalCalc.profit))}`}
                     </p>
                   </div>
                   <div>
                     <span className="text-[10px] text-[var(--text-muted)]">Projected Net Margin:</span>
-                    <p className={`text-sm font-black ${liveModalCalc.margin >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600'}`}>
+                    <p className={`text-sm font-black ${liveModalCalc.margin >= 0 ? 'text-[var(--accent-success)]' : 'text-[var(--accent-danger)]'}`}>
                       {liveModalCalc.margin >= 0 ? '+' : ''}{liveModalCalc.margin}%
                     </p>
                   </div>
@@ -1746,14 +1714,14 @@ export default function Pricing() {
                 <button
                   type="button"
                   onClick={() => { setIsEditModalOpen(false); setIsAddModalOpen(false); }}
-                  className="btn-secondary !px-4 !py-2 !rounded-xl"
+                  className="btn-secondary !px-4 !py-2 !rounded-xl cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="btn-primary !px-5 !py-2 !rounded-xl font-bold"
+                  className="btn-primary !px-5 !py-2 !rounded-xl font-bold cursor-pointer"
                 >
                   {submitting ? 'Saving...' : 'Save Pricing'}
                 </button>

@@ -1,5 +1,24 @@
 import db from './server/db.js';
 
+// SAFETY: this script unconditionally wipes the renewals table and all
+// dependent data. Refuse to run in production, and require an explicit
+// --yes flag so it can never be triggered accidentally.
+function assertSafeToRun() {
+  if (process.env.NODE_ENV === 'production') {
+    console.error('❌ Refusing to run: NODE_ENV=production. This script permanently deletes all renewal data and must never run against production.');
+    process.exit(1);
+  }
+  if (!process.argv.includes('--yes')) {
+    console.log(`This will PERMANENTLY DELETE all renewals and related data from:
+  Host:     ${process.env.PGHOST || 'localhost'}
+  Database: ${process.env.PGDATABASE || 'marslab_db'}
+
+No changes have been made. Re-run with --yes to confirm, e.g.:
+  node clear-records.js --yes`);
+    process.exit(0);
+  }
+}
+
 async function clearAllRecords() {
   console.log('Clearing all renewal records and associated transaction data...');
   const client = await db.connect();
@@ -62,4 +81,5 @@ async function clearAllRecords() {
   }
 }
 
+assertSafeToRun();
 clearAllRecords().catch(() => process.exit(1));

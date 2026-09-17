@@ -33,8 +33,6 @@ const Visits = safeLazy(() => import('./pages/Visits'));
 const EmailAutomation = safeLazy(() => import('./pages/EmailAutomation'));
 const ClientDetails = safeLazy(() => import('./pages/ClientDetails'));
 const Pricing = safeLazy(() => import('./pages/Pricing'));
-const ApprovalInbox = safeLazy(() => import('./pages/ApprovalInbox'));
-const AgentHealth = safeLazy(() => import('./pages/AgentHealth'));
 const Departments = safeLazy(() => import('./pages/Departments'));
 const DepartmentAnalytics = safeLazy(() => import('./pages/DepartmentAnalytics'));
 

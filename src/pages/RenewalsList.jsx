@@ -2,11 +2,11 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { createPortal } from 'react-dom';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { formatCurrency, formatDate, getStatusColor, getDaysLeftColor } from '../utils/formatters';
-import { 
-  Plus, Search, Filter, Download, ChevronLeft, ChevronRight, 
-  MoreVertical, Edit, Edit3, RotateCw, MailCheck, MailX, ShieldAlert, CheckCircle, Trash2, X, Upload, Calendar,
-  Columns, SlidersHorizontal, ArrowUp, ArrowDown, Send, CheckSquare, Square, FileSpreadsheet, Eye, EyeOff, Check, Maximize2, Minimize2, Tag
+import { formatDate } from '../utils/formatters';
+import {
+  Plus, Search, Filter, Download,
+  Edit, Edit3, MailCheck, MailX, Trash2, X, Upload, Calendar,
+  Columns, SlidersHorizontal, ArrowUp, ArrowDown, Send, FileSpreadsheet, Check, Tag
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import RenewalForm from '../components/RenewalForm';
@@ -19,6 +19,22 @@ import RenewalTableRow from '../components/RenewalTableRow';
 import GlassDatePicker from '../components/GlassDatePicker';
 import EmptyState from '../components/common/EmptyState';
 import PageHeader from '../components/common/PageHeader';
+
+// Single-page fetch size. There is no Prev/Next pagination UI yet, so we pull
+// a large batch in one request; if filtered results exceed this, a warning is
+// surfaced (console + on-screen) so silent data loss is at least visible.
+const RENEWALS_FETCH_LIMIT = 10000;
+
+// Prevents CSV/Excel formula injection: if a field value begins with a
+// character Excel/Sheets treats as a formula trigger, prefix it with a
+// single quote so it is imported as literal text.
+const sanitizeCsvField = (value) => {
+  const str = value === null || value === undefined ? '' : String(value);
+  if (/^[=+\-@]/.test(str)) {
+    return `'${str}`;
+  }
+  return str;
+};
 
 const normalizeHeader = (h) => {
   const clean = h.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -670,7 +686,6 @@ export default function RenewalsList() {
   const [selectedRenewalToEdit, setSelectedRenewalToEdit] = useState(null);
   const [isRenewModalOpen, setIsRenewModalOpen] = useState(false);
   const [selectedRenewal, setSelectedRenewal] = useState(null);
-  const [selectedClientDetails, setSelectedClientDetails] = useState(null);
   const [showRenewConfirmationModal, setShowRenewConfirmationModal] = useState(false);
   const [confirmRenewalId, setConfirmRenewalId] = useState(null);
   const [selectedInvoiceRenewal, setSelectedInvoiceRenewal] = useState(null);
@@ -943,16 +958,16 @@ export default function RenewalsList() {
     const headers = ['Unique ID', 'Client Name', 'Service', 'Quotation No', 'Renewal Date', 'Value', 'Status', 'Confirmation', 'Invoice Status', 'Payment Status', 'Owner'];
     const rows = selectedRecords.map(r => [
       r.unique_id,
-      `"${(r.client_name || '').replace(/"/g, '""')}"`,
-      `"${(r.service || '').replace(/"/g, '""')}"`,
-      `"${(r.quotation_number || '').replace(/"/g, '""')}"`,
+      `"${sanitizeCsvField(r.client_name).replace(/"/g, '""')}"`,
+      `"${sanitizeCsvField(r.service).replace(/"/g, '""')}"`,
+      `"${sanitizeCsvField(r.quotation_number).replace(/"/g, '""')}"`,
       r.renewal_date ? formatDate(r.renewal_date) : '',
       r.value || 0,
-      r.status || '',
-      r.renewal_confirmation || '',
-      r.invoice_status || '',
-      r.payment_status || '',
-      `"${(r.owner || '').replace(/"/g, '""')}"`
+      sanitizeCsvField(r.status),
+      sanitizeCsvField(r.renewal_confirmation),
+      sanitizeCsvField(r.invoice_status),
+      sanitizeCsvField(r.payment_status),
+      `"${sanitizeCsvField(r.owner).replace(/"/g, '""')}"`
     ]);
 
     const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
@@ -1030,13 +1045,6 @@ export default function RenewalsList() {
     tableContainerRef.current.scrollLeft = dragScrollLeft - walk;
   };
 
-  const handleNativeDateSelect = (e) => {
-    const val = e.target.value;
-    if (!val) return;
-    const [year, month, day] = val.split('-');
-    setNewRenewalDate(`${day}/${month}/${year}`);
-  };
-
   const [masterClientList, setMasterClientList] = useState([]);
 
   useEffect(() => {
@@ -1081,7 +1089,7 @@ export default function RenewalsList() {
       const payParam = Array.isArray(paymentFilter) && paymentFilter.length > 0 ? paymentFilter.join(',') : 'all';
       const clientParam = Array.isArray(clientFilter) ? (clientFilter.length > 0 ? clientFilter.join(',') : '') : (clientFilter || '');
 
-      const res = await fetch(`/api/renewals?page=1&limit=10000&search=${encodeURIComponent(search)}&status=${encodeURIComponent(statusColParam)}&dateRange=${encodeURIComponent(dateParam)}&valueRange=${encodeURIComponent(valParam)}&renewalConfirmation=${encodeURIComponent(renParam)}&clientName=${encodeURIComponent(clientParam)}&serviceName=${encodeURIComponent(servParam)}&invoiceStatus=${encodeURIComponent(invParam)}&paymentStatus=${encodeURIComponent(payParam)}&quotesSent=${qSent}&pendingFollowup=${pFollow}`, {
+      const res = await fetch(`/api/renewals?page=${page}&limit=${RENEWALS_FETCH_LIMIT}&search=${encodeURIComponent(search)}&status=${encodeURIComponent(statusColParam)}&dateRange=${encodeURIComponent(dateParam)}&valueRange=${encodeURIComponent(valParam)}&renewalConfirmation=${encodeURIComponent(renParam)}&clientName=${encodeURIComponent(clientParam)}&serviceName=${encodeURIComponent(servParam)}&invoiceStatus=${encodeURIComponent(invParam)}&paymentStatus=${encodeURIComponent(payParam)}&quotesSent=${qSent}&pendingFollowup=${pFollow}`, {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (res.ok) {
@@ -1090,7 +1098,11 @@ export default function RenewalsList() {
           const data = await res.json();
           setRenewals(data.data || []);
           setTotalPages(data.pagination?.totalPages || 1);
-          setTotalRecords(data.pagination?.total || 0);
+          const total = data.pagination?.total || 0;
+          setTotalRecords(total);
+          if (total > RENEWALS_FETCH_LIMIT) {
+            console.warn(`RenewalsList: ${total} records match the current filters but only the first ${RENEWALS_FETCH_LIMIT} were fetched (page size limit). Some records are not shown — narrow your filters to see everything.`);
+          }
         } else {
           toast.error('Server returned invalid response format.');
         }
@@ -1120,7 +1132,6 @@ export default function RenewalsList() {
   // Real-time synchronization event listener — attaches once and always calls latest fetchRenewalsRef
   useEffect(() => {
     const handleRealTimeUpdate = () => {
-      console.log('📡 UI Refetching renewals in background from SSE event...');
       if (fetchRenewalsRef.current) {
         fetchRenewalsRef.current(true);
       }
@@ -1131,31 +1142,6 @@ export default function RenewalsList() {
       window.removeEventListener('rmt_renewals_updated', handleRealTimeUpdate);
     };
   }, []);
-
-  const confirmDeleteBatch = async () => {
-    try {
-      const res = await fetch('/api/renewals/delete-batch', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify({ ids: selectedIds })
-      });
-
-      if (res.ok) {
-        toast.success(`${selectedIds.length} renewals moved to trash`);
-        setSelectedIds([]);
-        setShowBatchDeleteModal(false);
-        fetchRenewals();
-      } else {
-        const data = await res.json();
-        toast.error(data.error || 'Failed to delete renewals');
-      }
-    } catch (err) {
-      toast.error('Network error during batch delete');
-    }
-  };
 
   useEffect(() => {
     if (!token) return;
@@ -1197,71 +1183,19 @@ export default function RenewalsList() {
     // Simple CSV export logic
     const headers = ['Unique ID', 'Client', 'Service', 'Renewal Date', 'Value', 'Status', 'Days Left'];
     const csvData = renewals.map(r => [
-      r.unique_id, `"${r.client_name}"`, `"${r.service}"`, r.renewal_date, r.value, r.status, r.days_left
+      r.unique_id,
+      `"${sanitizeCsvField(r.client_name).replace(/"/g, '""')}"`,
+      `"${sanitizeCsvField(r.service).replace(/"/g, '""')}"`,
+      r.renewal_date,
+      r.value,
+      sanitizeCsvField(r.status),
+      r.days_left
     ]);
     const csvContent = [headers.join(','), ...csvData.map(row => row.join(','))].join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
     link.setAttribute('download', `renewals_export_${new Date().toISOString().split('T')[0]}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
-
-  const handleDownloadTemplate = () => {
-    const headers = [
-      'Invoice Number',
-      'Client Name',
-      'Service Name',
-      'Renewal Date',
-      'Contract Value (Rs)',
-      'Client Email',
-      'Client Secondary Mail',
-      'Contact Person',
-      'Contact Number',
-      'Reference ID (Invoice No)',
-      'Plan Period',
-      'Plan Duration (Years)',
-      'Entity',
-      'Product',
-      'Vendor',
-      'Description',
-      'Quantity',
-      'Purchase Cost (Rs)',
-      'Sales Cost (Rs)',
-      'Renewed'
-    ];
-    const sampleData = [
-      [
-        'INV-2026-001', 'ABC Technologies Pvt Ltd', 'Amazon Web Services',
-        '15/08/2026', '125000',
-        'admin@abctech.com', 'support@abctech.com',
-        'Rahul Sharma', '9876543210', 'REF-001',
-        'yearly_plan', '1',
-        'MIPL', 'AWS EC2', 'Amazon', 'Cloud compute instances',
-        '5', '20000', '25000',
-        'Awaiting with vendor'
-      ],
-      [
-        'INV-2026-002', 'Global Media Solutions', 'Microsoft Azure',
-        '05/09/2026', '85000',
-        'contact@globalmedia.com', 'accounts@globalmedia.com',
-        'Priya Menon', '9123456780', 'REF-002',
-        'monthly_plan', '1',
-        'SIDCORPTECH', 'Azure VM', 'Microsoft', 'Virtual machine subscription',
-        '2', '35000', '42500',
-        'Pending'
-      ]
-    ];
-    const csvContent = [
-      headers.join(','),
-      ...sampleData.map(row => row.map(val => `"${val}"`).join(','))
-    ].join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.setAttribute('download', 'RenewalPro_Bulk_Upload_Template.csv');
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -1275,8 +1209,6 @@ export default function RenewalsList() {
       });
       if (res.ok) {
         toast.success('Edit request approved.');
-        setSearch('');
-        setSearchParams({});
         fetchRenewalsRef.current();
       } else {
         toast.error('Failed to approve edit.');
@@ -1284,7 +1216,7 @@ export default function RenewalsList() {
     } catch (err) {
       toast.error('Network error');
     }
-  }, [token, setSearchParams]);
+  }, [token]);
 
   const handleDelete = useCallback((id) => {
     setDeleteId(id);
@@ -1489,28 +1421,8 @@ export default function RenewalsList() {
     reader.readAsText(file);
   };
 
-  const isSales = user?.role === 'user' || user?.role === 'cst';
+  const isSales = user?.role === 'user';
   const isAdmin = (user?.role === 'super_admin' || user?.role === 'dept_admin');
-
-  const getColWidth = (colName) => {
-    switch (colName) {
-      case 'id': return 'w-[6.5%]';
-      case 'client': return 'w-[15%]';
-      case 'service': return 'w-[7.5%]';
-      case 'quotation': return 'w-[7%]';
-      case 'date': return 'w-[8%]';
-      case 'value': return 'w-[6%]';
-      case 'status': return 'w-[8.5%]';
-      case 'timeline': return 'w-[6.5%]';
-      case 'renewed': return 'w-[7.5%]';
-      case 'invoice': return 'w-[5%]';
-      case 'payment': return 'w-[5%]';
-      case 'actions': return 'w-[4.5%]';
-      case 'approvals': return 'w-[5%]';
-      case 'bal': return 'w-[6%]';
-      default: return '';
-    }
-  };
 
   const handleToggleStopEmail = useCallback(async (id, currentStopEmail) => {
     try {
@@ -1749,19 +1661,6 @@ export default function RenewalsList() {
     }
   };
 
-  const handleNewRenewalDateChange = (e) => {
-    let val = e.target.value;
-    val = val.replace(/[^0-9/]/g, '');
-    const oldVal = newRenewalDate || '';
-    if (val.length > oldVal.length) {
-      if (val.length === 2) val = val + '/';
-      else if (val.length === 5) val = val + '/';
-    }
-    if (val.length <= 10) {
-      setNewRenewalDate(val);
-    }
-  };
-
   const submitRenewedConfirmation = async () => {
     if (!newRenewalDate) {
       toast.error('Please select a new renewal date.');
@@ -1854,6 +1753,11 @@ export default function RenewalsList() {
       <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 w-full overflow-visible pb-1 sm:pb-0">
         <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
           <span>Active filter results: <strong className="text-slate-800 dark:text-white">{totalRecords}</strong></span>
+          {totalRecords > RENEWALS_FETCH_LIMIT && (
+            <span className="text-amber-600 dark:text-amber-400" title={`Only the first ${RENEWALS_FETCH_LIMIT} matching records are loaded. Narrow your filters to see the rest.`}>
+              ⚠️ Showing first {RENEWALS_FETCH_LIMIT} of {totalRecords} — narrow filters to see all
+            </span>
+          )}
         </div>
         <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 w-full sm:w-auto overflow-visible">
           <div className="relative flex-1 min-w-[180px] sm:w-72 sm:flex-initial">

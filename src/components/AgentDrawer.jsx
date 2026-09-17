@@ -61,7 +61,7 @@ function formatResetTime(resetsAtIso) {
 }
 
 export default function AgentDrawer() {
-  const { getValidToken } = useAuth();
+  const { user, getValidToken } = useAuth();
   const [isOpen, setIsOpen] = useState(false);
   const [prompt, setPrompt] = useState('');
   const [messages, setMessages] = useState([
@@ -309,29 +309,17 @@ export default function AgentDrawer() {
     }
   };
 
+  // Hide AI Agent entirely for standard 'user' and 'sales' roles (kept for admins)
+  if (!user || user.role === 'user' || user.role === 'sales') {
+    return null;
+  }
+
   return (
     <>
       {/* Floating Action Trigger Button */}
       <button
         onClick={() => setIsOpen(true)}
-        className="fixed bottom-6 right-6 z-40 group"
-        style={{
-          background: 'linear-gradient(135deg, rgba(var(--brand-rgb), 0.9), rgba(var(--brand-rgb), 0.7))',
-          backdropFilter: 'blur(20px)',
-          WebkitBackdropFilter: 'blur(20px)',
-          border: '1px solid rgba(255, 255, 255, 0.3)',
-          borderRadius: '18px',
-          padding: '14px 20px',
-          boxShadow: '0 8px 32px rgba(var(--brand-rgb), 0.3), inset 0 1px 1px rgba(255, 255, 255, 0.4)',
-          transition: 'all 0.3s cubic-bezier(0.16, 1, 0.3, 1)',
-          cursor: 'pointer',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '10px',
-          color: '#fff',
-        }}
-        onMouseEnter={e => { e.currentTarget.style.transform = 'translateY(-2px) scale(1.03)'; e.currentTarget.style.boxShadow = '0 12px 40px rgba(var(--brand-rgb), 0.4), inset 0 1px 2px rgba(255, 255, 255, 0.5)'; }}
-        onMouseLeave={e => { e.currentTarget.style.transform = ''; e.currentTarget.style.boxShadow = '0 8px 32px rgba(var(--brand-rgb), 0.3), inset 0 1px 1px rgba(255, 255, 255, 0.4)'; }}
+        className="fixed bottom-6 right-6 z-40 group glass-fab flex items-center gap-2.5 cursor-pointer select-none"
       >
         <Bot className="w-5 h-5" />
         <span className="text-[11px] tracking-wider uppercase font-bold hidden sm:inline">AI Agent</span>

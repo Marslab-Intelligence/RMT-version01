@@ -110,6 +110,7 @@ export default function ChatGptSidebar({
               <button
                 type="button"
                 onClick={handleOpenAndPin}
+                aria-label="Open sidebar"
                 onMouseEnter={(e) => {
                   setIsLogoHovered(true);
                   const rect = e.currentTarget.getBoundingClientRect();
@@ -137,7 +138,7 @@ export default function ChatGptSidebar({
                 <img src="/Marslab_RLogo_Alpha_BG.svg" alt="MarsLab" className="w-6 h-6 object-contain" />
                 <span className="font-bold text-base text-[var(--text-primary)]">{appTitle}</span>
               </div>
-              <button type="button" onClick={handleCloseSidebar} className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-black/5 dark:hover:bg-white/10">
+              <button type="button" onClick={handleCloseSidebar} aria-label="Close sidebar" className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-black/5 dark:hover:bg-white/10">
                 <PanelLeft className="w-4 h-4" />
               </button>
             </>
@@ -174,7 +175,7 @@ export default function ChatGptSidebar({
                           isExpanded ? 'px-3 py-2 gap-3 text-xs' : 'w-10 h-10 mx-auto justify-center'
                         } ${
                           isActive
-                            ? 'bg-[var(--brand)]/15 text-[var(--brand)] font-semibold border border-[var(--brand)]/30'
+                            ? 'bg-[var(--glass-tint-primary)] text-[var(--accent-primary)] font-bold border border-[var(--glass-border-tint-primary)] shadow-xs'
                             : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-black/5 dark:hover:bg-white/5'
                         }`
                       }
@@ -304,6 +305,7 @@ export default function ChatGptSidebar({
                     type="button"
                     onClick={onToggleDarkMode}
                     title={isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+                    aria-label={isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
                     className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
                   >
                     {isDarkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
@@ -314,6 +316,7 @@ export default function ChatGptSidebar({
                     type="button"
                     onClick={onLogout}
                     title="Sign out"
+                    aria-label="Sign out"
                     className="p-1.5 rounded-lg hover:bg-rose-500/10 text-rose-500 hover:text-rose-600 transition-colors"
                   >
                     <LogOut className="w-3.5 h-3.5" />

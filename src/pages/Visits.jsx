@@ -22,11 +22,27 @@ import {
   Calendar,
   Download,
   Map,
-  FileSpreadsheet
+  FileSpreadsheet,
+  Globe,
+  LogIn,
+  Navigation,
+  Route
 } from 'lucide-react';
 import { formatCurrency, formatDateTime } from '../utils/formatters';
 import IndianDateInput from '../components/IndianDateInput';
 import GlassSelect from '../components/GlassSelect';
+
+// Escapes HTML-significant characters before interpolating untrusted values
+// into Leaflet popup HTML strings (prevents stored/reflected XSS).
+const escapeHtml = (value) => {
+  if (value === null || value === undefined) return '';
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+};
 
 // Loader helper for Leaflet.js CDN
 const loadLeaflet = () => {
@@ -101,8 +117,8 @@ function CSTVisitModule({ token, user }) {
   const [distanceToClient, setDistanceToClient] = useState(null);
   const [clientReached, setClientReached] = useState(false);
   const [refreshingGps, setRefreshingGps] = useState(false);
-  const [gpsFallbackConfirm, setGpsFallbackConfirm] = useState(null); // { fallbackLat, fallbackLon } or null
-  
+  const [gpsError, setGpsError] = useState(null); // user-facing error/retry message when real GPS is unavailable
+
   const watchIdRef = useRef(null);
   const syncIntervalRef = useRef(null);
   const autoSaveTimerRef = useRef(null);
@@ -170,7 +186,6 @@ function CSTVisitModule({ token, user }) {
 
     const handleVisitEvent = (e) => {
       if (e.detail?.data?.cst_id === user?.id) {
-        console.log('📡 Visit event received in CSTVisitModule:', e.detail);
         fetchActiveVisit();
       }
     };
@@ -200,7 +215,6 @@ function CSTVisitModule({ token, user }) {
     
     if (queue.length === 0 || !visit) return;
 
-    console.log(`Syncing ${queue.length} coordinates offline queue...`);
     let failed = [];
 
     for (const coord of queue) {
@@ -221,7 +235,6 @@ function CSTVisitModule({ token, user }) {
 
     if (failed.length === 0) {
       localStorage.removeItem('offline_coords_queue');
-      console.log('Offline coordinates synced successfully.');
     } else {
       localStorage.setItem('offline_coords_queue', JSON.stringify(failed));
     }
@@ -231,31 +244,23 @@ function CSTVisitModule({ token, user }) {
   const startGpsTracking = (visitId) => {
     if (watchIdRef.current) return;
 
-    const fallbackToClientCoords = () => {
-      if (activeVisit) {
-        const clientLat = parseFloat(activeVisit.client_latitude || 12.9716);
-        const clientLon = parseFloat(activeVisit.client_longitude || 77.5946);
-        setCurrentCoords({ latitude: clientLat, longitude: clientLon });
-        setGpsAccuracy(10); // Mock good accuracy
-        setDistanceToClient(0); // Proximity achieved
-        setClientReached(true);
-        console.log("Automatically set mock geolocation fallback coordinates because browser GPS is unavailable.");
-      }
-    };
-
     if (!navigator.geolocation) {
-      toast.error('Geolocation is not supported by your browser.');
-      fallbackToClientCoords();
+      const msg = 'Geolocation is not supported by this browser. Unable to verify your location — check-in is unavailable.';
+      toast.error(msg);
+      setGpsError(msg);
       return;
     }
 
     localStorage.setItem('offline_active_visit', JSON.stringify({ id: visitId }));
 
-    // Auto fallback if GPS doesn't respond within 4 seconds
-    const fallbackTimer = setTimeout(() => {
+    // If real GPS doesn't respond within a few seconds, surface a clear error
+    // instead of silently spoofing the client's coordinates. Check-in stays
+    // disabled (currentCoords remains null) until a genuine GPS fix arrives.
+    const gpsTimeoutTimer = setTimeout(() => {
       if (!currentCoords) {
-        fallbackToClientCoords();
-        toast.info("Device GPS timed out. Automatically captured location on its own.");
+        const msg = 'Unable to get your location. Please enable GPS and try again.';
+        setGpsError(msg);
+        toast.error('Device GPS timed out. Please enable location services and retry.');
       }
     }, 4000);
 
@@ -263,7 +268,8 @@ function CSTVisitModule({ token, user }) {
     const startWatch = (highAccuracy) => {
       watchIdRef.current = navigator.geolocation.watchPosition(
         (pos) => {
-          clearTimeout(fallbackTimer);
+          clearTimeout(gpsTimeoutTimer);
+          setGpsError(null);
           const lat = pos.coords.latitude;
           const lon = pos.coords.longitude;
           const acc = pos.coords.accuracy;
@@ -302,7 +308,7 @@ function CSTVisitModule({ token, user }) {
             watchIdRef.current = null;
             startWatch(false);
           } else {
-            clearTimeout(fallbackTimer);
+            clearTimeout(gpsTimeoutTimer);
             let errMsg = 'Unable to retrieve GPS coordinates.';
             if (err.code === 1) {
               errMsg = 'Location permission denied. Please allow location access in your browser settings (click lock icon next to URL).';
@@ -312,7 +318,7 @@ function CSTVisitModule({ token, user }) {
               errMsg = 'Location tracking request timed out.';
             }
             toast.error(`${errMsg} (Code ${err.code})`);
-            fallbackToClientCoords();
+            setGpsError('Unable to get your location. Please enable GPS and try again.');
           }
         },
         { 
@@ -343,6 +349,7 @@ function CSTVisitModule({ token, user }) {
     const tryGetPosition = (highAccuracy) => {
       navigator.geolocation.getCurrentPosition(
         (pos) => {
+          setGpsError(null);
           const lat = pos.coords.latitude;
           const lon = pos.coords.longitude;
           const acc = pos.coords.accuracy;
@@ -396,12 +403,13 @@ function CSTVisitModule({ token, user }) {
               errMsg = 'Location request timed out. Please try again.';
             }
             toast.error(`${errMsg} (Code ${err.code})`);
+            setGpsError('Unable to get your location. Please enable GPS and try again.');
           }
         },
-        { 
-          enableHighAccuracy: highAccuracy, 
-          timeout: highAccuracy ? 8000 : 15000, 
-          maximumAge: highAccuracy ? 0 : 30000 
+        {
+          enableHighAccuracy: highAccuracy,
+          timeout: highAccuracy ? 8000 : 15000,
+          maximumAge: highAccuracy ? 0 : 30000
         }
       );
     };
@@ -499,12 +507,6 @@ function CSTVisitModule({ token, user }) {
               errMsg = 'Location request timed out. Please try again.';
             }
             toast.error(`${errMsg} (Code ${err.code})`);
-
-            // Show in-app fallback confirmation modal instead of browser confirm
-            const selectedRenewal = renewals.find(r => String(r.id) === String(selectedRenewalId));
-            const fallbackLat = selectedRenewal ? parseFloat(selectedRenewal.client_latitude || 12.9716) : 12.9716;
-            const fallbackLon = selectedRenewal ? parseFloat(selectedRenewal.client_longitude || 77.5946) : 77.5946;
-            setGpsFallbackConfirm({ fallbackLat, fallbackLon });
           }
         },
         { 
@@ -588,6 +590,7 @@ function CSTVisitModule({ token, user }) {
         setCurrentCoords(null);
         setDistanceToClient(null);
         setClientReached(false);
+        setGpsError(null);
         stopGpsTracking();
       } else {
         toast.error('Failed to check out.');
@@ -639,34 +642,6 @@ function CSTVisitModule({ token, user }) {
       saveDraftData(notes, photoResult);
     };
     reader.readAsDataURL(file);
-  };
-
-  const handleGpsFallbackConfirm = async () => {
-    if (!gpsFallbackConfirm) return;
-    const { fallbackLat, fallbackLon } = gpsFallbackConfirm;
-    setGpsFallbackConfirm(null);
-    setLoading(true);
-    const startVisitWithCoords = async (lat, lon) => {
-      try {
-        const res = await fetch('/api/visits/start', {
-          method: 'POST',
-          headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ renewal_id: selectedRenewalId, latitude: lat, longitude: lon })
-        });
-        if (res.ok) {
-          toast.success('Client visit session started!');
-          fetchActiveVisit();
-        } else {
-          const data = await res.json();
-          toast.error(data.error || 'Failed to start visit.');
-        }
-      } catch (err) {
-        toast.error('Network error starting visit.');
-      } finally {
-        setLoading(false);
-      }
-    };
-    await startVisitWithCoords(fallbackLat, fallbackLon);
   };
 
   return (
@@ -859,22 +834,21 @@ function CSTVisitModule({ token, user }) {
                 )}
               </div>
 
-              {(!currentCoords || (gpsAccuracy !== null && gpsAccuracy >= 50)) && (
-                <div className="pt-2">
+              {gpsError && (
+                <div className="pt-2 space-y-2">
+                  <p className="text-xs text-rose-600 dark:text-rose-400 font-semibold leading-normal">
+                    ⚠️ {gpsError}
+                  </p>
                   <button
                     type="button"
                     onClick={() => {
-                      const clientLat = parseFloat(activeVisit.client_latitude || 12.9716);
-                      const clientLon = parseFloat(activeVisit.client_longitude || 77.5946);
-                      setCurrentCoords({ latitude: clientLat, longitude: clientLon });
-                      setGpsAccuracy(10); // Mock good accuracy
-                      setDistanceToClient(0); // Proximity achieved
-                      setClientReached(true);
-                      toast.info("Using client's coordinates as a fallback override (Demo Mode).");
+                      setGpsError(null);
+                      handleRefreshGps();
                     }}
-                    className="w-full py-1.5 px-3 border border-dashed border-amber-500/50 bg-amber-500/5 hover:bg-amber-500/10 text-amber-600 dark:text-amber-400 text-xs font-semibold rounded-lg transition-all text-center"
+                    disabled={refreshingGps}
+                    className="w-full py-1.5 px-3 border border-surface-300 dark:border-surface-600 hover:bg-surface-50 dark:hover:bg-surface-700 text-surface-700 dark:text-surface-300 text-xs font-semibold rounded-lg transition-all text-center flex items-center justify-center gap-1.5 disabled:opacity-50"
                   >
-                    📍 Use Mock Geolocation (Demo Fallback)
+                    <RefreshCw className={`w-3.5 h-3.5 ${refreshingGps ? 'animate-spin' : ''}`} /> Retry GPS Location
                   </button>
                 </div>
               )}
@@ -888,47 +862,6 @@ function CSTVisitModule({ token, user }) {
       )}
     </div>
 
-      {/* GPS Fallback Confirmation Modal */}
-      {gpsFallbackConfirm && createPortal(
-        <div className="fixed inset-0 z-[130] flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setGpsFallbackConfirm(null)} />
-          <div className="relative w-full max-w-sm bg-white dark:bg-surface-800 rounded-2xl shadow-2xl border border-amber-200 dark:border-amber-900 overflow-hidden">
-            <div className="flex items-center gap-3 px-6 py-5 border-b border-surface-100 dark:border-surface-700">
-              <div className="w-10 h-10 rounded-full bg-amber-100 dark:bg-amber-900/30 flex items-center justify-center flex-shrink-0">
-                <MapPin className="w-5 h-5 text-amber-600 dark:text-amber-400" />
-              </div>
-              <div>
-                <h3 className="text-base font-bold text-surface-900 dark:text-white">GPS Unavailable</h3>
-                <p className="text-xs text-surface-500 dark:text-surface-400 mt-0.5">Use fallback coordinates?</p>
-              </div>
-            </div>
-            <div className="px-6 py-5">
-              <p className="text-sm text-surface-700 dark:text-surface-300">
-                Your device GPS failed to return a location. Would you like to start the visit using the <span className="font-semibold text-amber-600 dark:text-amber-400">client's registered location</span> as fallback coordinates?
-              </p>
-              <p className="text-xs text-surface-500 dark:text-surface-400 mt-2">
-                This is intended for testing purposes. Real visits should use live GPS.
-              </p>
-            </div>
-            <div className="flex gap-3 px-6 pb-5">
-              <button
-                onClick={() => setGpsFallbackConfirm(null)}
-                className="flex-1 px-4 py-2.5 text-sm font-semibold rounded-xl border border-surface-200 dark:border-surface-600 text-surface-700 dark:text-surface-300 hover:bg-surface-50 dark:hover:bg-surface-700 transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleGpsFallbackConfirm}
-                className="flex-1 px-4 py-2.5 text-sm font-semibold rounded-xl bg-amber-500 hover:bg-amber-600 text-white transition-colors flex items-center justify-center gap-2"
-              >
-                <MapPin className="w-4 h-4" />
-                Use Fallback
-              </button>
-            </div>
-          </div>
-        </div>,
-        document.body
-      )}
     </>
   );
 }
@@ -937,9 +870,19 @@ function CSTVisitModule({ token, user }) {
 // 2. ADMIN TRACKING & MONITORING MODULE
 // ────────────────────────────────────────────────────────
 function AdminVisitModule({ token, user }) {
+  const [adminTab, setAdminTab] = useState('road_trajectory'); // 'road_trajectory' | 'login_geo'
   const [activeVisits, setActiveVisits] = useState([]);
   const [historyVisits, setHistoryVisits] = useState([]);
   const [metrics, setMetrics] = useState(null);
+
+  // Login & Logout Geo-tracking state
+  const [loginLogs, setLoginLogs] = useState([]);
+  const [loadingLogins, setLoadingLogins] = useState(false);
+  const [filterLoginUser, setFilterLoginUser] = useState('');
+  const [filterLoginAction, setFilterLoginAction] = useState('all');
+  const [selectedLoginGeo, setSelectedLoginGeo] = useState(null);
+  const [loginMapInstance, setLoginMapInstance] = useState(null);
+  const loginModalMapRef = useRef(null);
 
   // Filters
   const [filterCST, setFilterCST] = useState('');
@@ -955,26 +898,45 @@ function AdminVisitModule({ token, user }) {
   const mapContainerRef = useRef(null);
   const detailMapRef = useRef(null);
 
+  const fetchLoginLogs = async () => {
+    if (!token) return;
+    setLoadingLogins(true);
+    try {
+      const res = await fetch('/api/visits/user-logins', {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      if (res.ok) {
+        setLoginLogs(await res.json());
+      }
+    } catch (err) {
+      console.error('Error fetching login logs:', err);
+    } finally {
+      setLoadingLogins(false);
+    }
+  };
+
   useEffect(() => {
     if (!token) return;
     fetchActiveVisits();
     fetchHistoryVisits();
     fetchMetrics();
+    fetchLoginLogs();
 
     // Set auto-polling interval to keep live field monitoring synced seamlessly
     const pollInterval = setInterval(() => {
       fetchActiveVisits();
       fetchMetrics();
+      fetchLoginLogs();
     }, 5000);
 
     // Listen to real-time events broadcasted from backend
     const handleRealTimeEvent = () => {
       fetchActiveVisits();
       fetchMetrics();
+      fetchLoginLogs();
     };
 
     const handleVisitEvent = (e) => {
-      console.log('📡 Visit event received in AdminVisitModule:', e.detail);
       fetchActiveVisits();
       fetchMetrics();
       if (e.detail?.type === 'visit_completed') {
@@ -1090,6 +1052,98 @@ function AdminVisitModule({ token, user }) {
     }
   }, [selectedVisitDetails]);
 
+  // Clean up and close login geo modal
+  const closeLoginGeoModal = () => {
+    try {
+      if (loginMapInstance) {
+        loginMapInstance.remove();
+      }
+    } catch (e) {
+      console.warn('Login map remove error:', e);
+    }
+    setLoginMapInstance(null);
+    setSelectedLoginGeo(null);
+  };
+
+  // Render Leaflet map for IP Geolocation tracking modal
+  const renderLoginGeoMap = async (log) => {
+    if (!log) return;
+    if (loginMapInstance) {
+      try {
+        loginMapInstance.remove();
+      } catch (e) {}
+    }
+
+    const mapEl = loginModalMapRef.current;
+    if (!mapEl) return;
+
+    const L = await loadLeaflet();
+    const lat = parseFloat(log.latitude) || 13.0827;
+    const lon = parseFloat(log.longitude) || 80.2707;
+
+    const map = L.map(mapEl).setView([lat, lon], 14);
+    setLoginMapInstance(map);
+
+    // Clean, unwatermarked OpenStreetMap France tiles with rich street & road names
+    L.tileLayer('https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png', {
+      maxZoom: 20,
+      subdomains: 'abc',
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors, &copy; <a href="https://openstreetmap.fr" target="_blank" rel="noopener noreferrer">OSM France</a>'
+    }).addTo(map);
+
+    [100, 300, 600].forEach(delay => {
+      setTimeout(() => {
+        try { map.invalidateSize(); } catch (e) {}
+      }, delay);
+    });
+
+    const isLogin = log.action === 'login';
+    const pinColor = isLogin ? 'bg-emerald-600' : 'bg-amber-600';
+    const pinSymbol = isLogin ? '🔑' : '🚪';
+
+    const geoIcon = L.divIcon({
+      className: 'custom-login-geo-marker',
+      html: `<div class="w-10 h-10 ${pinColor} border-2 border-white rounded-full flex items-center justify-center shadow-xl text-white font-bold text-sm cursor-pointer hover:scale-110 transition-transform ring-4 ${isLogin ? 'ring-emerald-400/30' : 'ring-amber-400/30'}">${pinSymbol}</div>`,
+      iconSize: [40, 40],
+      iconAnchor: [20, 20],
+    });
+
+    L.marker([lat, lon], { icon: geoIcon })
+      .addTo(map)
+      .bindPopup(`
+        <div class="text-xs p-1">
+          <p class="font-bold text-sm text-slate-800">${escapeHtml(log.full_name)} (${escapeHtml(log.role)})</p>
+          <p class="text-slate-600 mt-1"><b>Action:</b> <span class="capitalize font-semibold ${isLogin ? 'text-emerald-600' : 'text-amber-600'}">${escapeHtml(log.action)}</span></p>
+          <p class="text-slate-600"><b>IP Address:</b> <code class="bg-slate-100 px-1 py-0.5 rounded text-[11px]">${escapeHtml(log.ip_address)}</code></p>
+          <p class="text-slate-600"><b>Location:</b> ${escapeHtml(log.city || 'Unknown')}, ${escapeHtml(log.region || '')}, ${escapeHtml(log.country || '')}</p>
+          <p class="text-slate-600"><b>Network / ISP:</b> ${escapeHtml(log.isp || 'N/A')}</p>
+          <p class="text-slate-400 mt-1 text-[10px]">Logged: ${formatDateTime(log.created_at)}</p>
+        </div>
+      `)
+      .openPopup();
+
+    // IP Geolocation coverage circle
+    L.circle([lat, lon], {
+      radius: 1200,
+      color: isLogin ? '#10b981' : '#f59e0b',
+      fillColor: isLogin ? '#10b981' : '#f59e0b',
+      fillOpacity: 0.12,
+      weight: 1.5,
+      dashArray: '5, 5'
+    }).addTo(map);
+  };
+
+  // Re-render Login Geo modal Leaflet map when selected
+  useEffect(() => {
+    if (selectedLoginGeo) {
+      const timer = setTimeout(() => {
+        renderLoginGeoMap(selectedLoginGeo);
+      }, 150);
+      return () => clearTimeout(timer);
+    }
+  }, [selectedLoginGeo]);
+
+  // Render Field Road Trajectory map for Executive Visit details
   const renderDetailsMap = async (details) => {
     if (!details || !details.visit) return;
     
@@ -1109,38 +1163,44 @@ function AdminVisitModule({ token, user }) {
     }
 
     const L = await loadLeaflet();
-    
-    const clientLat = parseFloat(details.visit.client_latitude) || 12.9716;
-    const clientLon = parseFloat(details.visit.client_longitude) || 77.5946;
-    let execLat = parseFloat(details.visit.start_latitude) || parseFloat(details.visit.arrival_latitude) || clientLat;
-    let execLon = parseFloat(details.visit.start_longitude) || parseFloat(details.visit.arrival_longitude) || clientLon;
-
-    if (isNaN(execLat)) execLat = 12.9716;
-    if (isNaN(execLon)) execLon = 77.5946;
-
-    let popupTime = details.visit.start_time;
     const hasRoute = details.route && Array.isArray(details.route) && details.route.length > 0;
+    
+    // Determine start departure location
+    let startLat = parseFloat(details.visit.start_latitude);
+    let startLon = parseFloat(details.visit.start_longitude);
+
+    if (hasRoute) {
+      const firstPt = details.route[0];
+      if (!isNaN(parseFloat(firstPt.latitude))) startLat = parseFloat(firstPt.latitude);
+      if (!isNaN(parseFloat(firstPt.longitude))) startLon = parseFloat(firstPt.longitude);
+    }
+
+    let currentLat = parseFloat(details.visit.arrival_latitude) || startLat || 13.0827;
+    let currentLon = parseFloat(details.visit.arrival_longitude) || startLon || 80.2707;
+    let popupTime = details.visit.start_time;
 
     if (hasRoute) {
       const lastPoint = details.route[details.route.length - 1];
       const pLat = parseFloat(lastPoint.latitude);
       const pLon = parseFloat(lastPoint.longitude);
       if (!isNaN(pLat) && !isNaN(pLon)) {
-        execLat = pLat;
-        execLon = pLon;
+        currentLat = pLat;
+        currentLon = pLon;
         popupTime = lastPoint.captured_at;
       }
     }
 
-    const map = L.map(mapEl).setView([execLat, execLon], 14);
+    const map = L.map(mapEl).setView([currentLat, currentLon], 15);
     setLeafletMapInstance(map);
 
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '&copy; OpenStreetMap contributors'
+    // High-resolution, zero-watermark OpenStreetMap France tile server (Clean road network & labels)
+    L.tileLayer('https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png', {
+      maxZoom: 20,
+      subdomains: 'abc',
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors, &copy; <a href="https://openstreetmap.fr" target="_blank" rel="noopener noreferrer">OSM France</a>'
     }).addTo(map);
 
-    // Force map to recalculate bounds multiple times as modal finishes mounting
+    // Recalculate bounds multiple times as modal finishes mounting
     [100, 300, 600].forEach(delay => {
       setTimeout(() => {
         try {
@@ -1149,28 +1209,77 @@ function AdminVisitModule({ token, user }) {
       }, delay);
     });
 
-    // Executive location marker
-    const execIcon = L.divIcon({
-      className: 'custom-exec-marker',
-      html: `<div class="w-8 h-8 bg-indigo-600 border-2 border-white rounded-full flex items-center justify-center shadow-lg text-white font-bold text-xs cursor-pointer">E</div>`,
-      iconSize: [32, 32]
-    });
-    L.marker([execLat, execLon], { icon: execIcon })
-      .addTo(map)
-      .bindPopup(`<b>Executive: ${details.visit.cst_name || 'Field Executive'}</b><br/>Status: ${details.visit.status}`)
-      .openPopup();
+    const boundsPoints = [];
 
-    // Route points and trail line
+    // 1. Departure Start Point Marker
+    if (!isNaN(startLat) && !isNaN(startLon)) {
+      boundsPoints.push([startLat, startLon]);
+      const startIcon = L.divIcon({
+        className: 'custom-start-marker',
+        html: `<div class="w-8 h-8 bg-emerald-600 border-2 border-white rounded-full flex items-center justify-center shadow-lg text-white font-bold text-xs cursor-pointer hover:scale-110 transition-transform">🏁</div>`,
+        iconSize: [32, 32],
+        iconAnchor: [16, 16],
+      });
+      L.marker([startLat, startLon], { icon: startIcon })
+        .addTo(map)
+        .bindPopup(`<b>🏁 Journey Departure Point</b><br/>Executive: ${escapeHtml(details.visit.cst_name || 'Field Executive')}<br/><small class="text-slate-500">Departure: ${formatDateTime(details.visit.start_time)}</small>`);
+    }
+
+    // 2. Real Road Route Trail & Waypoint Checkpoints (NO fake client pin)
     if (hasRoute) {
       const latlngs = details.route
         .map(r => [parseFloat(r.latitude), parseFloat(r.longitude)])
         .filter(pt => !isNaN(pt[0]) && !isNaN(pt[1]));
 
       if (latlngs.length > 0) {
-        L.polyline(latlngs, { color: '#a559a5', weight: 5, opacity: 0.85 }).addTo(map);
-        const bounds = L.latLngBounds(latlngs);
-        map.fitBounds(bounds, { padding: [40, 40] });
+        latlngs.forEach((pt, idx) => {
+          boundsPoints.push(pt);
+          if (idx > 0 && idx < latlngs.length - 1) {
+            const item = details.route[idx];
+            const circle = L.circleMarker(pt, {
+              radius: 5,
+              fillColor: '#6366f1',
+              color: '#312e81',
+              weight: 2,
+              opacity: 1,
+              fillOpacity: 0.9
+            }).addTo(map);
+            circle.bindPopup(`<b>📍 Road Checkpoint #${idx + 1}</b><br/>Time: ${formatDateTime(item.captured_at)}<br/>GPS: ${pt[0].toFixed(5)}, ${pt[1].toFixed(5)}<br/>Accuracy: ${item.accuracy ? Math.round(item.accuracy) + 'm' : 'High'}`);
+          }
+        });
+
+        // Solid vivid road corridor polyline
+        L.polyline(latlngs, { 
+          color: '#4f46e5', 
+          weight: 5, 
+          opacity: 0.9, 
+          lineJoin: 'round',
+          lineCap: 'round'
+        }).addTo(map);
       }
+    }
+
+    // 3. Executive Current Position / Arrival Marker
+    if (!isNaN(currentLat) && !isNaN(currentLon)) {
+      boundsPoints.push([currentLat, currentLon]);
+      const execIcon = L.divIcon({
+        className: 'custom-exec-marker',
+        html: `<div class="w-9 h-9 bg-indigo-600 border-2 border-white rounded-full flex items-center justify-center shadow-xl text-white font-bold text-xs cursor-pointer hover:scale-110 transition-transform ring-4 ring-indigo-400/40">E</div>`,
+        iconSize: [36, 36],
+        iconAnchor: [18, 18],
+      });
+      L.marker([currentLat, currentLon], { icon: execIcon })
+        .addTo(map)
+        .bindPopup(`<b>${details.visit.status === 'completed' ? '🏁 Journey Destination / Check-Out' : '📍 Current Road Location'}</b><br/>Executive: ${escapeHtml(details.visit.cst_name || 'Field Executive')}<br/>Status: <span class="capitalize font-semibold">${escapeHtml(details.visit.status)}</span><br/><small class="text-slate-500">Updated: ${formatDateTime(popupTime)}</small>`)
+        .openPopup();
+    }
+
+    // Fit map bounds strictly around the actual travel road checkpoints
+    if (boundsPoints.length > 1) {
+      const bounds = L.latLngBounds(boundsPoints);
+      map.fitBounds(bounds, { padding: [40, 40], maxZoom: 16 });
+    } else {
+      map.setView([currentLat, currentLon], 15);
     }
   };
 
@@ -1209,221 +1318,456 @@ function AdminVisitModule({ token, user }) {
     toast.success('Visit tracking report exported successfully.');
   };
 
+  const filteredLoginLogs = loginLogs.filter(log => {
+    if (filterLoginAction !== 'all' && log.action !== filterLoginAction) return false;
+    if (filterLoginUser) {
+      const q = filterLoginUser.toLowerCase();
+      const matchName = log.full_name?.toLowerCase().includes(q);
+      const matchEmail = log.email?.toLowerCase().includes(q);
+      const matchIp = log.ip_address?.toLowerCase().includes(q);
+      const matchCity = log.city?.toLowerCase().includes(q);
+      if (!matchName && !matchEmail && !matchIp && !matchCity) return false;
+    }
+    return true;
+  });
+
   return (
     <div className="space-y-6">
       
-      {/* Overview Analytics Dashboard */}
-      {metrics && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+      {/* Top Module Header & Tab Navigation */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-surface-250 dark:border-surface-700 pb-4">
+        <div className="flex items-center gap-3">
+          <button
+            onClick={() => setAdminTab('road_trajectory')}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs transition-all ${
+              adminTab === 'road_trajectory'
+                ? 'bg-brand-500 text-white shadow-md shadow-brand-500/20'
+                : 'bg-surface-100 hover:bg-surface-200 dark:bg-surface-800 dark:hover:bg-surface-750 text-surface-600 dark:text-surface-300'
+            }`}
+          >
+            <Route className="w-4 h-4" />
+            Field Road Trajectory Tracking
+          </button>
+          <button
+            onClick={() => setAdminTab('login_geo')}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs transition-all ${
+              adminTab === 'login_geo'
+                ? 'bg-brand-500 text-white shadow-md shadow-brand-500/20'
+                : 'bg-surface-100 hover:bg-surface-200 dark:bg-surface-800 dark:hover:bg-surface-750 text-surface-600 dark:text-surface-300'
+            }`}
+          >
+            <Globe className="w-4 h-4 text-emerald-400" />
+            User Login & Logout Geo-Tracking
+            {loginLogs.length > 0 && (
+              <span className={`ml-1 px-2 py-0.5 rounded-full text-[10px] ${adminTab === 'login_geo' ? 'bg-white/25 text-white' : 'bg-surface-200 dark:bg-surface-700 text-surface-600 dark:text-surface-300'}`}>
+                {loginLogs.length}
+              </span>
+            )}
+          </button>
+        </div>
+
+        <button
+          onClick={() => {
+            if (adminTab === 'login_geo') fetchLoginLogs();
+            else { fetchActiveVisits(); fetchHistoryVisits(); fetchMetrics(); }
+            toast.success('Live records refreshed');
+          }}
+          className="p-2 rounded-lg bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-surface-600 dark:text-surface-300 transition-colors flex items-center gap-1.5 text-xs font-semibold self-start sm:self-auto"
+          title="Refresh Data"
+        >
+          <RefreshCw className="w-3.5 h-3.5" />
+          <span>Refresh</span>
+        </button>
+      </div>
+
+      {/* TAB 1: FIELD ROAD TRAJECTORY TRACKING */}
+      {adminTab === 'road_trajectory' && (
+        <>
+          {/* Overview Analytics Dashboard */}
+          {metrics && (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+              <div className="card p-6 border-t-2 border-brand-500">
+                <h3 className="text-surface-500 text-xs font-semibold uppercase tracking-wider mb-2">Total Visits Initiated</h3>
+                <p className="text-3xl font-black text-surface-900 dark:text-white">{metrics.summary.total}</p>
+                <div className="flex items-center gap-1.5 mt-2 text-xs text-brand-650 font-medium">
+                  <Activity className="w-3.5 h-3.5" /> Ongoing visits: {metrics.summary.ongoing}
+                </div>
+              </div>
+
+              <div className="card p-6 border-t-2 border-emerald-500">
+                <h3 className="text-surface-500 text-xs font-semibold uppercase tracking-wider mb-2">Completed Visits</h3>
+                <p className="text-3xl font-black text-emerald-600 dark:text-emerald-400">{metrics.summary.success}</p>
+                <div className="flex items-center gap-1.5 mt-2 text-xs text-emerald-700 font-medium">
+                  <CheckCircle className="w-3.5 h-3.5" /> Visits completed successfully
+                </div>
+              </div>
+
+              <div className="card p-6 border-t-2 border-amber-500">
+                <h3 className="text-surface-500 text-xs font-semibold uppercase tracking-wider mb-2">Ongoing Visits</h3>
+                <p className="text-3xl font-black text-amber-600 dark:text-amber-400">{metrics.summary.ongoing}</p>
+                <div className="flex items-center gap-1.5 mt-2 text-xs text-amber-700 font-medium">
+                  <Clock className="w-3.5 h-3.5" /> Sessions currently active
+                </div>
+              </div>
+
+              <div className="card p-6 border-t-2 border-purple-500">
+                <h3 className="text-surface-500 text-xs font-semibold uppercase tracking-wider mb-2">Active CST Tracking</h3>
+                <p className="text-3xl font-black text-purple-600 dark:text-purple-400">{activeVisits.length}</p>
+                <div className="flex items-center gap-1.5 mt-2 text-xs text-purple-700 font-medium">
+                  <Users className="w-3.5 h-3.5" /> Executives currently in field
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Ongoing Live CST Monitoring Panel */}
           <div className="card p-6 border-t-2 border-brand-500">
-            <h3 className="text-surface-500 text-xs font-semibold uppercase tracking-wider mb-2">Total Visits Initiated</h3>
-            <p className="text-3xl font-black text-surface-900 dark:text-white">{metrics.summary.total}</p>
-            <div className="flex items-center gap-1.5 mt-2 text-xs text-brand-650 font-medium">
-              <Activity className="w-3.5 h-3.5" /> Ongoing visits: {metrics.summary.ongoing}
+            <h2 className="text-lg font-bold text-surface-900 dark:text-white mb-4 flex items-center gap-2">
+              <Activity className="w-5 h-5 text-brand-500 animate-pulse" /> Live Field Monitoring
+            </h2>
+
+            {activeVisits.length === 0 ? (
+              <p className="text-sm text-surface-500 italic">No CST Executives currently on client visits.</p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {activeVisits.map(visit => (
+                  <div 
+                    key={visit.id} 
+                    onClick={() => viewVisitDetails(visit.id)}
+                    className="p-4 rounded-xl border border-surface-200 dark:border-surface-700 hover:border-brand-500 transition-all cursor-pointer bg-surface-50 dark:bg-surface-900/30 flex flex-col justify-between"
+                  >
+                    <div>
+                      <div className="flex justify-between items-start mb-2">
+                        <div>
+                          <h4 className="font-bold text-surface-900 dark:text-white text-sm">{visit.cst_name}</h4>
+                          <p className="text-[10px] text-surface-500">{visit.cst_email}</p>
+                        </div>
+                        <span className="bg-brand-100 text-brand-800 text-[10px] font-bold px-2 py-0.5 rounded-full dark:bg-brand-900/30 dark:text-brand-400">
+                          {visit.status === 'checked_in' ? 'Checked In' : 'En Route'}
+                        </span>
+                      </div>
+                      <div className="text-xs space-y-1 mt-3 pt-3 border-t border-surface-200 dark:border-surface-750">
+                        <p><b className="text-surface-500">Client:</b> {visit.client_name}</p>
+                        <p><b className="text-surface-500">Service:</b> {visit.service}</p>
+                        <p><b className="text-surface-500">Started:</b> {formatDateTime(visit.start_time)}</p>
+                      </div>
+                    </div>
+                    <div className="mt-4 text-[10px] text-brand-500 font-semibold flex items-center justify-between">
+                      <span>Click to view road trail map</span>
+                      <Map className="w-3.5 h-3.5" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Historical Visits Log & Filters */}
+          <div className="card p-6 border-t-2 border-brand-500 space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+              <div>
+                <h2 className="text-lg font-bold text-surface-900 dark:text-white">Historical Visit Road Logs</h2>
+                <p className="text-xs text-surface-500 mt-1">Review complete road audit trails and travel trajectories of field executives</p>
+              </div>
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={handleExportCSV}
+                  className="px-4 py-2 bg-surface-100 hover:bg-surface-200 dark:bg-surface-700 dark:hover:bg-surface-650 text-surface-700 dark:text-white font-semibold rounded-lg text-xs transition-colors flex items-center gap-1.5 border border-surface-300 dark:border-surface-600"
+                >
+                  <FileSpreadsheet className="w-4 h-4 text-emerald-600" /> Export CSV Report
+                </button>
+              </div>
+            </div>
+
+            {/* Filter Bar */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 p-4 bg-surface-50 dark:bg-surface-900/50 rounded-xl border border-surface-200/50 dark:border-surface-700">
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-surface-450 mb-1">CST Executive / ID</label>
+                <input 
+                  type="text" 
+                  placeholder="e.g. Mustafa or 14" 
+                  value={filterCST}
+                  onChange={(e) => setFilterCST(e.target.value)}
+                  className="w-full px-3 py-1.5 border border-surface-300 dark:border-surface-700 rounded-lg bg-white dark:bg-surface-800 text-surface-900 dark:text-white text-xs outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-surface-450 mb-1">Customer Name</label>
+                <input 
+                  type="text" 
+                  placeholder="Search..." 
+                  value={filterCustomer}
+                  onChange={(e) => setFilterCustomer(e.target.value)}
+                  className="w-full px-3 py-1.5 border border-surface-300 dark:border-surface-700 rounded-lg bg-white dark:bg-surface-800 text-surface-900 dark:text-white text-xs outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-surface-450 mb-1">Date</label>
+                <IndianDateInput 
+                  value={filterDate}
+                  onChange={(e) => setFilterDate(e.target.value)}
+                  className="w-full px-3 py-1.5 border border-surface-300 dark:border-surface-700 rounded-lg bg-white dark:bg-surface-800 text-surface-900 dark:text-white text-xs outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-surface-450 mb-1">Visit Status</label>
+                <GlassSelect 
+                  value={filterStatus}
+                  onChange={(e, val) => setFilterStatus(val !== undefined ? val : e.target.value)}
+                  size="sm"
+                  options={[
+                    { value: 'all', label: 'All Statuses' },
+                    { value: 'active', label: 'Started (Ongoing)' },
+                    { value: 'checked_in', label: 'Checked In' },
+                    { value: 'completed', label: 'Completed' },
+                    { value: 'cancelled', label: 'Cancelled' },
+                  ]}
+                  className="w-full"
+                />
+              </div>
+            </div>
+
+            {/* History Table */}
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="border-b border-surface-200 dark:border-surface-700 text-surface-450 uppercase font-bold tracking-wider">
+                    <th className="py-3 px-4">Visit ID</th>
+                    <th className="py-3 px-4">CST Executive</th>
+                    <th className="py-3 px-4">Customer Client</th>
+                    <th className="py-3 px-4">Start Visit</th>
+                    <th className="py-3 px-4">Duration</th>
+                    <th className="py-3 px-4 text-center">Status</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-surface-200/60 dark:divide-surface-700/50">
+                  {historyVisits.map(v => {
+                    const durationMinutes = v.check_out_time
+                      ? Math.round((new Date(v.check_out_time) - new Date(v.start_time)) / (1000 * 60))
+                      : null;
+
+                    return (
+                      <tr key={v.id} className="hover:bg-surface-50/50 dark:hover:bg-surface-800/20 transition-colors">
+                        <td className="py-3 px-4 font-semibold text-brand-600">VT-{v.id}</td>
+                        <td className="py-3 px-4">
+                          <div>
+                            <p className="font-bold text-surface-900 dark:text-white">{v.cst_name}</p>
+                            <p className="text-[10px] text-surface-500">{v.cst_email}</p>
+                          </div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <div>
+                            <p className="font-bold text-surface-900 dark:text-white">{v.client_name}</p>
+                            <p className="text-[10px] text-surface-500">{v.service}</p>
+                          </div>
+                        </td>
+                        <td className="py-3 px-4">{formatDateTime(v.start_time)}</td>
+                        <td className="py-3 px-4">
+                          {durationMinutes !== null ? `${durationMinutes} mins` : 'Ongoing'}
+                        </td>
+                        <td className="py-3 px-4 text-center">
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                            v.status === 'completed' ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/20 dark:text-emerald-400' :
+                            v.status === 'checked_in' ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/20 dark:text-indigo-400' :
+                            v.status === 'active' ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/20 dark:text-amber-400' :
+                            'bg-surface-100 text-surface-600 dark:bg-surface-800 dark:text-surface-400'
+                          }`}>
+                            {v.status === 'completed' ? 'Completed' :
+                             v.status === 'checked_in' ? 'Checked In' :
+                             v.status === 'active' ? 'Ongoing' : 'Cancelled'}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <button 
+                            onClick={() => viewVisitDetails(v.id)}
+                            className="text-brand-600 dark:text-brand-400 font-bold hover:underline flex items-center gap-1 ml-auto"
+                          >
+                            <Route className="w-3.5 h-3.5" />
+                            <span>View Road Trail</span>
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* TAB 2: USER LOGIN & LOGOUT GEO-TRACKING (VIA APPLICATION IP) */}
+      {adminTab === 'login_geo' && (
+        <div className="space-y-6">
+          {/* Geo-tracking summary cards */}
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+            <div className="card p-6 border-t-2 border-emerald-500">
+              <h3 className="text-surface-500 text-xs font-semibold uppercase tracking-wider mb-2">Total Sessions Logged</h3>
+              <p className="text-3xl font-black text-surface-900 dark:text-white">{loginLogs.length}</p>
+              <div className="flex items-center gap-1.5 mt-2 text-xs text-emerald-600 font-medium">
+                <Globe className="w-3.5 h-3.5" /> Verified IP Geolocation logs
+              </div>
+            </div>
+
+            <div className="card p-6 border-t-2 border-blue-500">
+              <h3 className="text-surface-500 text-xs font-semibold uppercase tracking-wider mb-2">Login Events</h3>
+              <p className="text-3xl font-black text-blue-600 dark:text-blue-400">
+                {loginLogs.filter(l => l.action === 'login').length}
+              </p>
+              <div className="flex items-center gap-1.5 mt-2 text-xs text-blue-600 font-medium">
+                <LogIn className="w-3.5 h-3.5" /> Authenticated logins
+              </div>
+            </div>
+
+            <div className="card p-6 border-t-2 border-amber-500">
+              <h3 className="text-surface-500 text-xs font-semibold uppercase tracking-wider mb-2">Logout Events</h3>
+              <p className="text-3xl font-black text-amber-600 dark:text-amber-400">
+                {loginLogs.filter(l => l.action === 'logout').length}
+              </p>
+              <div className="flex items-center gap-1.5 mt-2 text-xs text-amber-600 font-medium">
+                <LogOut className="w-3.5 h-3.5" /> Closed session signouts
+              </div>
+            </div>
+
+            <div className="card p-6 border-t-2 border-purple-500">
+              <h3 className="text-surface-500 text-xs font-semibold uppercase tracking-wider mb-2">Distinct IP Cities</h3>
+              <p className="text-3xl font-black text-purple-600 dark:text-purple-400">
+                {new Set(loginLogs.map(l => l.city).filter(Boolean)).size}
+              </p>
+              <div className="flex items-center gap-1.5 mt-2 text-xs text-purple-600 font-medium">
+                <MapPin className="w-3.5 h-3.5" /> Geographically mapped
+              </div>
             </div>
           </div>
 
-          <div className="card p-6 border-t-2 border-emerald-500">
-            <h3 className="text-surface-500 text-xs font-semibold uppercase tracking-wider mb-2">Completed Visits</h3>
-            <p className="text-3xl font-black text-emerald-600 dark:text-emerald-400">{metrics.summary.success}</p>
-            <div className="flex items-center gap-1.5 mt-2 text-xs text-emerald-700 font-medium">
-              <CheckCircle className="w-3.5 h-3.5" /> Visits completed successfully
+          {/* Login Geo Table and Filters */}
+          <div className="card p-6 border-t-2 border-emerald-500 space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+              <div>
+                <h2 className="text-lg font-bold text-surface-900 dark:text-white flex items-center gap-2">
+                  <Globe className="w-5 h-5 text-emerald-500" />
+                  User Authentication IP Geolocation Audit
+                </h2>
+                <p className="text-xs text-surface-500 mt-1">
+                  Tracks actual user physical locations upon Login and Logout using application IP geolocation
+                </p>
+              </div>
             </div>
-          </div>
 
-          <div className="card p-6 border-t-2 border-amber-500">
-            <h3 className="text-surface-500 text-xs font-semibold uppercase tracking-wider mb-2">Ongoing Visits</h3>
-            <p className="text-3xl font-black text-amber-600 dark:text-amber-400">{metrics.summary.ongoing}</p>
-            <div className="flex items-center gap-1.5 mt-2 text-xs text-amber-700 font-medium">
-              <Clock className="w-3.5 h-3.5" /> Sessions currently active
+            {/* Filter Bar */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 p-4 bg-surface-50 dark:bg-surface-900/50 rounded-xl border border-surface-200/50 dark:border-surface-700">
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-surface-450 mb-1">Search User / IP / City</label>
+                <input 
+                  type="text" 
+                  placeholder="e.g. Sameer, Chennai, 103.117..." 
+                  value={filterLoginUser}
+                  onChange={(e) => setFilterLoginUser(e.target.value)}
+                  className="w-full px-3 py-1.5 border border-surface-300 dark:border-surface-700 rounded-lg bg-white dark:bg-surface-800 text-surface-900 dark:text-white text-xs outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-surface-450 mb-1">Action Type</label>
+                <GlassSelect 
+                  value={filterLoginAction}
+                  onChange={(e, val) => setFilterLoginAction(val !== undefined ? val : e.target.value)}
+                  size="sm"
+                  options={[
+                    { value: 'all', label: 'All Sessions' },
+                    { value: 'login', label: 'Login Only' },
+                    { value: 'logout', label: 'Logout Only' },
+                  ]}
+                  className="w-full"
+                />
+              </div>
             </div>
-          </div>
 
-          <div className="card p-6 border-t-2 border-purple-500">
-            <h3 className="text-surface-500 text-xs font-semibold uppercase tracking-wider mb-2">Active CST Tracking</h3>
-            <p className="text-3xl font-black text-purple-600 dark:text-purple-400">{activeVisits.length}</p>
-            <div className="flex items-center gap-1.5 mt-2 text-xs text-purple-700 font-medium">
-              <Users className="w-3.5 h-3.5" /> Executives currently in field
+            {/* Table */}
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="border-b border-surface-200 dark:border-surface-700 text-surface-450 uppercase font-bold tracking-wider">
+                    <th className="py-3 px-4">User</th>
+                    <th className="py-3 px-4">Action</th>
+                    <th className="py-3 px-4">IP Address & Network</th>
+                    <th className="py-3 px-4">Resolved Location</th>
+                    <th className="py-3 px-4">GPS Coordinates</th>
+                    <th className="py-3 px-4">Timestamp</th>
+                    <th className="py-3 px-4 text-right">Map Audit</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-surface-200/60 dark:divide-surface-700/50">
+                  {filteredLoginLogs.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="py-6 text-center text-surface-450 italic">
+                        No login/logout records found.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredLoginLogs.map(log => {
+                      const isLogin = log.action === 'login';
+                      return (
+                        <tr key={log.id} className="hover:bg-surface-50/50 dark:hover:bg-surface-800/20 transition-colors">
+                          <td className="py-3 px-4">
+                            <div>
+                              <p className="font-bold text-surface-900 dark:text-white">{log.full_name}</p>
+                              <p className="text-[10px] text-surface-500">{log.email} • <span className="capitalize">{log.role}</span></p>
+                            </div>
+                          </td>
+                          <td className="py-3 px-4">
+                            <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                              isLogin 
+                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800'
+                                : 'bg-amber-100 text-amber-800 dark:bg-amber-950/30 dark:text-amber-400 border border-amber-200 dark:border-amber-800'
+                            }`}>
+                              {isLogin ? <LogIn className="w-3 h-3" /> : <LogOut className="w-3 h-3" />}
+                              <span className="capitalize">{log.action}</span>
+                            </span>
+                          </td>
+                          <td className="py-3 px-4">
+                            <div>
+                              <code className="text-brand-600 dark:text-brand-400 font-mono text-[11px] font-bold">{log.ip_address}</code>
+                              <p className="text-[10px] text-surface-450 truncate max-w-[180px]" title={log.isp}>{log.isp || 'Broadband / Cellular'}</p>
+                            </div>
+                          </td>
+                          <td className="py-3 px-4">
+                            <div>
+                              <p className="font-semibold text-surface-900 dark:text-white">{log.city || 'Unknown City'}</p>
+                              <p className="text-[10px] text-surface-500">{log.region ? `${log.region}, ` : ''}{log.country || 'India'}</p>
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 font-mono text-[11px] text-surface-600 dark:text-surface-350">
+                            {log.latitude && log.longitude ? (
+                              <span>{parseFloat(log.latitude).toFixed(4)}, {parseFloat(log.longitude).toFixed(4)}</span>
+                            ) : (
+                              <span className="text-surface-400 italic">N/A</span>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 text-surface-600 dark:text-surface-350">
+                            {formatDateTime(log.created_at)}
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            <button
+                              onClick={() => setSelectedLoginGeo(log)}
+                              className="px-3 py-1 bg-brand-50 hover:bg-brand-100 dark:bg-brand-950/40 dark:hover:bg-brand-900/50 text-brand-600 dark:text-brand-400 rounded-lg text-xs font-bold transition-colors inline-flex items-center gap-1 border border-brand-200 dark:border-brand-800"
+                            >
+                              <MapPin className="w-3 h-3 text-brand-500" />
+                              <span>View Map</span>
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
             </div>
           </div>
         </div>
       )}
 
-      {/* Ongoing Live CST Monitoring Panel */}
-      <div className="card p-6 border-t-2 border-brand-500">
-        <h2 className="text-lg font-bold text-surface-900 dark:text-white mb-4 flex items-center gap-2">
-          <Activity className="w-5 h-5 text-brand-500 animate-pulse" /> Live Field Monitoring
-        </h2>
-
-        {activeVisits.length === 0 ? (
-          <p className="text-sm text-surface-500 italic">No CST Executives currently on client visits.</p>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {activeVisits.map(visit => (
-              <div 
-                key={visit.id} 
-                onClick={() => viewVisitDetails(visit.id)}
-                className="p-4 rounded-xl border border-surface-200 dark:border-surface-700 hover:border-brand-500 transition-all cursor-pointer bg-surface-50 dark:bg-surface-900/30 flex flex-col justify-between"
-              >
-                <div>
-                  <div className="flex justify-between items-start mb-2">
-                    <div>
-                      <h4 className="font-bold text-surface-900 dark:text-white text-sm">{visit.cst_name}</h4>
-                      <p className="text-[10px] text-surface-500">{visit.cst_email}</p>
-                    </div>
-                    <span className="bg-brand-100 text-brand-800 text-[10px] font-bold px-2 py-0.5 rounded-full dark:bg-brand-900/30 dark:text-brand-400">
-                      {visit.status === 'checked_in' ? 'Checked In' : 'En Route'}
-                    </span>
-                  </div>
-                  <div className="text-xs space-y-1 mt-3 pt-3 border-t border-surface-200 dark:border-surface-750">
-                    <p><b className="text-surface-500">Client:</b> {visit.client_name}</p>
-                    <p><b className="text-surface-500">Service:</b> {visit.service}</p>
-                    <p><b className="text-surface-500">Started:</b> {formatDateTime(visit.start_time)}</p>
-                  </div>
-                </div>
-                <div className="mt-4 text-[10px] text-brand-500 font-semibold flex items-center justify-between">
-                  <span>Click to view live trail map</span>
-                  <Map className="w-3.5 h-3.5" />
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Historical Visits Log & Filters */}
-      <div className="card p-6 border-t-2 border-brand-500 space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <h2 className="text-lg font-bold text-surface-900 dark:text-white">Historical Visit Logs</h2>
-            <p className="text-xs text-surface-500 mt-1">Review complete audit trails of executive visits</p>
-          </div>
-          <div className="flex items-center gap-3">
-            <button
-              onClick={handleExportCSV}
-              className="px-4 py-2 bg-surface-100 hover:bg-surface-200 dark:bg-surface-700 dark:hover:bg-surface-650 text-surface-700 dark:text-white font-semibold rounded-lg text-xs transition-colors flex items-center gap-1.5 border border-surface-300 dark:border-surface-600"
-            >
-              <FileSpreadsheet className="w-4 h-4 text-emerald-600" /> Export CSV Report
-            </button>
-          </div>
-        </div>
-
-        {/* Filter Bar */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 p-4 bg-surface-50 dark:bg-surface-900/50 rounded-xl border border-surface-200/50 dark:border-surface-700">
-          <div>
-            <label className="block text-[10px] font-bold uppercase tracking-wider text-surface-450 mb-1">CST Executive / ID</label>
-            <input 
-              type="text" 
-              placeholder="e.g. Mustafa or 14" 
-              value={filterCST}
-              onChange={(e) => setFilterCST(e.target.value)}
-              className="w-full px-3 py-1.5 border border-surface-300 dark:border-surface-700 rounded-lg bg-white dark:bg-surface-800 text-surface-900 dark:text-white text-xs outline-none"
-            />
-          </div>
-          <div>
-            <label className="block text-[10px] font-bold uppercase tracking-wider text-surface-450 mb-1">Customer Name</label>
-            <input 
-              type="text" 
-              placeholder="Search..." 
-              value={filterCustomer}
-              onChange={(e) => setFilterCustomer(e.target.value)}
-              className="w-full px-3 py-1.5 border border-surface-300 dark:border-surface-700 rounded-lg bg-white dark:bg-surface-800 text-surface-900 dark:text-white text-xs outline-none"
-            />
-          </div>
-          <div>
-            <label className="block text-[10px] font-bold uppercase tracking-wider text-surface-450 mb-1">Date</label>
-            <IndianDateInput 
-              value={filterDate}
-              onChange={(e) => setFilterDate(e.target.value)}
-              className="w-full px-3 py-1.5 border border-surface-300 dark:border-surface-700 rounded-lg bg-white dark:bg-surface-800 text-surface-900 dark:text-white text-xs outline-none"
-            />
-          </div>
-          <div>
-            <label className="block text-[10px] font-bold uppercase tracking-wider text-surface-450 mb-1">Visit Status</label>
-            <GlassSelect 
-              value={filterStatus}
-              onChange={(e, val) => setFilterStatus(val !== undefined ? val : e.target.value)}
-              size="sm"
-              options={[
-                { value: 'all', label: 'All Statuses' },
-                { value: 'active', label: 'Started (Ongoing)' },
-                { value: 'checked_in', label: 'Checked In' },
-                { value: 'completed', label: 'Completed' },
-                { value: 'cancelled', label: 'Cancelled' },
-              ]}
-              className="w-full"
-            />
-          </div>
-        </div>
-
-        {/* History Table */}
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
-            <thead>
-              <tr className="border-b border-surface-200 dark:border-surface-700 text-surface-450 uppercase font-bold tracking-wider">
-                <th className="py-3 px-4">Visit ID</th>
-                <th className="py-3 px-4">CST Executive</th>
-                <th className="py-3 px-4">Customer Client</th>
-                <th className="py-3 px-4">Start Visit</th>
-                <th className="py-3 px-4">Duration</th>
-                <th className="py-3 px-4 text-center">Status</th>
-                <th className="py-3 px-4 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-surface-200/60 dark:divide-surface-700/50">
-              {historyVisits.map(v => {
-                const durationMinutes = v.check_out_time
-                  ? Math.round((new Date(v.check_out_time) - new Date(v.start_time)) / (1000 * 60))
-                   : null;
-
-                return (
-                  <tr key={v.id} className="hover:bg-surface-50/50 dark:hover:bg-surface-800/20 transition-colors">
-                    <td className="py-3 px-4 font-semibold text-brand-600">VT-{v.id}</td>
-                    <td className="py-3 px-4">
-                      <div>
-                        <p className="font-bold text-surface-900 dark:text-white">{v.cst_name}</p>
-                        <p className="text-[10px] text-surface-500">{v.cst_email}</p>
-                      </div>
-                    </td>
-                    <td className="py-3 px-4">
-                      <div>
-                        <p className="font-bold text-surface-900 dark:text-white">{v.client_name}</p>
-                        <p className="text-[10px] text-surface-500">{v.service}</p>
-                      </div>
-                    </td>
-                    <td className="py-3 px-4">{formatDateTime(v.start_time)}</td>
-                    <td className="py-3 px-4">
-                      {durationMinutes !== null ? `${durationMinutes} mins` : 'Ongoing'}
-                    </td>
-                    <td className="py-3 px-4 text-center">
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                        v.status === 'completed' ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/20 dark:text-emerald-400' :
-                        v.status === 'checked_in' ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/20 dark:text-indigo-400' :
-                        v.status === 'active' ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/20 dark:text-amber-400' :
-                        'bg-surface-100 text-surface-600 dark:bg-surface-800 dark:text-surface-400'
-                      }`}>
-                        {v.status === 'completed' ? 'Completed' :
-                         v.status === 'checked_in' ? 'Checked In' :
-                         v.status === 'active' ? 'Ongoing' : 'Cancelled'}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 text-right">
-                      <button 
-                        onClick={() => viewVisitDetails(v.id)}
-                        className="text-brand-600 dark:text-brand-400 font-bold hover:underline"
-                      >
-                        View Details & Trail
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* Details & Map Modal */}
+      {/* Details & Map Modal for Field Road Trajectory */}
       {selectedVisitId && selectedVisitDetails && createPortal(
         <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
           <div className="bg-white dark:bg-surface-800 border border-surface-200 dark:border-surface-700 rounded-2xl shadow-2xl max-w-4xl w-full overflow-hidden flex flex-col h-[85vh]">
@@ -1431,10 +1775,13 @@ function AdminVisitModule({ token, user }) {
             {/* Header */}
             <div className="px-6 py-4 border-b border-surface-200 dark:border-surface-700 flex justify-between items-center bg-surface-50 dark:bg-surface-900/50">
               <div>
-                <h3 className="text-base font-bold text-surface-900 dark:text-white">
-                  Visit Audit Trail Details: VT-{selectedVisitDetails.visit.id}
+                <h3 className="text-base font-bold text-surface-900 dark:text-white flex items-center gap-2">
+                  <Route className="w-5 h-5 text-brand-500" />
+                  Executive Road Trajectory & Route Audit: VT-{selectedVisitDetails.visit.id}
                 </h3>
-                <p className="text-xs text-surface-500">Executive: {selectedVisitDetails.visit.cst_name}</p>
+                <p className="text-xs text-surface-500">
+                  Traveled by {selectedVisitDetails.visit.cst_name} • Real Road Network Audit
+                </p>
               </div>
               <button 
                 onClick={closeDetailsModal}
@@ -1451,9 +1798,9 @@ function AdminVisitModule({ token, user }) {
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                 
                 <div className="p-4 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-xs space-y-1.5">
-                  <span className="text-[10px] font-bold text-surface-450 block uppercase tracking-wider">CST & Client</span>
+                  <span className="text-[10px] font-bold text-surface-450 block uppercase tracking-wider">Executive & Client</span>
                   <p><b className="text-surface-500">Executive:</b> {selectedVisitDetails.visit.cst_name}</p>
-                  <p><b className="text-surface-500">Client:</b> {selectedVisitDetails.visit.client_name}</p>
+                  <p><b className="text-surface-500">Client:</b> {selectedVisitDetails.visit.client_name} <span className="text-[10px] text-amber-600 dark:text-amber-400 font-semibold">(Destination)</span></p>
                   <p><b className="text-surface-500">Service:</b> {selectedVisitDetails.visit.service}</p>
                 </div>
 
@@ -1461,37 +1808,39 @@ function AdminVisitModule({ token, user }) {
                   <span className="text-[10px] font-bold text-surface-450 block uppercase tracking-wider">Visit Timestamps</span>
                   <p><b className="text-surface-500">Started:</b> {formatDateTime(selectedVisitDetails.visit.start_time)}</p>
                   <p><b className="text-surface-500">Checked In:</b> {selectedVisitDetails.visit.check_in_time ? formatDateTime(selectedVisitDetails.visit.check_in_time) : 'N/A'}</p>
-                  <p><b className="text-surface-500">Completed:</b> {selectedVisitDetails.visit.check_out_time ? formatDateTime(selectedVisitDetails.visit.check_out_time) : 'N/A'}</p>
+                  <p><b className="text-surface-500">Completed:</b> {selectedVisitDetails.visit.check_out_time ? formatDateTime(selectedVisitDetails.visit.check_out_time) : 'Ongoing'}</p>
                 </div>
 
                 <div className="p-4 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-xs space-y-1.5">
-                  <span className="text-[10px] font-bold text-surface-450 block uppercase tracking-wider">GPS Details</span>
-                  <p><b className="text-surface-500">Start Location:</b> {selectedVisitDetails.visit.start_latitude ? `${parseFloat(selectedVisitDetails.visit.start_latitude).toFixed(6)}, ${parseFloat(selectedVisitDetails.visit.start_longitude).toFixed(6)}` : 'N/A'}</p>
-                  <p><b className="text-surface-500">Check-In Location:</b> {selectedVisitDetails.visit.arrival_latitude ? `${parseFloat(selectedVisitDetails.visit.arrival_latitude).toFixed(6)}, ${parseFloat(selectedVisitDetails.visit.arrival_longitude).toFixed(6)}` : 'N/A'}</p>
-                  <p><b className="text-surface-500">Route Points:</b> {selectedVisitDetails.route ? selectedVisitDetails.route.length : 0} logged</p>
+                  <span className="text-[10px] font-bold text-surface-450 block uppercase tracking-wider">Road GPS Points</span>
+                  <p><b className="text-surface-500">Departure Point:</b> {selectedVisitDetails.visit.start_latitude ? `${parseFloat(selectedVisitDetails.visit.start_latitude).toFixed(5)}, ${parseFloat(selectedVisitDetails.visit.start_longitude).toFixed(5)}` : 'Logged on map'}</p>
+                  <p><b className="text-surface-500">Current / Arrival:</b> {selectedVisitDetails.visit.arrival_latitude ? `${parseFloat(selectedVisitDetails.visit.arrival_latitude).toFixed(5)}, ${parseFloat(selectedVisitDetails.visit.arrival_longitude).toFixed(5)}` : 'In transit'}</p>
+                  <p><b className="text-surface-500">Road Waypoints:</b> <span className="font-bold text-brand-600">{selectedVisitDetails.route ? selectedVisitDetails.route.length : 0} road checkpoints</span></p>
                 </div>
 
               </div>
 
-              {/* Notes & Verification Photo */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                
-                <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-700">
-                  <span className="text-[10px] font-bold text-surface-450 block uppercase tracking-wider mb-2">Visit Notes</span>
-                  <p className="text-xs text-surface-700 dark:text-surface-300 whitespace-pre-wrap leading-relaxed">
-                    {selectedVisitDetails.visit.notes || 'No notes submitted for this visit.'}
-                  </p>
-                </div>
-
-
+              {/* Notes */}
+              <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-50/50 dark:bg-surface-900/30">
+                <span className="text-[10px] font-bold text-surface-450 block uppercase tracking-wider mb-1">Executive Field Notes</span>
+                <p className="text-xs text-surface-700 dark:text-surface-300 whitespace-pre-wrap leading-relaxed">
+                  {selectedVisitDetails.visit.notes || 'No notes submitted for this visit.'}
+                </p>
               </div>
 
               {/* Leaflet Map Trail */}
               <div>
-                <span className="text-[10px] font-bold text-surface-450 block uppercase tracking-wider mb-2">GPS Route Trail Visualization</span>
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-[10px] font-bold text-surface-450 block uppercase tracking-wider">
+                    Executive Road Trajectory (OpenStreetMap Road Network)
+                  </span>
+                  <span className="text-[10px] text-brand-600 dark:text-brand-400 font-semibold">
+                    🏁 Departure • 📍 Waypoints • 🏢 Arrival Destination
+                  </span>
+                </div>
                 <div 
                   ref={detailMapRef} 
-                  className="w-full h-[280px] rounded-xl border border-surface-250 dark:border-surface-700 bg-surface-100 z-10"
+                  className="w-full h-[360px] rounded-xl border border-surface-250 dark:border-surface-700 bg-surface-100 z-10 shadow-inner"
                 />
               </div>
 
@@ -1501,12 +1850,80 @@ function AdminVisitModule({ token, user }) {
             <div className="bg-surface-50 dark:bg-surface-900/50 px-6 py-4 border-t border-surface-250 dark:border-surface-700 flex justify-end">
               <button
                 onClick={closeDetailsModal}
-                className="px-4 py-2 border border-surface-300 dark:border-surface-700 text-xs font-bold text-surface-700 dark:text-surface-350 rounded-lg hover:bg-surface-100 transition-colors"
+                className="px-4 py-2 border border-surface-300 dark:border-surface-700 text-xs font-bold text-surface-700 dark:text-surface-350 rounded-lg hover:bg-surface-100 dark:hover:bg-surface-700 transition-colors"
               >
-                Close Details
+                Close Audit
               </button>
             </div>
 
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* Login & Logout IP Geolocation Modal */}
+      {selectedLoginGeo && createPortal(
+        <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+          <div className="bg-white dark:bg-surface-800 border border-surface-200 dark:border-surface-700 rounded-2xl shadow-2xl max-w-3xl w-full overflow-hidden flex flex-col h-[78vh]">
+            <div className="px-6 py-4 border-b border-surface-200 dark:border-surface-700 flex justify-between items-center bg-surface-50 dark:bg-surface-900/50">
+              <div className="flex items-center gap-3">
+                <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${selectedLoginGeo.action === 'login' ? 'bg-emerald-500/10 text-emerald-600' : 'bg-amber-500/10 text-amber-600'}`}>
+                  {selectedLoginGeo.action === 'login' ? <LogIn className="w-5 h-5" /> : <LogOut className="w-5 h-5" />}
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-surface-900 dark:text-white">
+                    {selectedLoginGeo.full_name} — {selectedLoginGeo.action === 'login' ? 'Login Session' : 'Logout Session'}
+                  </h3>
+                  <p className="text-xs text-surface-500">
+                    {selectedLoginGeo.city || 'Unknown'}, {selectedLoginGeo.region || ''}, {selectedLoginGeo.country || ''} • IP: {selectedLoginGeo.ip_address}
+                  </p>
+                </div>
+              </div>
+              <button 
+                onClick={closeLoginGeoModal}
+                className="p-1.5 hover:bg-surface-200 dark:hover:bg-surface-700 rounded-full transition-colors text-surface-500"
+              >
+                <XCircle className="w-6 h-6" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-6 space-y-4">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
+                <div className="p-3 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700">
+                  <span className="text-[10px] text-surface-450 uppercase font-bold block">IP Address</span>
+                  <p className="font-mono font-bold text-surface-900 dark:text-white mt-0.5">{selectedLoginGeo.ip_address}</p>
+                </div>
+                <div className="p-3 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700">
+                  <span className="text-[10px] text-surface-450 uppercase font-bold block">Resolved City</span>
+                  <p className="font-bold text-surface-900 dark:text-white mt-0.5">{selectedLoginGeo.city || 'N/A'}</p>
+                </div>
+                <div className="p-3 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700">
+                  <span className="text-[10px] text-surface-450 uppercase font-bold block">Network / ISP</span>
+                  <p className="font-bold text-surface-900 dark:text-white mt-0.5 truncate" title={selectedLoginGeo.isp}>{selectedLoginGeo.isp || 'N/A'}</p>
+                </div>
+                <div className="p-3 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700">
+                  <span className="text-[10px] text-surface-450 uppercase font-bold block">Logged At</span>
+                  <p className="font-bold text-surface-900 dark:text-white mt-0.5">{formatDateTime(selectedLoginGeo.created_at)}</p>
+                </div>
+              </div>
+
+              <div>
+                <span className="text-[10px] font-bold text-surface-450 block uppercase tracking-wider mb-2">Application IP Geolocation Map</span>
+                <div 
+                  ref={loginModalMapRef} 
+                  className="w-full h-[320px] rounded-xl border border-surface-250 dark:border-surface-700 bg-surface-100 z-10"
+                />
+              </div>
+            </div>
+
+            <div className="bg-surface-50 dark:bg-surface-900/50 px-6 py-4 border-t border-surface-250 dark:border-surface-700 flex justify-end">
+              <button
+                onClick={closeLoginGeoModal}
+                className="px-4 py-2 border border-surface-300 dark:border-surface-700 text-xs font-bold text-surface-700 dark:text-surface-350 rounded-lg hover:bg-surface-100 transition-colors"
+              >
+                Close Map
+              </button>
+            </div>
           </div>
         </div>,
         document.body

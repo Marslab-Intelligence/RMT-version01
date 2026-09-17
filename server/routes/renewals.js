@@ -976,7 +976,7 @@ router.patch('/:id/payment', authenticateToken, requireRole('super_admin', 'dept
                 </tr>
                 <tr>
                   <td style="padding: 10px; border: 1px solid #e5e7eb; font-weight: bold;">Recorded By</td>
-                  <td style="padding: 10px; border: 1px solid #e5e7eb;">${escapeHtml(req.user.fullName || 'Finance')} (${escapeHtml(req.user.role || 'finance')})</td>
+                  <td style="padding: 10px; border: 1px solid #e5e7eb;">${escapeHtml(req.user.fullName || 'Unknown')} (${escapeHtml(req.user.role || 'unknown')})</td>
                 </tr>
               </table>
               <p>Regards,<br/>Renewal Management System</p>
@@ -1111,34 +1111,6 @@ router.get('/expired-no-reason', authenticateToken, async (req, res) => {
 // renewal_confirmation now settles within the existing 15-min cron cycle
 // instead of instantly on view, which is imperceptible for a value that only
 // flips once at the 30-day boundary.
-
-// Explicit read-only renewal fetch for agent bulk operations (no status mutations)
-router.get('/:id/readonly', authenticateToken, async (req, res) => {
-  try {
-    const paramId = req.params.id;
-    if (!paramId || (isNaN(Number(paramId)) && !/^[0-9a-fA-F-]{36}$/.test(paramId))) {
-      return res.status(400).json({ error: 'Invalid renewal ID parameter.' });
-    }
-    const { rows } = await db.query('SELECT * FROM renewals WHERE id = $1', [req.params.id]);
-    const renewal = rows[0];
-    if (!renewal) return res.status(404).json({ error: 'Renewal not found.' });
-    if (!assertRenewalOwnership(renewal, req, res)) return;
-
-    if (!renewal.renewal_date) {
-      renewal.days_left = null;
-    } else {
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      const renewalDate = new Date(renewal.renewal_date);
-      renewalDate.setHours(0, 0, 0, 0);
-      renewal.days_left = Math.ceil((renewalDate - today) / (1000 * 60 * 60 * 24));
-    }
-    renewal.value = parseFloat(renewal.value);
-    res.json(renewal);
-  } catch (err) {
-    res.status(500).json({ error: 'Failed to fetch renewal.' });
-  }
-});
 
 // Get single renewal
 router.get('/:id', authenticateToken, async (req, res) => {

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { formatCurrency, formatDate } from '../../utils/formatters';
 import StatusBadge from '../../components/common/StatusBadge';
+import NotificationBell from '../../components/common/NotificationBell';
 import { CardSkeleton } from '../../components/common/LoadingSkeleton';
 import {
   CalendarClock,
@@ -177,12 +178,12 @@ export default function AdminDashboard() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
+        <div className="flex items-center gap-2 self-start sm:self-auto flex-nowrap shrink-0">
           <button
             type="button"
             onClick={fetchData}
             disabled={loading}
-            className="btn-secondary py-2 px-3 text-xs flex items-center gap-1.5"
+            className="btn-secondary py-2 px-3 text-xs flex items-center gap-1.5 h-9"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             <span>Refresh</span>
@@ -190,11 +191,12 @@ export default function AdminDashboard() {
           <button
             type="button"
             onClick={() => navigate('/renewals?create=1')}
-            className="btn-primary py-2 px-3.5 text-xs flex items-center gap-1.5"
+            className="btn-primary py-2 px-3.5 text-xs flex items-center gap-1.5 h-9"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>New Renewal</span>
           </button>
+          <NotificationBell />
         </div>
       </div>
 

@@ -105,7 +105,12 @@ export async function checkFrequencyCap(recipientEmail, channel = 'email') {
       return { passed: false, reason: 'Frequency cap exceeded: maximum 4 messages per 30 days per client.' };
     }
   } catch (err) {
-    // Pass if db is offline during standalone tests
+    // Fail CLOSED, not open: an unreachable email_logs table means the
+    // frequency cap cannot actually be verified — treating that as "cap not
+    // hit" would let the gate wave through a send it has no way to know is
+    // safe. Block instead; a transient DB blip should stall an outreach
+    // send, not silently bypass its own rate limit.
+    return { passed: false, reason: 'Unable to verify message frequency cap (database unavailable) — failing closed.' };
   }
   return { passed: true };
 }
@@ -233,7 +238,12 @@ export async function validateDraftSafety({
       vetoes.push({ check: 'automation_respect', reason: 'Global email automation switch is turned OFF.' });
     }
   } catch (err) {
-    // Fallback if db unavailable in unit test environment
+    // Fail CLOSED, not open: this check exists specifically to catch
+    // automation having been switched off. An unreachable automation_settings
+    // table means that switch cannot be confirmed either way — treating the
+    // unknown as "must be on" was the actual bug (a DB blip would silently
+    // let outreach through even if an admin had paused it). Block instead.
+    vetoes.push({ check: 'automation_respect', reason: 'Unable to verify the global email automation switch (settings unavailable) — failing closed.' });
   }
 
   // Generate Idempotency Key

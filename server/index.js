@@ -92,10 +92,15 @@ try {
         ], // Required for Vite SPA bundles, Leaflet, Cloudflare Insights & TopologyField's iframe
         styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com', 'https://unpkg.com'],
         fontSrc: ["'self'", 'https://fonts.gstatic.com'],
-        imgSrc: ["'self'", 'data:', 'blob:', 'https://*.tile.openstreetmap.org', 'https://tile.openstreetmap.org', 'https://unpkg.com', 'https://cdn.21st.dev'],
+        imgSrc: ["'self'", 'data:', 'blob:', 'https://*.tile.openstreetmap.fr', 'https://tile.openstreetmap.fr', 'https://server.arcgisonline.com', 'https://*.basemaps.cartocdn.com', 'https://basemaps.cartocdn.com', 'https://*.tile.openstreetmap.org', 'https://tile.openstreetmap.org', 'https://unpkg.com', 'https://cdn.21st.dev'],
         connectSrc: [
           "'self'",
           'https://unpkg.com',
+          'https://*.tile.openstreetmap.fr',
+          'https://tile.openstreetmap.fr',
+          'https://server.arcgisonline.com',
+          'https://*.basemaps.cartocdn.com',
+          'https://basemaps.cartocdn.com',
           'https://*.tile.openstreetmap.org',
           'https://tile.openstreetmap.org',
           'https://cloudflareinsights.com',
@@ -140,18 +145,44 @@ try {
     message: { error: 'Too many requests, please try again later.' },
   });
 
-  // Strict auth rate limit: 200 req / 15 min in prod, virtually unlimited in dev
+  // Strict auth rate limit: 60 req / 15 min in prod, virtually unlimited in dev
+  // Keyed by IP + account email (when available) so brute-force from one user does not lock out an entire corporate network IP
   const authLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
-    max: isProd ? 200 : 999999,
+    max: isProd ? 60 : 999999,
     standardHeaders: true,
     legacyHeaders: false,
+    keyGenerator: (req) => {
+      const email = req.body?.email ? String(req.body.email).toLowerCase().trim() : '';
+      return `${req.ip || 'unknown'}_${email}`;
+    },
     message: { error: 'Too many authentication attempts. Please wait 15 minutes.' },
+  });
+
+  // Admin rate limiter: 120 req / minute to prevent automated bulk modifications or user enumeration
+  const adminLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: isProd ? 120 : 999999,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Too many admin requests. Please slow down.' },
+  });
+
+  // Intelligence / AI agent rate limiter: 60 req / minute
+  const intelligenceLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: isProd ? 60 : 999999,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Too many intelligence analysis requests. Please wait a moment.' },
   });
 
   app.use('/api/', apiLimiter);
   app.use('/api/auth/', authLimiter);
-  console.log('🔒 Rate limiting enabled');
+  app.use('/api/admin/', adminLimiter);
+  app.use('/api/ceo/intelligence/', intelligenceLimiter);
+  app.use('/api/agent/', intelligenceLimiter);
+  console.log('🔒 Rate limiting enabled (Auth, Admin, and Intelligence protections active)');
 } catch {
   console.warn('⚠️  express-rate-limit not installed — skipping rate limiting. Run: npm install express-rate-limit');
 }
@@ -159,8 +190,14 @@ try {
 // ============================================================
 // SECURITY: CORS — restrict to configured origins only
 // ============================================================
+const clientAllowedOrigins = (process.env.ALLOWED_ORIGINS || '')
+  .split(',')
+  .map(s => s.trim())
+  .filter(Boolean);
+
 const allowedOrigins = [
   process.env.FRONTEND_URL,
+  ...clientAllowedOrigins,
   'http://localhost:3005',
   'http://localhost:3001',
   'http://localhost:3000',
@@ -190,6 +227,12 @@ function isAllowedOrigin(origin) {
     hostname = new URL(origin).hostname;
   } catch {
     return false;
+  }
+  if (process.env.FRONTEND_URL) {
+    try {
+      const frontendHost = new URL(process.env.FRONTEND_URL).hostname;
+      if (hostname === frontendHost || hostname.endsWith(`.${frontendHost}`)) return true;
+    } catch {}
   }
   return hostname === 'marslabintel.com' || hostname.endsWith('.marslabintel.com') || hostname === '13.232.180.247';
 }

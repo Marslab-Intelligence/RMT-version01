@@ -65,9 +65,14 @@ export const formatDateTime = (dateString, options = {}) => {
       parsedString = dateString.includes('T') ? dateString + 'Z' : dateString.replace(' ', 'T') + 'Z';
     }
   }
-  const date = new Date(parsedString);
-  if (isNaN(date.getTime())) return 'Invalid Date';
-  
+  let date = new Date(parsedString);
+  if (isNaN(date.getTime())) {
+    // Defensive fallback: try parsing the original raw string as-is
+    // (covers formats where force-appending Z produced an invalid date).
+    date = new Date(dateString);
+  }
+  if (isNaN(date.getTime())) return '—';
+
   const defaultOptions = {
     timeZone: 'Asia/Kolkata',
     day: '2-digit',
@@ -90,8 +95,12 @@ export const formatTimeAgo = (dateString) => {
       parsedString = dateString.includes('T') ? dateString + 'Z' : dateString.replace(' ', 'T') + 'Z';
     }
   }
-  const date = new Date(parsedString);
-  if (isNaN(date.getTime())) return '';
+  let date = new Date(parsedString);
+  if (isNaN(date.getTime())) {
+    // Defensive fallback: try parsing the original raw string as-is.
+    date = new Date(dateString);
+  }
+  if (isNaN(date.getTime())) return '—';
   const now = new Date();
   const diffInSeconds = Math.max(0, Math.floor((now.getTime() - date.getTime()) / 1000));
   if (diffInSeconds < 60) return 'Just now';

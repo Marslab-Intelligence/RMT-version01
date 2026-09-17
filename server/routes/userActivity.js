@@ -5,20 +5,32 @@ import { computeUserPerformance } from '../utils/userMetrics.js';
 
 const router = Router();
 
-// GET /api/user-activity/recent — recent system activity logs
+// GET /api/user-activity/recent — recent system activity logs (scoped by role)
 router.get('/recent', authenticateToken, async (req, res) => {
   try {
     const limit = Math.min(parseInt(req.query.limit, 10) || 10, 50);
+    const params = [limit];
+    let whereClause = '';
+
+    if (req.user.role === 'dept_admin') {
+      params.push(req.user.departmentId);
+      whereClause = 'WHERE u.department_id = $2';
+    } else if (req.user.role === 'user') {
+      params.push(req.user.id);
+      whereClause = 'WHERE al.user_id = $2';
+    }
+
     const { rows } = await db.query(`
       SELECT al.*, u.full_name, u.role
       FROM activity_logs al
       LEFT JOIN users u ON al.user_id = u.id
+      ${whereClause}
       ORDER BY al.created_at DESC
       LIMIT $1
-    `, [limit]);
+    `, params);
     res.json(rows);
   } catch (err) {
-    console.error('[Recent activity logs error]', err);
+    console.error('[Recent activity logs error]', err.message);
     res.status(500).json({ error: 'Failed to fetch recent activity logs.' });
   }
 });

@@ -4,8 +4,6 @@ import { useCeo } from '../../context/CeoContext';
 import { useNavigate } from 'react-router-dom';
 import {
   Menu,
-  Moon,
-  Sun,
   LogOut,
   Calendar,
   ChevronDown,
@@ -15,43 +13,12 @@ import {
   Bell,
 } from 'lucide-react';
 
-export default function CeoHeader({
-  onOpenMobile,
-  isDarkMode: externalDarkMode,
-  onToggleDarkMode: externalToggleDarkMode,
-}) {
+export default function CeoHeader({ onOpenMobile }) {
   const { user, logout } = useAuth();
   const { selectedPeriod, setSelectedPeriod, availablePeriods } = useCeo();
   const navigate = useNavigate();
 
   const [isPeriodMenuOpen, setIsPeriodMenuOpen] = useState(false);
-  const [internalDarkMode, setInternalDarkMode] = useState(() =>
-    document.documentElement.classList.contains('dark')
-  );
-
-  const isDarkMode = externalDarkMode !== undefined ? externalDarkMode : internalDarkMode;
-
-  const toggleDarkMode = () => {
-    if (externalToggleDarkMode) {
-      externalToggleDarkMode();
-      return;
-    }
-    const nextDark = !isDarkMode;
-    setInternalDarkMode(nextDark);
-    if (nextDark) {
-      document.documentElement.classList.add('dark');
-      localStorage.theme = 'dark';
-      try {
-        localStorage.setItem('theme', 'dark');
-      } catch {}
-    } else {
-      document.documentElement.classList.remove('dark');
-      localStorage.theme = 'light';
-      try {
-        localStorage.setItem('theme', 'light');
-      } catch {}
-    }
-  };
 
   const handleLogout = () => {
     logout();

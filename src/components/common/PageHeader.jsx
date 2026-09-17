@@ -1,6 +1,7 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
+import NotificationBell from './NotificationBell';
 
 /**
  * Standard Page Header for all operational views (Super Admin, Admin, User).
@@ -76,8 +77,8 @@ export default function PageHeader({
           )}
         </div>
 
-        {/* Right side: Actions & Small Back Button */}
-        <div className="flex items-center gap-2 shrink-0 self-start sm:self-center">
+        {/* Right side: Actions, Small Back Button & Notification Bell */}
+        <div className="flex items-center gap-2 shrink-0 self-start sm:self-center flex-nowrap">
           {actions}
           {backTo && (
             <button
@@ -90,6 +91,7 @@ export default function PageHeader({
               <span>{backLabel}</span>
             </button>
           )}
+          <NotificationBell />
         </div>
       </div>
     </div>

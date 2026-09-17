@@ -393,7 +393,7 @@ export default function ExecutiveBriefCard({ briefItems = [], attribution = null
       {isOpen && (
         <div className="rounded-2xl bg-gradient-to-br from-[#131127] via-[#181335] to-[#120f24] text-white p-5 sm:p-6 border border-indigo-500/30 shadow-2xl relative overflow-hidden animate-fade-in">
           {/* Ambient lighting */}
-          <div className="absolute -top-24 -right-24 w-72 h-72 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none" />
+          <div className="absolute -top-24 -right-24 w-72 h-72 bg-brand-500/15 rounded-full blur-3xl pointer-events-none" />
           <div className="absolute -bottom-24 -left-24 w-72 h-72 bg-purple-500/10 rounded-full blur-3xl pointer-events-none" />
 
           {/* Header Row */}

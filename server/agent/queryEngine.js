@@ -35,6 +35,15 @@ const COLUMNS = new Set([
   'purchase_cost', 'total_purchase_cost', 'sales_cost', 'total_sales_cost', 'profit',
   'vendor', 'entity', 'payment_state', 'payment_status', 'payment_amount', 'payment_received_date',
   'last_reminder_sent_date', 'quotation_number', 'created_at', 'updated_at',
+  // Added: RBAC-scoping columns that are also plausible things to ask about
+  // ("how many renewals in department X", "breakdown by category") — safe to
+  // expose for read/aggregate because buildScopeClause is still appended
+  // unconditionally after any WHERE/groupBy the model produces here, so
+  // filtering or grouping on these can never widen visibility past what the
+  // caller's role already sees. stop_email is a plain read-only flag column
+  // ("which clients have reminders stopped") with no write path through this
+  // engine (compileQuerySpec never emits UPDATE/INSERT/DELETE).
+  'department_id', 'category_id', 'stop_email',
 ]);
 
 const OPERATORS = new Set(['=', '!=', '>', '<', '>=', '<=', 'LIKE', 'IN']);

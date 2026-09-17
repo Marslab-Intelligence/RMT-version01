@@ -1,5 +1,4 @@
 import db from '../db.js';
-import { broadcastEvent } from '../services/realtime.js';
 import { runAgentTask } from './agentRunner.js';
 
 const CONCURRENCY_CAP = 2;
@@ -16,8 +15,7 @@ export async function enqueueAgentJob({ jobType, userId, payload = {} }) {
   `, [jobType, userId || null, JSON.stringify(payload)]);
 
   const job = rows[0];
-  broadcastEvent('agent_job_enqueued', { jobId: job.id, jobType: job.job_type });
-  
+
   // Trigger queue check asynchronously
   processNextJobs().catch(err => console.error('Error processing agent job queue:', err));
 
@@ -70,8 +68,6 @@ async function executeJob(job) {
       WHERE id = $1
     `, [job.id]);
 
-    broadcastEvent('agent_job_update', { jobId: job.id, status: 'running', jobType: job.job_type });
-
     const handler = jobHandlers[job.job_type];
     let result = {};
 
@@ -87,8 +83,6 @@ async function executeJob(job) {
       WHERE id = $1
     `, [job.id, JSON.stringify(result)]);
 
-    broadcastEvent('agent_job_update', { jobId: job.id, status: 'completed', jobType: job.job_type, result });
-
   } catch (error) {
     console.error(`🔴 Agent Job ${job.id} failed:`, error.message);
     await db.query(`
@@ -96,8 +90,6 @@ async function executeJob(job) {
       SET status = 'failed', error = $2, completed_at = NOW()
       WHERE id = $1
     `, [job.id, error.message]);
-
-    broadcastEvent('agent_job_update', { jobId: job.id, status: 'failed', jobType: job.job_type, error: error.message });
 
   } finally {
     activeJobsCount--;

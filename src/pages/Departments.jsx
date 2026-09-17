@@ -98,6 +98,7 @@ export default function Departments() {
   const [allServices, setAllServices] = useState([]);
   const [allServicesLoading, setAllServicesLoading] = useState(false);
   const [servicesDeptFilter, setServicesDeptFilter] = useState('all'); // department id or 'all'
+  const [servicesStatusFilter, setServicesStatusFilter] = useState('all'); // 'all' | 'active' | 'inactive'
   const [servicesLayoutMode, setServicesLayoutMode] = useState('grid'); // 'grid' | 'lanes' | 'table'
   const [servicesSearchQuery, setServicesSearchQuery] = useState('');
 

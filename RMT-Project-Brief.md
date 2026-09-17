@@ -1,6 +1,13 @@
 # RMT — Renewal Management System: Project Brief
 
 > Context primer for an AI assistant working on this codebase. Written 2026-08-19 against `APP_VERSION 1.1.0`.
+>
+> **Last verified: 2026-09-17, corrected against actual codebase state.** The
+> auth model, role list, test-suite, and TypeScript claims below had drifted
+> significantly from the code (the app has since moved from a two-role
+> Zoho-SSO model to a six-role email/password model — see Section 2). Treat
+> anything not re-checked in this pass with normal skepticism; the codebase
+> moves fast.
 
 ---
 
@@ -19,21 +26,51 @@ MarsLab is a **reseller**: they buy licences from vendors (Google Workspace, Mic
 
 ## 2. Users and roles
 
-Authentication is **Zoho SSO only** — there is no username/password login form in the UI (a `password` column and `change-password` route exist as legacy).
+Authentication is **email + password** (`POST /api/auth/login`, bcrypt-hashed
+password column, JWT access token + HttpOnly refresh-token cookie). There is
+a real password login form in `src/pages/Login.jsx`. There is **no Zoho SSO**
+in the current code — `server/routes/auth.js` has no `/zoho` or
+`/zoho/callback` routes; that integration described in earlier drafts of this
+brief is gone (or was never wired up server-side). A `change-password` route
+still exists and is a normal in-app feature, not legacy.
+
+The server also ships a `DEMO_MODE` (env-gated) that exposes
+`GET /api/auth/demo/users` and `POST /api/auth/demo/login`, letting anyone
+log in as any active user — including admins — with **no password check**.
+This is guarded behind an env flag and logs a startup warning
+(`DEMO_MODE is enabled — passwordless user switching is active`), but treat
+it as a serious footgun if ever left on in a real deployment.
+
+The role model has been overhauled from the old two-role setup. The `users`
+table's `CHECK` constraint (`server/db.js`) now allows:
 
 | Role | Description |
 |---|---|
-| `admin` | Full access — reports, user management, trash, activity logs, edit approvals, automation toggle |
-| `sales` | Labelled **"CST / Sales"** in the UI. Day-to-day renewal management, field visits |
+| `ceo` | Read-only across the app. `authenticateToken` middleware hard-blocks any POST/PUT/PATCH/DELETE from this role except logout, refresh, and `/api/ceo/intelligence/query` — enforced at the middleware layer, not just the UI. |
+| `super_admin` | Broadest operational access — analytics, department management, automation toggle, dashboard stats by department, activity/email logs. |
+| `dept_admin` | Department-scoped admin — analytics, activity/email logs, department views, but not automation toggle or cross-department admin actions. |
+| `user` | Regular day-to-day user (renewals, visits) — the successor to the old `sales` role. |
+| `admin` | Retained in the schema/migration path for backward compatibility with older rows. |
+| `sales` | Retained in the schema/migration path; `server/db.js` contains migration steps that move old `sales`/`finance` rows onto the new role names over time. |
 
-The DB `CHECK` constraint allows only `('sales','admin')`. Note two inconsistencies in the code: one route references a third role `'cst'` in `requireRole('sales','admin','cst')`, and `visits.js` has a `forbidFinance` guard for a `finance` role. **Neither role exists in the schema** — treat these as dead/aspirational code.
+`server/db.js` shows the constraint was tightened in stages (`ALTER TABLE
+... ADD CONSTRAINT users_role_check CHECK(role IN (...))`), moving from
+`('sales','admin')` through an intermediate 6-value set to
+`('super_admin', 'dept_admin', 'user', 'ceo')` as data migrated. Check that
+file directly for the current authoritative constraint before relying on
+this table, since it is still evolving.
 
 ---
 
 ## 3. Tech stack
 
 **Frontend**
-- React 18.3 + Vite 6.4, plain JS (`.jsx`, no TypeScript)
+- React 18.3 + Vite 6.4, mostly plain JS (`.jsx`). A `tsconfig.json` and a
+  shadcn/ui `components.json` are present, and a handful of files are real
+  TypeScript (`src/lib/utils.ts`, `src/components/ui/blackhole-hero-section.tsx`,
+  `src/components/ui/demo.tsx`) — `allowJs: true` lets `.ts/.tsx` and `.jsx`
+  coexist. TypeScript is not the primary language of the app, but it is not
+  absent either.
 - React Router 6 with lazy-loaded pages
 - Tailwind CSS 3.4 (`darkMode: 'class'`)
 - Recharts (charts), Framer Motion (animation), Lucide (icons), react-hot-toast
@@ -138,7 +175,7 @@ All under `/api`, all JWT-protected except the Zoho callback and the Books webho
 
 | Prefix | Purpose |
 |---|---|
-| `/api/auth` | Zoho OAuth (`/zoho`, `/zoho/callback`, `/zoho/logout`), `/refresh`, `/logout`, `/me` |
+| `/api/auth` | `/login` (email+password), `/refresh`, `/logout`, `/me`, `/change-password`, plus `/demo/users` and `/demo/login` when `DEMO_MODE` is enabled |
 | `/api/renewals` | Full CRUD, `/:id/history`, `/:id/request-edit`, `/:id/approve-edit`, `/:id/renew`, `/:id/confirm-renewal`, `/:id/expiry-reason`, `/:id/invoice`, `/:id/payment`, `/:id/product-costs`, `/edits-history`, `/expired-no-reason` |
 | `/api/dashboard` | `/stats`, `/actionable-items`, `/activity-logs`, `/email-logs`, `/notification-center`, `/charts/status`, `/charts/services`, `/charts/monthly`, `/trigger-scheduler` |
 | `/api/visits` | `/start`, `/:id/location`, `/:id/check-in`, `/:id/notes`, `/:id/check-out`, `/admin/active`, `/admin/history`, `/admin/metrics` |
@@ -154,7 +191,6 @@ All under `/api`, all JWT-protected except the Zoho callback and the Books webho
 
 | System | Purpose |
 |---|---|
-| **Zoho OAuth** | Sole authentication method |
 | **Zoho Books** | Inbound webhook syncs invoice number/value/date onto the matching renewal, matched via an **"RMT ID" custom field** on the invoice |
 | **Zoho Cliq** | Outbound notifications to two webhooks — a general channel and a sales channel |
 | **SMTP** | Client/sales reminder emails via nodemailer |
@@ -177,11 +213,11 @@ Things a new contributor will trip over:
 2. **Scheduler runs in-process** — scaling past 1 replica causes duplicate emails.
 3. **`GET /api/renewals/:id` mutates the row** (auto status transitions).
 4. **`visits.photo_data` stores base64 images as `TEXT` in Postgres.** Bloats the table and every `SELECT *`.
-5. **Hardcoded AWS credentials were previously committed** in `push.sh` (now removed from the working tree, but still present in local git history at commit `776cbdd`). Never pushed to GitHub. The key should be rotated.
-6. **`origin/main` is far behind** — local `main` was ~42 commits ahead at last check. Most work is unpushed.
-7. **No test suite.** No unit, integration, or e2e tests exist. Verification is manual.
-8. **No TypeScript**, and very large single-file components (`RenewalsList.jsx` ~2,600 lines, `Layout.jsx` ~1,300 lines).
-9. **Local dev requires Zoho SSO**, which makes running authenticated pages locally awkward. The local Postgres is typically empty.
+5. **Possible hardcoded AWS credentials in `push.sh` history** — a previous draft of this brief claimed these still existed in local git history at commit `776cbdd`. That commit hash does not exist in this repo's current history (`git cat-file -t 776cbdd` fails), so the claim is unverifiable/stale as written — it may refer to a rewritten/rebased history, a different clone, or may simply be wrong. If AWS credentials were ever committed anywhere reachable, treat them as compromised and rotate them regardless; don't rely on this note either way without re-checking `git log -p -- push.sh` yourself.
+6. **`origin/main` divergence** — as of 2026-09-17, local `main` (`ede6396`) and `origin/main` show **0 commits ahead / 0 behind** (`git rev-list --left-right --count origin/main...HEAD` → `0 0`); local history is only 16 commits total. The earlier "~42 commits ahead" claim is stale — the history was very likely rewritten/squashed since it was written. Re-check divergence yourself before trusting either number, since this can change every session.
+7. **A test suite exists**, but it's mixed: `test/*.test.js` are real `node:test`-based unit tests (`agentRunner.test.js`, `guardian.test.js`, `phase0.test.js`, `phase2.test.js`, `rbacScoping.test.js`, `safetyGate.test.js`, `secondBrainRegression.test.js`), run via `npm test`. `test/*.mjs` (`test-ceo.mjs`, `test-intelligence-engine.mjs`, `test-query-bar.mjs`, `test-role-journeys.mjs`, `theme-toggle-regression.mjs`) are standalone Puppeteer/manual scripts meant to be run directly with `node test/<file>.mjs` against a running server — they are not part of `npm test` and don't use `node:test`. There is no automated e2e/CI wiring for the `.mjs` scripts; they're manual verification aids.
+8. **TypeScript exists but is minor**, and very large single-file components (`RenewalsList.jsx` ~2,600 lines, `Layout.jsx` ~1,300 lines). See Section 3 — `tsconfig.json`, `components.json` (shadcn/ui), and a few `.ts`/`.tsx` files are present alongside the mostly-JS codebase.
+9. **Local dev uses ordinary email/password login** (no external SSO dependency) plus an optional `DEMO_MODE` passwordless switcher for exploring roles quickly — see Section 2. The local Postgres is typically empty.
 10. **Recently fixed:** the Reports "AI Executive Monthly P&L" panel used to fabricate profit as `revenue × 0.72` instead of using the real `profit` column — overstating margin by 6–12× in testing. Now uses `SUM(profit)` and discloses incomplete coverage. The panel labelled "AI" is still **plain arithmetic, not a model call.**
 
 ---

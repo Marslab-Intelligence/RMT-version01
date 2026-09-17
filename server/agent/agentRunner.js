@@ -197,7 +197,13 @@ export async function runAgentTask({ prompt, context = {}, user }) {
       toolOutput = await executeTool(toolCall, user, currentPrompt);
       history.push({ step, tool: toolCall.toolName, params: toolCall.params, output: toolOutput });
     } catch (err) {
+      // An unexpected throw here (as opposed to the ok:false results Gemini
+      // calls already return) must not fall through to the generic
+      // "Processed query successfully." default below — that would report a
+      // clean success for what was actually a failure. Set an honest,
+      // specific finalResult now so the caller never sees a false positive.
       history.push({ step, tool: toolCall.toolName, error: err.message });
+      finalResult = `⚠️ I couldn't process that request right now — please try rephrasing your question or try again in a moment.`;
       break;
     }
 
@@ -653,11 +659,22 @@ async function generateResultSummary(prompt, toolName, output, toolParams = {}) 
       if (output.reason === 'unanswerable') {
         return `⚠️ I couldn't answer that: ${output.explanation || 'it doesn’t map to data I have access to.'}`;
       }
-      if (['no_api_key', 'budget_exceeded', 'call_failed', 'daily_limit_reached', 'rate_limited'].includes(output.reason)) {
-        const hint = output.reason === 'rate_limited' ? ' Please wait about a minute and try again.' : ' Please try again shortly.';
+      if (output.reason === 'needs_clarification') {
+        return `❓ ${output.explanation || 'Could you clarify what you mean? I want to make sure I answer the right question.'}`;
+      }
+      if (['no_api_key', 'budget_exceeded', 'call_failed', 'daily_limit_reached', 'rate_limited', 'timeout'].includes(output.reason)) {
+        const hint = output.reason === 'rate_limited'
+          ? ' Please wait about a minute and try again.'
+          : output.reason === 'timeout'
+          ? ' The request took too long to complete — please try again in a moment.'
+          : ' Please try again shortly.';
         return `⚠️ The AI service is temporarily unavailable (${output.reason.replace(/_/g, ' ')}).${hint}`;
       }
-      return `⚠️ I couldn't answer that right now. Please try again.`;
+      // Honest, specific fallback for anything else (e.g. malformed_response
+      // surviving the one bounded retry in generateQuerySpec) — never a
+      // silent failure or a generic 500, and never claims to have an answer
+      // it doesn't have.
+      return `⚠️ I couldn't process that request right now — please try rephrasing your question or try again in a moment.`;
     }
     if (!output.rows.length) return 'No matching records found.';
     const isSingleAggregate = output.rows.length === 1 && Object.keys(output.rows[0]).length <= 3;

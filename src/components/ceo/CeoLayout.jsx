@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { CeoProvider } from '../../context/CeoContext';
+import { useTheme } from '../../context/ThemeContext';
 import CeoSidebar from './CeoSidebar';
 import CeoHeader from './CeoHeader';
 import ExecutiveDetailDrawer from './ExecutiveDetailDrawer';
@@ -15,35 +16,7 @@ export default function CeoLayout({ children }) {
     }
   });
 
-  const [isDarkMode, setIsDarkMode] = useState(() => {
-    try {
-      return (
-        localStorage.getItem('theme') === 'dark' ||
-        localStorage.theme === 'dark' ||
-        (!('theme' in localStorage) && window.matchMedia('(prefers-color-scheme: dark)').matches)
-      );
-    } catch {
-      return true;
-    }
-  });
-
-  const toggleDarkMode = () => {
-    const nextDark = !isDarkMode;
-    setIsDarkMode(nextDark);
-    if (nextDark) {
-      document.documentElement.classList.add('dark');
-      localStorage.theme = 'dark';
-      try {
-        localStorage.setItem('theme', 'dark');
-      } catch {}
-    } else {
-      document.documentElement.classList.remove('dark');
-      localStorage.theme = 'light';
-      try {
-        localStorage.setItem('theme', 'light');
-      } catch {}
-    }
-  };
+  const { isDarkMode, toggleTheme } = useTheme();
 
   const handleTogglePin = (val) => {
     const next = typeof val === 'boolean' ? val : !isPinned;
@@ -63,7 +36,7 @@ export default function CeoLayout({ children }) {
           isPinned={isPinned}
           onTogglePin={handleTogglePin}
           isDarkMode={isDarkMode}
-          onToggleDarkMode={toggleDarkMode}
+          onToggleDarkMode={toggleTheme}
         />
 
         {/* Executive Viewport - Dynamically adjusts space beside the sidebar */}
@@ -73,11 +46,7 @@ export default function CeoLayout({ children }) {
           }`}
         >
           {/* Executive Header with Period Selector */}
-          <CeoHeader
-            onOpenMobile={() => setIsMobileMenuOpen(true)}
-            isDarkMode={isDarkMode}
-            onToggleDarkMode={toggleDarkMode}
-          />
+          <CeoHeader onOpenMobile={() => setIsMobileMenuOpen(true)} />
 
           {/* Main Dashboard Space - Full-Width Executive Workspace */}
           <main className="flex-1 w-full px-4 sm:px-6 lg:px-8 xl:px-10 py-6 space-y-6">
