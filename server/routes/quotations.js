@@ -4,7 +4,6 @@ import db from '../db.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { sendEmail } from '../services/emailService.js';
 import { generateQuotationEmailHtml } from '../services/quotationEmailTemplate.js';
-import { GoogleGenAI } from '@google/genai';
 
 const router = express.Router();
 
@@ -178,49 +177,12 @@ router.post('/ai-assist', authenticateToken, async (req, res) => {
     }
 
     // Attempt Gemini call for bespoke executive pitch
-    let aiPitch = '';
-    let usedGemini = false;
-
-    if (process.env.GEMINI_API_KEY) {
-      try {
-        const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-        const serviceNames = selectedServices.map(s => `${s.service} (${s.product || 'Standard Edition'})`).join(', ');
-
-        const prompt = `You are an elite enterprise B2B renewal manager at Sidcorp Technologies / Marslab.
-Write an executive commercial renewal cover pitch for client "${clientName}".
-Services being renewed: ${serviceNames}.
-Total Portfolio Contract Value: approx INR ₹${totalCurrentVal.toLocaleString('en-IN')}.
-Proposed Strategy: ${strategyReasoning}.
-Special context: ${customNotes || 'Ensure zero downtime, price-lock guarantee for the upcoming term, and dedicated technical account support.'}
-
-Requirements:
-1. Warm, highly professional, executive tone (2-3 concise paragraphs).
-2. Explicitly mention the specific services being renewed.
-3. Highlight uninterrupted SLA protection, price stability, and executive partnership.
-4. Do not include salutations like "Dear [Name]" or signatures like "Sincerely", as those will be wrapped in the template. Return only the pitch body text.`;
-
-        const response = await ai.models.generateContent({
-          model: 'gemini-2.5-flash',
-          contents: prompt
-        });
-
-        if (response && response.text) {
-          aiPitch = response.text.trim();
-          usedGemini = true;
-        }
-      } catch (geminiErr) {
-        console.warn('Gemini quotation pitch generation fell back to deterministic template:', geminiErr.message);
-      }
-    }
-
-    if (!aiPitch) {
-      const serviceListStr = selectedServices.map(s => s.service).join(' and ');
-      aiPitch = `We appreciate your ongoing partnership with Sidcorp Technologies. As your upcoming term for ${serviceListStr} approaches its scheduled renewal milestone, we are pleased to present our customized commercial renewal proposal designed to secure uninterrupted enterprise continuity.
+    const serviceListStr = selectedServices.map(s => s.service).join(' and ');
+    const aiPitch = `We appreciate your ongoing partnership with Sidcorp Technologies. As your upcoming term for ${serviceListStr} approaches its scheduled renewal milestone, we are pleased to present our customized commercial renewal proposal designed to secure uninterrupted enterprise continuity.
 
 This proposal incorporates an optimized pricing schedule with a guaranteed price-lock throughout the renewed plan period, shielding your infrastructure against mid-year rate increases while ensuring full compliance and 24/7 dedicated support.
 
 Please review the consolidated service schedule below and confirm your renewal decision directly using the response options provided.`;
-    }
 
     res.json({
       strategy: strategyReasoning,
@@ -1038,39 +1000,9 @@ router.post('/ai-counter-pitch', authenticateToken, async (req, res) => {
     // Balanced counter-concession (e.g. client asked 10%, counter at 6% or 7.5% with multi-term lock)
     counterDiscount = Math.max(3, Math.min(requestedDiscount - 2.5, 8.5));
 
-    if (process.env.GEMINI_API_KEY) {
-      try {
-        const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-        const prompt = `You are an elite enterprise commercial director at Sidcorp Technologies / Marslab.
-Client "${clientName}" declined our previous quotation and left this feedback: "${clientFeedback}".
-Services involved: ${services.map(s => s.service || s).join(', ') || 'Enterprise Cloud Infrastructure'}.
-Previous Grand Total: ₹${Number(previousGrandTotal || 0).toLocaleString('en-IN')}.
-Proposed Compromise Discount: ${counterDiscount}%.
-
-Write an executive counter-proposal pitch (2 concise, polished paragraphs):
-1. Respectfully acknowledge their specific feedback and budget priorities.
-2. Introduce this structured ${counterDiscount}% revised commercial concession with a guaranteed price-lock for the term.
-3. Emphasize continuous SLA availability, zero business disruption, and dedicated senior account escalation.
-Return only the message body without salutations or sign-offs.`;
-
-        const response = await ai.models.generateContent({
-          model: 'gemini-2.5-flash',
-          contents: prompt
-        });
-
-        if (response && response.text) {
-          aiCounterProposal = response.text.trim();
-        }
-      } catch (err) {
-        console.warn('Gemini counter pitch fallback:', err.message);
-      }
-    }
-
-    if (!aiCounterProposal) {
-      aiCounterProposal = `Thank you for sharing your thoughtful feedback regarding the proposed terms. We value our ongoing commercial partnership with ${clientName} and have carefully evaluated your pricing review request with executive management.
+    const aiCounterProposal = `Thank you for sharing your thoughtful feedback regarding the proposed terms. We value our ongoing commercial partnership with ${clientName} and have carefully evaluated your pricing review request with executive management.
 
 To accommodate your budget parameters while safeguarding full enterprise SLA performance, we are pleased to present an amended counter-proposal reflecting an optimized ${counterDiscount}% commercial concession. This proposal guarantees locked-in rates and prioritized SLA continuity for the upcoming service cycle.`;
-    }
 
     res.json({
       counterProposal: aiCounterProposal,

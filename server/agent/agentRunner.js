@@ -303,14 +303,7 @@ const TOOL_HINT = 'Tool guide:\n' +
   'and for any other arbitrary data query about renewals that does not clearly match one of the tools above.';
 
 async function determineNextToolCall(prompt, context, user) {
-  // Defense-in-depth: never even offer an admin-only tool name to the
-  // classifier for a non-admin caller. The authoritative enforcement is the
-  // TOOL_PERMISSIONS check in runAgentTask (which also covers the regex
-  // fallback path below) — this just narrows what Gemini can pick from in
-  // the first place, mirroring the app's real RBAC.
-  const allowedTools = isAdminLike(user?.role)
-    ? ROUTABLE_TOOLS
-    : ROUTABLE_TOOLS.filter((t) => TOOL_PERMISSIONS[t] !== 'admin_only');
+  const allowedTools = ROUTABLE_TOOLS;
 
   const classification = await classifyIntent({
     prompt: `${TOOL_HINT}\n\nUser request: ${prompt}`,
@@ -693,10 +686,16 @@ async function generateResultSummary(prompt, toolName, output, toolParams = {}) 
 
 function formatCell(v) {
   if (v === null || v === undefined) return '—';
-  // pg returns DATE columns as native JS Date objects — String(date) produces
-  // "Wed Jun 10 2026 00:00:00 GMT+0530 (India Standard Time)", which is what
-  // an answer_data_question response was showing verbatim to the user.
-  if (v instanceof Date) return v.toLocaleDateString('en-IN');
+  if (v instanceof Date) {
+    const day = String(v.getDate()).padStart(2, '0');
+    const month = String(v.getMonth() + 1).padStart(2, '0');
+    const year = v.getFullYear();
+    return `${day}/${month}/${year}`;
+  }
+  if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v)) {
+    const parts = v.split('T')[0].split('-');
+    if (parts.length === 3) return `${parts[2]}/${parts[1]}/${parts[0]}`;
+  }
   if (typeof v === 'string' && /^\d+(\.\d+)?$/.test(v) && Number(v) >= 1000) {
     return `₹${parseFloat(v).toLocaleString('en-IN')}`;
   }
