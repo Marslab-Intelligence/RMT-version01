@@ -25,6 +25,8 @@ import { loadTenantPlan, invalidatePlanCache } from '../services/planService.js'
 const ALWAYS_ALLOWED_PREFIXES = [
   '/api/auth/',
   '/api/billing',
+  '/api/portal',
+  '/api/webhooks',
 ];
 
 // Paths allowed when SUSPENDED (billing screen + full export)

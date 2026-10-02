@@ -39,6 +39,7 @@ const QuotationResponse = safeLazy(() => import('./pages/QuotationResponse'));
 const QuotationsPage = safeLazy(() => import('./pages/QuotationsPage'));
 const SetPassword = safeLazy(() => import('./pages/SetPassword'));
 const Billing = safeLazy(() => import('./pages/Billing'));
+const ClientPortal = safeLazy(() => import('./pages/ClientPortal'));
 
 // CEO Executive Pages
 const CeoLayout = safeLazy(() => import('./components/ceo/CeoLayout'));
@@ -97,6 +98,8 @@ function App() {
           <Route path="/login" element={<Login />} />
           <Route path="/set-password" element={<SetPassword />} />
           <Route path="/quotation-response" element={<QuotationResponse />} />
+          <Route path="/portal/:token" element={<ClientPortal />} />
+          <Route path="/portal" element={<ClientPortal />} />
           
           {/* CEO Executive Intelligence Cockpit Routes */}
           <Route path="/ceo" element={<Navigate to="/ceo/dashboard" replace />} />

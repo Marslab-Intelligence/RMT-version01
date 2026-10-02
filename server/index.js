@@ -263,6 +263,8 @@ app.use((req, res, next) => {
 
 import tilesRoutes from './routes/tiles.js';
 import agentRoutes from './routes/agent.js';
+import clientPortalRoutes from './routes/clientPortal.js';
+import tenantPaymentsRoutes from './routes/tenantPayments.js';
 
 import { resolveTenant } from './middleware/tenant.js';
 
@@ -308,6 +310,8 @@ app.use('/api/ceo', ceoRoutes);
 app.use('/api/quotations', quotationRoutes);
 app.use('/api/tenants', tenantRoutes);
 app.use('/api/billing', billingRoutes);
+app.use('/api/portal', clientPortalRoutes);
+app.use('/api/admin/payment-config', tenantPaymentsRoutes);
 
 // Client-side error telemetry — sanitized to prevent log injection
 app.post('/api/log-error', express.json({ limit: '10kb' }), (req, res) => {

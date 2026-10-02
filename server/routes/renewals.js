@@ -981,42 +981,60 @@ router.post('/batch-delete', authenticateToken, requireRole('super_admin', 'dept
   }
 });
 
-// Update payment details - Sales and Admin
+// Update payment details - Sales and Admin (M9: payment_state is single source of truth)
 router.patch('/:id/payment', authenticateToken, requireRole('super_admin', 'dept_admin', 'user'), async (req, res) => {
-  const { payment_status, payment_amount, payment_received_date } = req.body;
-  if (!['Yes', 'No'].includes(payment_status)) {
-    return res.status(400).json({ error: 'Invalid payment_status. Must be "Yes" or "No".' });
+  let { payment_status, payment_state, payment_amount, payment_received_date } = req.body;
+
+  // Resolve canonical payment_state
+  if (payment_state) {
+    const validStates = ['paid', 'partially_paid', 'unpaid', 'overdue', 'unknown'];
+    if (!validStates.includes(payment_state.toLowerCase())) {
+      return res.status(400).json({ error: `Invalid payment_state. Must be one of: ${validStates.join(', ')}` });
+    }
+    payment_state = payment_state.toLowerCase();
+    if (!payment_status) {
+      payment_status = payment_state === 'paid' ? 'Yes' : 'No';
+    }
+  } else if (payment_status) {
+    if (!['Yes', 'No'].includes(payment_status)) {
+      return res.status(400).json({ error: 'Invalid payment_status. Must be "Yes" or "No".' });
+    }
+    payment_state = payment_status === 'Yes' ? 'paid' : 'unpaid';
+  } else {
+    return res.status(400).json({ error: 'Either payment_state or payment_status is required.' });
   }
 
   try {
     if (!(await fetchAndCheckOwnership(req.params.id, req, res))) return;
 
     let query, params;
-    if (payment_status === 'Yes') {
+    if (payment_state === 'paid' || payment_state === 'partially_paid') {
       if (payment_amount === undefined || payment_amount === null || !payment_received_date) {
-        return res.status(400).json({ error: 'Payment Amount and Payment Received Date are required when status is "Yes".' });
+        return res.status(400).json({ error: 'Payment Amount and Payment Received Date are required when status is paid or partially_paid.' });
       }
       query = `
         UPDATE renewals 
-        SET payment_status = $1, 
-            payment_amount = $2, 
-            payment_received_date = $3, 
+        SET payment_state = $1,
+            payment_status = $2, 
+            payment_amount = $3, 
+            payment_received_date = $4, 
             updated_at = CURRENT_TIMESTAMP 
-        WHERE id = $4 
+        WHERE id = $5 
         RETURNING *
       `;
-      params = [payment_status, parseFloat(payment_amount), payment_received_date, req.params.id];
+      params = [payment_state, payment_status, parseFloat(payment_amount), payment_received_date, req.params.id];
     } else {
       query = `
         UPDATE renewals 
-        SET payment_status = $1, 
+        SET payment_state = $1,
+            payment_status = $2, 
             payment_amount = NULL, 
             payment_received_date = NULL, 
             updated_at = CURRENT_TIMESTAMP 
-        WHERE id = $2 
+        WHERE id = $3 
         RETURNING *
       `;
-      params = [payment_status, req.params.id];
+      params = [payment_state, payment_status, req.params.id];
     }
 
     const { rows } = await db.query(query, params);
