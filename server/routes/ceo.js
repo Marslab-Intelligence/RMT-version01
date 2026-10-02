@@ -19,20 +19,50 @@ router.use(requireRole('ceo', 'super_admin'));
  * Parses period string (e.g., 'Q3-2026', 'Q1-2026', 'YTD-2026')
  * Returns { startDate, endDate, prevStartDate, prevEndDate, label, prevLabel, year, quarter }
  */
-function parsePeriod(periodParam = 'Q3-2026') {
-  let period = periodParam.toUpperCase().trim();
-  const currentYear = new Date().getFullYear(); // 2026
+function parsePeriod(periodParam, options = {}) {
+  const now = options.now || new Date();
+  const currentYear = now.getFullYear();
+  const currentCalQuarter = Math.floor(now.getMonth() / 3) + 1;
+  const defaultParam = `Q${currentCalQuarter}-${currentYear}`;
+
+  let period = (periodParam || defaultParam).toUpperCase().trim();
   let year = currentYear;
-  let quarter = 3;
+  let quarter = currentCalQuarter;
+
+  // Fiscal Quarter parsing (India: April starts FY)
+  if (period.startsWith('FQ')) {
+    const fqMatch = period.match(/FQ([1-4])(?:-(\d{4}))?/);
+    const fqNum = fqMatch ? parseInt(fqMatch[1], 10) : 1;
+    const fqYear = fqMatch && fqMatch[2] ? parseInt(fqMatch[2], 10) : currentYear;
+    const fiscalDates = {
+      1: { start: `${fqYear}-04-01`, end: `${fqYear}-06-30`, prevStart: `${fqYear}-01-01`, prevEnd: `${fqYear}-03-31`, prevLabel: `FQ4 ${fqYear - 1}` },
+      2: { start: `${fqYear}-07-01`, end: `${fqYear}-09-30`, prevStart: `${fqYear}-04-01`, prevEnd: `${fqYear}-06-30`, prevLabel: `FQ1 ${fqYear}` },
+      3: { start: `${fqYear}-10-01`, end: `${fqYear}-12-31`, prevStart: `${fqYear}-07-01`, prevEnd: `${fqYear}-09-30`, prevLabel: `FQ2 ${fqYear}` },
+      4: { start: `${fqYear + 1}-01-01`, end: `${fqYear + 1}-03-31`, prevStart: `${fqYear}-10-01`, prevEnd: `${fqYear}-12-31`, prevLabel: `FQ3 ${fqYear}` },
+    };
+    const fd = fiscalDates[fqNum] || fiscalDates[1];
+    return {
+      startDate: fd.start,
+      endDate: fd.end,
+      prevStartDate: fd.prevStart,
+      prevEndDate: fd.prevEnd,
+      label: `FQ${fqNum} ${fqYear}-${(fqYear + 1).toString().slice(2)}`,
+      prevLabel: fd.prevLabel,
+      year: fqYear,
+      quarter: fqNum,
+      isFiscal: true,
+      isYtd: false,
+    };
+  }
 
   if (period.includes('-')) {
     const parts = period.split('-');
     if (parts[0].startsWith('Q')) {
-      quarter = parseInt(parts[0].replace('Q', ''), 10) || 3;
+      quarter = parseInt(parts[0].replace('Q', ''), 10) || currentCalQuarter;
     }
     year = parseInt(parts[1], 10) || currentYear;
   } else if (period.startsWith('Q')) {
-    quarter = parseInt(period.replace('Q', ''), 10) || 3;
+    quarter = parseInt(period.replace('Q', ''), 10) || currentCalQuarter;
   }
 
   const quarterDates = {
@@ -56,7 +86,7 @@ function parsePeriod(periodParam = 'Q3-2026') {
     };
   }
 
-  const qData = quarterDates[quarter] || quarterDates[3];
+  const qData = quarterDates[quarter] || quarterDates[currentCalQuarter];
   return {
     startDate: qData.start,
     endDate: qData.end,
@@ -93,7 +123,17 @@ function calcDelta(current, previous) {
 // =========================================================================
 router.get('/overview', async (req, res) => {
   try {
-    const period = parsePeriod(req.query.period || 'Q3-2026');
+    const period = parsePeriod(req.query.period);
+
+    // Point-in-time active contracts (D-12 fix: independent of date window)
+    const pitQuery = `
+      SELECT
+        COUNT(id)::int as total_active,
+        COUNT(CASE WHEN status = 'Pending Renewal' THEN 1 END)::int as total_pending,
+        COALESCE(SUM(value), 0)::float as total_active_value
+      FROM renewals
+      WHERE is_deleted = false AND status IN ('Active', 'Pending Renewal')
+    `;
 
     // Current period query
     const currQuery = `
@@ -141,15 +181,17 @@ router.get('/overview', async (req, res) => {
         (SELECT COUNT(id)::int FROM departments WHERE is_active = true) as total_departments
     `;
 
-    const [currRes, prevRes, catRes] = await Promise.all([
+    const [currRes, prevRes, catRes, pitRes] = await Promise.all([
       db.query(currQuery, [period.startDate, period.endDate]),
       db.query(prevQuery, [period.prevStartDate, period.prevEndDate]),
       db.query(catalogQuery),
+      db.query(pitQuery),
     ]);
 
     const c = currRes.rows[0];
     const p = prevRes.rows[0];
     const cat = catRes.rows[0];
+    const pit = pitRes.rows[0];
 
     // Margin percentages
     const currMargin = c.total_value > 0 ? Math.round((c.total_profit / c.total_value) * 1000) / 10 : 0;
@@ -216,10 +258,12 @@ router.get('/overview', async (req, res) => {
           description: `${c.active_vendors} technology vendor partners fulfilling contracts`,
         },
         activeContracts: {
-          value: c.active_contracts,
-          pending: c.pending_renewals,
+          value: pit.total_active,
+          pending: pit.total_pending,
+          periodActive: c.active_contracts,
+          periodPending: c.pending_renewals,
           delta: calcDelta(c.active_contracts, p.active_contracts),
-          description: `${c.active_contracts} active, ${c.pending_renewals} pending renewal`,
+          description: `${pit.total_active} active contracts platform-wide (${c.active_contracts} active in ${period.label})`,
         },
         atRiskItems: {
           value: c.expired_contracts + (c.pending_renewals > 5 ? 3 : 1),
