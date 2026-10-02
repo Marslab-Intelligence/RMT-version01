@@ -15,6 +15,7 @@ import { computeRenewalFinancials } from '../utils/financials.js';
 import { getNextRenewalId, getNextRenewalIdsBatch } from '../utils/idGenerator.js';
 import { verifyOptOutToken } from '../utils/optOutToken.js';
 import { assertWithinPlan, incrementUsage } from '../services/planService.js';
+import { createZip } from '../utils/zipHelper.js';
 
 // SECURITY: Escape HTML entities to prevent XSS in user-generated content
 function escapeHtml(str) {
@@ -1462,43 +1463,276 @@ router.post('/', authenticateToken, requireRole('super_admin', 'dept_admin', 'us
   }
 });
 
-// Bulk Import renewals from CSV JSON
+// Full Export (ZIP archive of CSVs including renewals, users without secrets, and audit log)
+// Accessible even if tenant is suspended (data portability guarantee)
+router.get('/export-all', authenticateToken, requireRole('super_admin', 'dept_admin'), async (req, res) => {
+  try {
+    const tenantId = req.user.tenantId || req.tenant?.id;
+
+    // Helper to escape CSV cell
+    const csvEscape = (val) => {
+      if (val === null || val === undefined) return '';
+      const str = String(val);
+      if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+        return `"${str.replace(/"/g, '""')}"`;
+      }
+      return str;
+    };
+
+    // 1. Export Renewals
+    const { rows: renewals } = await db.query(
+      `SELECT unique_id, client_name, service, renewal_date, value, status, 
+              renewal_confirmation, owner, client_email, contact_number, product, vendor, 
+              plan_period, plan_duration, quantity, purchase_cost, total_purchase_cost,
+              sales_cost, total_sales_cost, profit, created_at
+       FROM renewals 
+       WHERE tenant_id = $1 AND is_deleted = false 
+       ORDER BY id ASC`,
+      [tenantId]
+    );
+
+    const renewalHeaders = ['Unique ID', 'Client Name', 'Service', 'Renewal Date', 'Value', 'Status', 'Confirmation', 'Owner', 'Client Email', 'Contact Number', 'Product', 'Vendor', 'Plan Period', 'Plan Duration', 'Quantity', 'Purchase Cost', 'Total Purchase Cost', 'Sales Cost', 'Total Sales Cost', 'Profit', 'Created At'];
+    const renewalCsvRows = [renewalHeaders.join(',')];
+    for (const r of renewals) {
+      renewalCsvRows.push([
+        csvEscape(r.unique_id), csvEscape(r.client_name), csvEscape(r.service),
+        csvEscape(r.renewal_date ? new Date(r.renewal_date).toISOString().split('T')[0] : ''),
+        csvEscape(r.value), csvEscape(r.status), csvEscape(r.renewal_confirmation),
+        csvEscape(r.owner), csvEscape(r.client_email), csvEscape(r.contact_number),
+        csvEscape(r.product), csvEscape(r.vendor), csvEscape(r.plan_period),
+        csvEscape(r.plan_duration), csvEscape(r.quantity), csvEscape(r.purchase_cost),
+        csvEscape(r.total_purchase_cost), csvEscape(r.sales_cost), csvEscape(r.total_sales_cost),
+        csvEscape(r.profit), csvEscape(r.created_at ? new Date(r.created_at).toISOString() : '')
+      ].join(','));
+    }
+
+    // 2. Export Users (WITHOUT password_hash or otp_secret)
+    const { rows: users } = await db.query(
+      `SELECT u.id, u.email, u.full_name, u.role, u.is_active, u.created_at, d.name as department_name
+       FROM users u
+       LEFT JOIN departments d ON d.id = u.department_id
+       WHERE u.tenant_id = $1
+       ORDER BY u.created_at ASC`,
+      [tenantId]
+    );
+
+    const userHeaders = ['ID', 'Email', 'Full Name', 'Role', 'Department', 'Is Active', 'Created At'];
+    const userCsvRows = [userHeaders.join(',')];
+    for (const u of users) {
+      userCsvRows.push([
+        csvEscape(u.id), csvEscape(u.email), csvEscape(u.full_name),
+        csvEscape(u.role), csvEscape(u.department_name || ''),
+        csvEscape(u.is_active), csvEscape(u.created_at ? new Date(u.created_at).toISOString() : '')
+      ].join(','));
+    }
+
+    // 3. Export Audit Logs
+    const { rows: auditLogs } = await db.query(
+      `SELECT a.id, a.action, a.entity_type, a.entity_id, a.details, a.created_at, u.email as user_email
+       FROM activity_logs a
+       LEFT JOIN users u ON u.id = a.user_id
+       WHERE a.tenant_id = $1
+       ORDER BY a.created_at DESC LIMIT 5000`,
+      [tenantId]
+    ).catch(() => ({ rows: [] }));
+
+    const auditHeaders = ['ID', 'User', 'Action', 'Entity Type', 'Entity ID', 'Details', 'Timestamp'];
+    const auditCsvRows = [auditHeaders.join(',')];
+    for (const a of auditLogs) {
+      auditCsvRows.push([
+        csvEscape(a.id), csvEscape(a.user_email || 'system'),
+        csvEscape(a.action), csvEscape(a.entity_type), csvEscape(a.entity_id),
+        csvEscape(a.details), csvEscape(a.created_at ? new Date(a.created_at).toISOString() : '')
+      ].join(','));
+    }
+
+    // Create standard ZIP archive
+    const zipBuffer = createZip({
+      'renewals.csv': renewalCsvRows.join('\n'),
+      'users.csv': userCsvRows.join('\n'),
+      'audit_log.csv': auditCsvRows.join('\n')
+    });
+
+    // Record in activity_logs
+    try {
+      await db.query(
+        `INSERT INTO activity_logs (tenant_id, user_id, action, entity_type, details)
+         VALUES ($1, $2, 'export', 'tenant_data', 'Full tenant data export requested and generated.')`,
+        [tenantId, req.user.id]
+      );
+    } catch {}
+
+    const exportFilename = `rmt_export_${new Date().toISOString().split('T')[0]}.zip`;
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="${exportFilename}"`);
+    res.send(zipBuffer);
+  } catch (err) {
+    console.error('Export-all error:', err);
+    res.status(500).json({ error: 'Failed to generate export archive.' });
+  }
+});
+
+// Bulk Import renewals from CSV JSON (with dry-run, duplicate detection, and skip-errors support)
 router.post('/import', authenticateToken, requireRole('super_admin', 'dept_admin'), async (req, res) => {
   const client = await db.connect();
   try {
-    const { records } = req.body;
+    const { records, dry_run = false, skip_errors = false } = req.body;
     if (!records || !Array.isArray(records) || records.length === 0) {
       return res.status(400).json({ error: 'No records provided for import.' });
     }
-    // SECURITY: the single-create route (POST /) caps text-field lengths and
-    // this loop didn't — a crafted import row with e.g. a multi-KB
-    // client_name would insert unbounded text that later reaches unescaped
-    // HTML emails/notifications downstream. Also cap batch size: nothing here
-    // previously limited how many rows one request could queue, so a request
-    // within the 2mb JSON body limit could still hold thousands of tiny rows,
-    // each running its own serial INSERT + activity-log + history write
-    // inside one long-held transaction.
     if (records.length > 1000) {
       return res.status(400).json({ error: 'Cannot import more than 1000 records in a single batch.' });
     }
 
-    // RBAC v2: a CSV import targets one department/service for the whole
-    // batch (not per-row) — same resolve-by-role helper as single-create.
     const importScope = await resolveScopeForCreate(req, res, req.body.department_id, req.body.category_id);
     if (!importScope) return;
 
-    await client.query('BEGIN');
-
-    // D-13 & M2: Atomic per-tenant batch sequential ID reservation
     const tenantId = req.user?.tenantId || req.tenant?.id;
     const idPrefix = req.tenant?.id_prefix || 'RMT';
 
-    // M6: Plan limit enforcement — check the full batch count BEFORE any inserts
+    // Duplicate detection map from DB
+    const { rows: existingRows } = await client.query(
+      `SELECT LOWER(TRIM(client_name)) as client, LOWER(TRIM(COALESCE(NULLIF(product, ''), service))) as prod, renewal_date
+       FROM renewals 
+       WHERE tenant_id = $1 AND is_deleted = false`,
+      [tenantId]
+    );
+
+    const existingKeySet = new Set(
+      existingRows.map(r => `${r.client}|${r.prod}|${r.renewal_date ? new Date(r.renewal_date).toISOString().split('T')[0] : ''}`)
+    );
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    const validationErrors = [];
+    const validRecords = [];
+    const batchKeySet = new Set();
+    let duplicateCount = 0;
+
+    for (let i = 0; i < records.length; i++) {
+      const rowNum = i + 1;
+      const record = records[i];
+      const {
+        client_name, service, renewal_date, owner,
+        client_email, contact_number, reference_id, product
+      } = record;
+
+      // Validate required fields
+      if (!client_name || !service || !renewal_date || !owner || !client_email || !contact_number) {
+        validationErrors.push({
+          row: rowNum,
+          client: client_name || `Row ${rowNum}`,
+          error: 'Client Name, Service, Renewal Date, Owner/Contact Person, Client Email, and Contact Number are required.'
+        });
+        continue;
+      }
+
+      // Length validations
+      if ([client_name, service, owner].some(v => String(v).length > 255)) {
+        validationErrors.push({
+          row: rowNum,
+          client: client_name,
+          error: 'Client Name, Service, and Contact Person must not exceed 255 characters.'
+        });
+        continue;
+      }
+      if (String(client_email).length > 255 || (record.sales_email && String(record.sales_email).length > 255)) {
+        validationErrors.push({
+          row: rowNum,
+          client: client_name,
+          error: 'Email fields must not exceed 255 characters.'
+        });
+        continue;
+      }
+
+      // Date validation
+      const rDate = new Date(renewal_date);
+      if (isNaN(rDate.getTime())) {
+        validationErrors.push({
+          row: rowNum,
+          client: client_name,
+          error: `Invalid date format: ${renewal_date}`
+        });
+        continue;
+      }
+
+      // Duplicate detection (client + product/service + date)
+      const dateStr = rDate.toISOString().split('T')[0];
+      const dupKey = `${String(client_name).toLowerCase().trim()}|${String(product || service).toLowerCase().trim()}|${dateStr}`;
+      const isDuplicate = existingKeySet.has(dupKey) || batchKeySet.has(dupKey);
+      if (isDuplicate) {
+        duplicateCount++;
+        validationErrors.push({
+          row: rowNum,
+          client: client_name,
+          error: `Duplicate renewal detected for ${client_name} - ${product || service} on ${dateStr}`,
+          isDuplicate: true
+        });
+        continue;
+      }
+
+      batchKeySet.add(dupKey);
+      validRecords.push({ ...record, parsedDate: rDate, cleanDateStr: dateStr });
+    }
+
+    // ─── DRY RUN MODE ──────────────────────────────────────────────────────────
+    if (dry_run) {
+      // Check plan limits for potential valid count
+      let planLimitExceeded = false;
+      let planLimitMessage = null;
+      try {
+        await assertWithinPlan(client, tenantId, 'renewal', validRecords.length);
+      } catch (planErr) {
+        if (planErr.code === 'PLAN_LIMIT') {
+          planLimitExceeded = true;
+          planLimitMessage = `Plan limit of ${planErr.limit} active renewals would be exceeded (currently ${planErr.used} used, ${validRecords.length} requested).`;
+        }
+      }
+
+      return res.json({
+        dry_run: true,
+        total: records.length,
+        valid_count: validRecords.length,
+        error_count: validationErrors.length,
+        duplicate_count: duplicateCount,
+        plan_limit_ok: !planLimitExceeded,
+        plan_limit_message: planLimitMessage,
+        errors: validationErrors,
+        preview: validRecords.slice(0, 10).map(r => ({
+          client_name: r.client_name,
+          service: r.service,
+          renewal_date: r.cleanDateStr,
+          value: r.value,
+          owner: r.owner
+        }))
+      });
+    }
+
+    // ─── REAL IMPORT MODE ──────────────────────────────────────────────────────
+    if (!skip_errors && validationErrors.length > 0) {
+      return res.status(400).json({
+        error: `Import failed with ${validationErrors.length} validation/duplicate error(s). Use skip_errors=true or dry_run=true to inspect.`,
+        error_count: validationErrors.length,
+        errors: validationErrors
+      });
+    }
+
+    if (validRecords.length === 0) {
+      return res.status(400).json({
+        error: 'No valid records to import.',
+        error_count: validationErrors.length,
+        errors: validationErrors
+      });
+    }
+
+    await client.query('BEGIN');
+
+    // Plan limit enforcement
     try {
-      await assertWithinPlan(client, tenantId, 'renewal', records.length);
+      await assertWithinPlan(client, tenantId, 'renewal', validRecords.length);
     } catch (planErr) {
       await client.query('ROLLBACK');
-      client.release();
       if (planErr.code === 'PLAN_LIMIT') {
         return res.status(402).json({
           code: 'PLAN_LIMIT',
@@ -1506,85 +1740,44 @@ router.post('/import', authenticateToken, requireRole('super_admin', 'dept_admin
           limit: planErr.limit,
           used: planErr.used,
           requested: planErr.requested,
-          message: `Importing ${records.length} records would exceed your plan limit of ${planErr.limit} active renewals (currently ${planErr.used} used). Please upgrade or reduce the batch size.`,
+          message: `Importing ${validRecords.length} records would exceed your plan limit of ${planErr.limit} active renewals.`,
           upgradeUrl: '/billing',
         });
       }
       throw planErr;
     }
 
-    const batchIds = await getNextRenewalIdsBatch(tenantId, records.length, idPrefix);
-
-    const { rows: activeSales } = await client.query("SELECT email FROM users WHERE role = 'user' AND is_active = true");
-    const activeSalesEmails = activeSales.map(u => u.email.toLowerCase());
-
+    const batchIds = await getNextRenewalIdsBatch(tenantId, validRecords.length, idPrefix);
     const importedIds = [];
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
 
-    for (let i = 0; i < records.length; i++) {
-      const record = records[i];
+    for (let i = 0; i < validRecords.length; i++) {
+      const record = validRecords[i];
       const {
-        client_name, service, renewal_date, value,
+        client_name, service, cleanDateStr, value,
         owner, client_email, sales_email, contact_number,
         reference_id, invoice_number, renewal_confirmation,
         plan_period, plan_duration,
         product, vendor, description, entity,
-        quantity, purchase_cost, total_purchase_cost,
-        sales_cost, total_sales_cost, profit,
+        quantity, purchase_cost, sales_cost, quotation_number
       } = record;
 
-      let finalSalesEmail = (sales_email || '').toLowerCase().trim();
-
-      // Validate required fields
-      if (!client_name || !service || !renewal_date || !owner || !client_email || !contact_number) {
-        throw new Error(`Row validation failed: Client Name, Service, Renewal Date, Contact Person, Client Email, Contact Number, and Reference ID are required.`);
-      }
-
-      // Same length caps as POST / — see the SECURITY note above the batch-size check.
-      if ([client_name, service, owner].some(v => String(v).length > 255)) {
-        throw new Error(`Row validation failed for ${client_name}: Client Name, Service, and Contact Person must not exceed 255 characters.`);
-      }
-      if (String(client_email).length > 255 || (sales_email && String(sales_email).length > 255)) {
-        throw new Error(`Row validation failed for ${client_name}: email fields must not exceed 255 characters.`);
-      }
-      if (contact_number && String(contact_number).length > 50) {
-        throw new Error(`Row validation failed for ${client_name}: contact number must not exceed 50 characters.`);
-      }
-      if (reference_id && String(reference_id).length > 100) {
-        throw new Error(`Row validation failed for ${client_name}: reference ID must not exceed 100 characters.`);
-      }
-
-      // Parse date and calculate status
-      const rDate = new Date(renewal_date);
-      if (isNaN(rDate.getTime())) {
-        throw new Error(`Invalid date format for client ${client_name}: ${renewal_date}`);
-      }
-      rDate.setHours(0, 0, 0, 0);
+      const rDate = record.parsedDate;
       const daysLeft = Math.ceil((rDate - today) / (1000 * 60 * 60 * 24));
-
       let computedStatus = daysLeft < 0 ? 'Expired' : daysLeft <= 30 ? 'Pending Renewal' : 'Active';
       let insertValue = parseFloat(value) || 0;
-      let insertDate  = renewal_date;
-      const confVal   = renewal_confirmation || 'pending';
+      let insertDate = cleanDateStr;
+      const confVal = renewal_confirmation || 'pending';
 
       if (confVal === 'service_discontinued') {
         computedStatus = '-';
         insertValue = 0;
-        insertDate  = null;
+        insertDate = null;
       }
 
       const unique_id = batchIds[i];
-
       const finImport = computeRenewalFinancials({ quantity, purchase_cost, sales_cost });
-      const qty        = finImport.quantity;
-      const pCost      = finImport.purchase_cost;
-      const sCost      = finImport.sales_cost;
-      const totalP     = finImport.total_purchase_cost;
-      const totalS     = finImport.total_sales_cost;
-      const profitVal  = finImport.profit;
-
       const flags = getEmailFlags(insertDate);
+
       const { rows: result } = await client.query(`
         INSERT INTO renewals (
           unique_id, client_name, service, renewal_date, value,
@@ -1611,48 +1804,31 @@ router.post('/import', authenticateToken, requireRole('super_admin', 'dept_admin
         RETURNING id
       `, [
         unique_id, client_name, service, insertDate, insertValue,
-        owner, client_email, finalSalesEmail, contact_number || '', reference_id || '',
+        owner, client_email, (sales_email || '').toLowerCase().trim(), contact_number || '', reference_id || '',
         invoice_number || '', computedStatus, confVal, req.user.id,
         plan_period || 'yearly_plan', parseInt(plan_duration) || 1,
         product || '', vendor || '', description || '', (entity || '').trim().toUpperCase(),
-        qty, pCost, totalP,
-        sCost, totalS, profitVal,
+        finImport.quantity, finImport.purchase_cost, finImport.total_purchase_cost,
+        finImport.sales_cost, finImport.total_sales_cost, finImport.profit,
         flags.day_30_sent, flags.day_20_sent, flags.day_15_sent, flags.day_10_sent,
         flags.day_5_sent, flags.day_3_sent, flags.day_0_sent, flags.sales_15_sent, flags.sales_5_sent, flags.sales_3_sent,
         quotation_number || '', importScope.department_id, importScope.category_id, tenantId
       ]);
 
-      const newId = result[0].id;
-      importedIds.push(newId);
-
-      if (computedStatus === 'Expired') {
-        await client.query(`
-          INSERT INTO notifications (role, title, message, type)
-          VALUES ('sales', 'Renewal Expired - Reason Required', $1, 'error')
-        `, [`${client_name}'s ${service} renewal has expired. Please provide a reason for the expiry.`]);
-      }
-
-      await client.query(`
-        INSERT INTO activity_logs (user_id, action, entity_type, entity_id, details)
-        VALUES ($1, 'create', 'renewal', $2, $3)
-      `, [req.user.id, unique_id, `Created renewal via CSV import for ${client_name} - ${service}`]);
-
-      await client.query(`
-        INSERT INTO renewal_history (renewal_id, action, new_data, performed_by)
-        VALUES ($1, 'created', $2, $3)
-      `, [newId, JSON.stringify({ client_name, service, renewal_date: insertDate, value: insertValue, owner, client_email, sales_email, contact_number, reference_id, invoice_number, plan_period, plan_duration, entity, product, vendor, quantity: qty, purchase_cost: pCost, sales_cost: sCost, status: computedStatus, renewal_confirmation: confVal, imported: true }), req.user.id]);
+      importedIds.push(result[0].id);
     }
 
     await client.query('COMMIT');
     broadcastEvent('renewals_updated', null);
 
-    // Trigger scheduler to send emails/notifications for the imported renewals immediately
-    const { processRenewals } = await import('../services/scheduler.js');
-    setTimeout(() => processRenewals().catch(err => console.error('Scheduler auto-run error (non-blocking):', err)), 1000);
+    res.json({
+      message: `Successfully imported ${importedIds.length} records${validationErrors.length > 0 ? ` (${validationErrors.length} errors/duplicates skipped)` : ''}.`,
+      count: importedIds.length,
+      total: records.length,
+      error_count: validationErrors.length,
+      errors: validationErrors
+    });
 
-    res.json({ message: `Successfully imported ${importedIds.length} records.`, count: importedIds.length });
-
-    // M6: Recalculate usage counters after bulk import (more accurate than incrementing N times)
     const { recalculateUsage } = await import('../services/planService.js');
     recalculateUsage(tenantId).catch(e => console.error('[recalculateUsage]', e));
   } catch (err) {
@@ -1663,6 +1839,7 @@ router.post('/import', authenticateToken, requireRole('super_admin', 'dept_admin
     client.release();
   }
 });
+
 
 // Renew client
 router.put('/:id/renew', authenticateToken, requireRole('super_admin', 'dept_admin', 'user'), async (req, res) => {

@@ -64,6 +64,8 @@ import billingRoutes from './routes/billing.js';
 import { subscriptionGate } from './middleware/subscriptionGate.js';
 import platformRouter from './platform/index.js';
 import { startScheduler } from './services/scheduler.js';
+import apiKeysRoutes from './routes/apiKeys.js';
+import paasRenewalsRoutes from './routes/paasRenewals.js';
 
 const app = express();
 app.set('trust proxy', 1);
@@ -312,6 +314,8 @@ app.use('/api/tenants', tenantRoutes);
 app.use('/api/billing', billingRoutes);
 app.use('/api/portal', clientPortalRoutes);
 app.use('/api/admin/payment-config', tenantPaymentsRoutes);
+app.use('/api/paas', apiKeysRoutes);
+app.use('/api/v1/renewals', paasRenewalsRoutes);
 
 // Client-side error telemetry — sanitized to prevent log injection
 app.post('/api/log-error', express.json({ limit: '10kb' }), (req, res) => {
