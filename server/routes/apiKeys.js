@@ -3,7 +3,7 @@ import { authenticateToken, requireRole } from '../middleware/auth.js';
 import { ApiKeyService, apiKeyAuth } from '../services/apiKeyService.js';
 import { OutboundWebhookService, SUPPORTED_WEBHOOK_EVENTS } from '../services/outboundWebhookService.js';
 import db from '../db.js';
-import { getNextRenewalId } from '../utils/renewalId.js';
+import { getNextRenewalId } from '../utils/idGenerator.js';
 
 const router = express.Router();
 

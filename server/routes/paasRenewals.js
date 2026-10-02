@@ -2,8 +2,8 @@ import express from 'express';
 import { apiKeyAuth } from '../services/apiKeyService.js';
 import { OutboundWebhookService } from '../services/outboundWebhookService.js';
 import db from '../db.js';
-import { getNextRenewalId } from '../utils/renewalId.js';
-import { computeRenewalFinancials } from '../utils/marginCalculator.js';
+import { getNextRenewalId } from '../utils/idGenerator.js';
+import { computeRenewalFinancials } from '../utils/financials.js';
 
 const router = express.Router();
 

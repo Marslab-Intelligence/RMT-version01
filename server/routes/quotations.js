@@ -1000,7 +1000,7 @@ router.post('/ai-counter-pitch', authenticateToken, async (req, res) => {
     // Balanced counter-concession (e.g. client asked 10%, counter at 6% or 7.5% with multi-term lock)
     counterDiscount = Math.max(3, Math.min(requestedDiscount - 2.5, 8.5));
 
-    const aiCounterProposal = `Thank you for sharing your thoughtful feedback regarding the proposed terms. We value our ongoing commercial partnership with ${clientName} and have carefully evaluated your pricing review request with executive management.
+    aiCounterProposal = `Thank you for sharing your thoughtful feedback regarding the proposed terms. We value our ongoing commercial partnership with ${clientName} and have carefully evaluated your pricing review request with executive management.
 
 To accommodate your budget parameters while safeguarding full enterprise SLA performance, we are pleased to present an amended counter-proposal reflecting an optimized ${counterDiscount}% commercial concession. This proposal guarantees locked-in rates and prioritized SLA continuity for the upcoming service cycle.`;
 

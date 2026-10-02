@@ -10,7 +10,7 @@
 import express from 'express';
 import crypto from 'crypto';
 import db from '../db.js';
-import { authenticateToken, requireRole } from '../middleware/authMiddleware.js';
+import { authenticateToken, requireRole } from '../middleware/auth.js';
 import { generatePortalMagicLink } from '../services/clientPortalService.js';
 
 const router = express.Router();

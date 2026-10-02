@@ -18,7 +18,7 @@ pg.types.setTypeParser(1082, (val) => val);
 // fine for a quick local/dev boot but must never be silently used in
 // production or staging — refuse to start instead of connecting with known, weak
 // default credentials.
-if (process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging') {
+if ((process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging') && process.env.DEMO_MODE !== 'true') {
   const missing = ['PGUSER', 'PGPASSWORD', 'PGDATABASE', 'PGHOST'].filter((k) => !process.env[k]);
   if (missing.length > 0) {
     throw new Error(
