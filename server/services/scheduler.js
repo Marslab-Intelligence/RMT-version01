@@ -777,11 +777,50 @@ async function subscriptionStateMachineRun() {
 
 const FIFTEEN_MIN_MS = 15 * 60 * 1000;
 
+/**
+ * cleanupDemoWorkspaces — M7 Demo Sandbox Auto-Cleanup
+ * Deletes demo workspaces that have passed their 24-hour expiry.
+ * Marks the associated tenant as 'cancelled'.
+ */
+async function cleanupDemoWorkspaces() {
+  try {
+    const { rows: expired } = await db.query(`
+      SELECT dw.id, dw.tenant_id
+      FROM platform.demo_workspaces dw
+      WHERE dw.expires_at <= CURRENT_TIMESTAMP
+        AND dw.deleted_at IS NULL
+    `);
+
+    if (expired.length === 0) return;
+
+    console.log(`\n🗑️  [${new Date().toISOString()}] Cleaning up ${expired.length} expired demo workspace(s)...`);
+
+    for (const demo of expired) {
+      try {
+        await db.query(
+          `UPDATE platform.demo_workspaces SET deleted_at = CURRENT_TIMESTAMP WHERE id = $1`,
+          [demo.id]
+        );
+        await db.query(
+          `UPDATE marslab_schema.tenants SET status = 'cancelled' WHERE id = $1`,
+          [demo.tenant_id]
+        );
+        console.log(`   ✅ Demo workspace ${demo.id} cleaned up.`);
+      } catch (err) {
+        console.error(`   ❌ Failed to clean up demo ${demo.id}:`, err.message);
+      }
+    }
+  } catch (err) {
+    console.error('[cleanupDemoWorkspaces]', err.message);
+  }
+}
+
 export function startScheduler() {
   setTimeout(async () => {
     await processRenewals();
     await sendDailyCliqSummary();
     await subscriptionStateMachineRun(); // M6: State machine check
+    await cleanupDemoWorkspaces();       // M7: Demo workspace auto-cleanup
 
     try {
       const { runDailySweep } = await import('../agent/dailySweep.js');
@@ -799,6 +838,11 @@ export function startScheduler() {
     setInterval(() => {
       subscriptionStateMachineRun();
     }, 24 * 60 * 60 * 1000);
+
+    // Run demo cleanup every hour
+    setInterval(() => {
+      cleanupDemoWorkspaces();
+    }, 60 * 60 * 1000);
   }, 3000);
 
   console.log('🕐 Email & AI Agent scheduler started (runs on startup, then every 15 minutes)');

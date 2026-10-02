@@ -62,6 +62,7 @@ import quotationRoutes from './routes/quotations.js';
 import tenantRoutes from './routes/tenants.js';
 import billingRoutes from './routes/billing.js';
 import { subscriptionGate } from './middleware/subscriptionGate.js';
+import platformRouter from './platform/index.js';
 import { startScheduler } from './services/scheduler.js';
 
 const app = express();
@@ -263,6 +264,13 @@ import { resolveTenant } from './middleware/tenant.js';
 // Multi-Tenant Context Resolution (Subdomain / Header / ALS)
 // ============================================================
 app.use('/api', resolveTenant);
+
+// ============================================================
+// M7 Master Admin Control Plane
+// Mounted BEFORE subscriptionGate — has its own auth (TOTP + session).
+// Never subject to tenant subscription checks.
+// ============================================================
+app.use('/api/platform', platformRouter);
 
 // ============================================================
 // M6 Subscription State Machine Gate

@@ -1,0 +1,83 @@
+/**
+ * platformMiddleware.js — M7 Master Admin Guard
+ *
+ * authenticateMasterAdmin:
+ *   Validates the bearer token against platform.master_admin_sessions.
+ *   Sets req.masterAdmin on success.
+ *   NEVER accesses tenant tables (marslab_schema.*).
+ */
+
+import db from '../db.js';
+import crypto from 'crypto';
+
+function hashToken(token) {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+export async function authenticateMasterAdmin(req, res, next) {
+  const authHeader = req.headers['authorization'];
+  const token = authHeader && authHeader.split(' ')[1];
+
+  if (!token) {
+    return res.status(401).json({ error: 'Master admin access required. No token provided.' });
+  }
+
+  try {
+    const tokenHash = hashToken(token);
+    const { rows } = await db.query(
+      `SELECT
+         s.id      AS session_id,
+         s.expires_at,
+         s.revoked,
+         s.ip_address AS session_ip,
+         a.id, a.email, a.username, a.full_name,
+         a.totp_enabled, a.ip_allowlist, a.is_active,
+         a.last_login_at, a.last_login_ip
+       FROM platform.master_admin_sessions s
+       JOIN platform.master_admins a ON a.id = s.admin_id
+       WHERE s.token_hash = $1`,
+      [tokenHash]
+    );
+
+    if (rows.length === 0) {
+      return res.status(401).json({ error: 'Invalid or expired master admin session.' });
+    }
+
+    const session = rows[0];
+
+    if (session.revoked) {
+      return res.status(401).json({ error: 'Session has been revoked.' });
+    }
+
+    if (new Date(session.expires_at) < new Date()) {
+      return res.status(401).json({ error: 'Session expired. Please log in again.' });
+    }
+
+    if (!session.is_active) {
+      return res.status(403).json({ error: 'Account is deactivated.' });
+    }
+
+    // IP allowlist check (if configured)
+    const allowlist = session.ip_allowlist;
+    if (allowlist && allowlist.length > 0) {
+      const clientIp = req.ip;
+      const allowed = allowlist.some(ip => ip === clientIp);
+      if (!allowed) {
+        return res.status(403).json({ error: 'Access from this IP address is not allowed.' });
+      }
+    }
+
+    // Touch last_used_at
+    db.query(
+      `UPDATE platform.master_admin_sessions SET last_used_at = CURRENT_TIMESTAMP WHERE id = $1`,
+      [session.session_id]
+    ).catch(e => console.error('[session touch]', e.message));
+
+    req.masterAdmin = session;
+    req.platformSessionId = session.session_id;
+    next();
+  } catch (err) {
+    console.error('[authenticateMasterAdmin]', err);
+    return res.status(500).json({ error: 'Authentication check failed.' });
+  }
+}
