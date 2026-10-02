@@ -30,7 +30,8 @@ import {
   CheckCircle2,
   Info,
   TrendingUp,
-  FileSpreadsheet
+  FileSpreadsheet,
+  CreditCard
 } from 'lucide-react';
 
 const getRoleLabel = (role) => {
@@ -522,6 +523,7 @@ export default function Layout({ children }) {
         {
           label: 'Governance & Security',
           items: [
+            { name: 'Subscription & Billing', path: '/billing', icon: CreditCard },
             { name: 'User Management', path: '/admin/users', icon: Users },
             { name: 'Platform Audit Logs', path: '/activity-logs', icon: History },
             { name: 'Trash Recovery', path: '/trash', icon: Trash2 },

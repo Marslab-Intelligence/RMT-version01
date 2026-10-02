@@ -38,6 +38,7 @@ const DepartmentAnalytics = safeLazy(() => import('./pages/DepartmentAnalytics')
 const QuotationResponse = safeLazy(() => import('./pages/QuotationResponse'));
 const QuotationsPage = safeLazy(() => import('./pages/QuotationsPage'));
 const SetPassword = safeLazy(() => import('./pages/SetPassword'));
+const Billing = safeLazy(() => import('./pages/Billing'));
 
 // CEO Executive Pages
 const CeoLayout = safeLazy(() => import('./components/ceo/CeoLayout'));
@@ -125,6 +126,7 @@ function App() {
           <Route path="/visits" element={<ProtectedRoute><Visits /></ProtectedRoute>} />
           <Route path="/automation" element={<ProtectedRoute><EmailAutomation /></ProtectedRoute>} />
           <Route path="/pricing" element={<ProtectedRoute><Pricing /></ProtectedRoute>} />
+          <Route path="/billing" element={<AdminRoute><Billing /></AdminRoute>} />
           <Route path="/quotations" element={<ProtectedRoute><QuotationsPage /></ProtectedRoute>} />
           <Route path="/approval-inbox" element={<Navigate to="/" replace />} />
           <Route path="/agent-health" element={<Navigate to="/" replace />} />

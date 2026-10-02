@@ -241,8 +241,14 @@ app.use(cors({
 
 // ============================================================
 // Body parsers — with payload size limits to prevent DoS
+// (verify callback captures req.rawBody for webhook HMAC verification)
 // ============================================================
-app.use(express.json({ limit: '2mb' }));
+app.use(express.json({
+  limit: '2mb',
+  verify: (req, res, buf) => {
+    req.rawBody = buf;
+  }
+}));
 app.use(express.urlencoded({ extended: false, limit: '2mb' }));
 app.use(cookieParser()); // Parse HttpOnly refresh-token cookie
 

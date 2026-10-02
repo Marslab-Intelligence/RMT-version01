@@ -123,22 +123,22 @@ VALUES
   ('welcome',
    'Welcome to RMT — Your account is ready',
    '<h2>Welcome to RMT!</h2><p>Hello {{super_admin_name}},</p><p>Your RMT workspace <strong>{{company_name}}</strong> is ready. Your 7-day free trial starts now.</p><p>Login at: <a href="{{login_url}}">{{login_url}}</a></p><p>Username: <strong>{{username}}</strong><br/>Temporary password: <strong>{{temp_password}}</strong></p><p>You will be asked to change your password on first login.</p>',
-   ''["super_admin_name","company_name","login_url","username","temp_password"]''::jsonb),
+   '["super_admin_name","company_name","login_url","username","temp_password"]'::jsonb),
 
   ('trial_expiring',
    'Your RMT trial expires in {{days_left}} day(s)',
    '<h2>Your trial is expiring soon</h2><p>Hello {{super_admin_name}},</p><p>Your RMT trial for <strong>{{company_name}}</strong> expires in <strong>{{days_left}} day(s)</strong>.</p><p>Upgrade now to keep your data and continue using RMT without interruption.</p><p><a href="{{billing_url}}">Upgrade now</a></p>',
-   ''["super_admin_name","company_name","days_left","billing_url"]''::jsonb),
+   '["super_admin_name","company_name","days_left","billing_url"]'::jsonb),
 
   ('trial_expired',
    'Your RMT trial has ended',
    '<h2>Trial ended</h2><p>Hello {{super_admin_name}},</p><p>Your trial for <strong>{{company_name}}</strong> has ended. Your data is safe. Please subscribe to continue.</p><p><a href="{{billing_url}}">Choose a plan</a></p>',
-   ''["super_admin_name","company_name","billing_url"]''::jsonb),
+   '["super_admin_name","company_name","billing_url"]'::jsonb),
 
   ('past_due',
    'Action required: Payment failed for {{company_name}}',
    '<h2>Payment required</h2><p>Hello {{super_admin_name}},</p><p>We could not process your payment for RMT (<strong>{{company_name}}</strong>). Please update your payment method to restore full access.</p><p><a href="{{billing_url}}">Update payment</a></p>',
-   ''["super_admin_name","company_name","billing_url"]''::jsonb)
+   '["super_admin_name","company_name","billing_url"]'::jsonb)
 ON CONFLICT (name) DO UPDATE SET
   subject    = EXCLUDED.subject,
   body_html  = EXCLUDED.body_html,

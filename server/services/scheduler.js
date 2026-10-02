@@ -20,7 +20,9 @@ export function getDaysLeft(renewalDate, timezone = 'Asia/Kolkata') {
   if (!renewalDate) return 9999;
   const todayStr = new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(new Date());
   const today = new Date(todayStr + 'T00:00:00Z');
-  const renewalStr = String(renewalDate).split('T')[0];
+  const renewalStr = renewalDate instanceof Date
+    ? new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(renewalDate)
+    : String(renewalDate).split('T')[0];
   const renewal = new Date(renewalStr + 'T00:00:00Z');
   const diff = renewal.getTime() - today.getTime();
   return Math.ceil(diff / (1000 * 60 * 60 * 24));
@@ -28,7 +30,9 @@ export function getDaysLeft(renewalDate, timezone = 'Asia/Kolkata') {
 
 export function getDaysUntilNotice(renewalDate, noticeDays = 30, timezone = 'Asia/Kolkata') {
   if (!renewalDate) return { daysUntilNotice: 9999, noticeDeadlineStr: '' };
-  const renewalStr = String(renewalDate).split('T')[0];
+  const renewalStr = renewalDate instanceof Date
+    ? new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(renewalDate)
+    : String(renewalDate).split('T')[0];
   const renewal = new Date(renewalStr + 'T00:00:00Z');
   const noticeDeadline = new Date(renewal);
   noticeDeadline.setDate(noticeDeadline.getDate() - (parseInt(noticeDays, 10) || 30));
@@ -815,12 +819,124 @@ async function cleanupDemoWorkspaces() {
   }
 }
 
+/**
+ * checkSubscriptionRenewals — M8 Plan-Renewal Reminders Engine
+ * Reminds super admins of upcoming subscription renewals:
+ *   - Yearly plans: 30, 15, 7, 3, 0 days before current_period_end
+ *   - Monthly plans: 7, 3, 0 days before current_period_end
+ * Idempotent via platform.payment_reminders_log.
+ */
+export async function checkSubscriptionRenewals() {
+  try {
+    const { rows: subs } = await db.query(`
+      SELECT
+        ts.id AS sub_id, ts.tenant_id, ts.billing_cycle, ts.current_period_end, ts.auto_renew,
+        t.company_name, t.slug, COALESCE(t.timezone, 'Asia/Kolkata') AS timezone,
+        p.name AS plan_name, p.display_name AS plan_display_name,
+        p.price_monthly, p.price_yearly
+      FROM platform.tenant_subscriptions ts
+      JOIN marslab_schema.tenants t ON t.id = ts.tenant_id
+      JOIN platform.plans p ON p.id = ts.plan_id
+      WHERE ts.status IN ('active', 'trialing')
+        AND ts.current_period_end IS NOT NULL
+        AND t.status != 'cancelled'
+    `);
+
+    for (const sub of subs) {
+      const daysLeft = getDaysLeft(sub.current_period_end, sub.timezone);
+      const isYearly = sub.billing_cycle === 'yearly';
+      const triggers = isYearly ? [30, 15, 7, 3, 0] : [7, 3, 0];
+
+      if (!triggers.includes(daysLeft)) continue;
+
+      const reminderType = `${sub.billing_cycle}_${daysLeft}`;
+      const periodEndStr = sub.current_period_end instanceof Date
+        ? new Intl.DateTimeFormat('en-CA', { timeZone: sub.timezone }).format(sub.current_period_end)
+        : String(sub.current_period_end).split('T')[0];
+
+      // Find tenant super admin email
+      const { rows: superAdmins } = await db.query(`
+        SELECT email, full_name
+        FROM marslab_schema.users
+        WHERE tenant_id = $1 AND role = 'super_admin' AND is_active = TRUE
+        ORDER BY created_at ASC
+        LIMIT 1
+      `, [sub.tenant_id]);
+
+      if (superAdmins.length === 0) continue;
+      const admin = superAdmins[0];
+
+      // Atomic claim via unique index on platform.payment_reminders_log
+      const { rowCount } = await db.query(`
+        INSERT INTO platform.payment_reminders_log (
+          tenant_id, reminder_type, period_end_date, recipient_email
+        ) VALUES ($1, $2, $3, $4)
+        ON CONFLICT (tenant_id, reminder_type, period_end_date) DO NOTHING
+      `, [sub.tenant_id, reminderType, periodEndStr, admin.email]);
+
+      if (rowCount === 0) {
+        // Already dispatched
+        continue;
+      }
+
+      console.log(`📨 [Subscription Reminder] Sending ${reminderType} to ${admin.email} for ${sub.company_name}`);
+
+      const amountDue = isYearly ? sub.price_yearly : sub.price_monthly;
+      const subject = daysLeft === 0
+        ? `Action Required: Your RMT ${sub.plan_display_name} subscription renews today`
+        : `Reminder: Your RMT ${sub.plan_display_name} subscription renews in ${daysLeft} days`;
+
+      const bodyHtml = `
+        <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
+          <h2 style="color: #4f46e5;">Plan Renewal Notice</h2>
+          <p>Hello ${admin.full_name || 'Admin'},</p>
+          <p>Your subscription to <strong>${sub.plan_display_name} (${sub.billing_cycle})</strong> for <strong>${sub.company_name}</strong> will renew on <strong>${periodEndStr}</strong>.</p>
+          <table style="width: 100%; border-collapse: collapse; margin: 20px 0; background: #f8fafc; border-radius: 8px; overflow: hidden;">
+            <tr style="border-bottom: 1px solid #e2e8f0;">
+              <td style="padding: 12px; font-weight: 600;">Plan:</td>
+              <td style="padding: 12px;">${sub.plan_display_name}</td>
+            </tr>
+            <tr style="border-bottom: 1px solid #e2e8f0;">
+              <td style="padding: 12px; font-weight: 600;">Renewal Amount:</td>
+              <td style="padding: 12px;">₹${Number(amountDue).toLocaleString('en-IN')} (plus 18% GST)</td>
+            </tr>
+            <tr style="border-bottom: 1px solid #e2e8f0;">
+              <td style="padding: 12px; font-weight: 600;">Auto-Renew:</td>
+              <td style="padding: 12px;">${sub.auto_renew ? 'Enabled' : 'Disabled'}</td>
+            </tr>
+            <tr>
+              <td style="padding: 12px; font-weight: 600;">Days Remaining:</td>
+              <td style="padding: 12px; font-weight: bold; color: ${daysLeft <= 3 ? '#dc2626' : '#2563eb'};">${daysLeft} days</td>
+            </tr>
+          </table>
+          <p>To manage your subscription, download GST invoices, or update your payment method, visit the billing portal:</p>
+          <p><a href="/billing" style="display: inline-block; background: #4f46e5; color: white; padding: 10px 20px; text-decoration: none; border-radius: 6px; font-weight: 600;">View Billing & Invoices</a></p>
+        </div>
+      `;
+
+      try {
+        await sendEmail({
+          to: admin.email,
+          subject,
+          html: bodyHtml,
+          tenantId: sub.tenant_id,
+        });
+      } catch (err) {
+        console.error(`[Subscription Reminder Send Error] ${err.message}`);
+      }
+    }
+  } catch (err) {
+    console.error('[checkSubscriptionRenewals]', err.message);
+  }
+}
+
 export function startScheduler() {
   setTimeout(async () => {
     await processRenewals();
     await sendDailyCliqSummary();
     await subscriptionStateMachineRun(); // M6: State machine check
     await cleanupDemoWorkspaces();       // M7: Demo workspace auto-cleanup
+    await checkSubscriptionRenewals();   // M8: Plan renewal reminders check
 
     try {
       const { runDailySweep } = await import('../agent/dailySweep.js');
@@ -837,6 +953,7 @@ export function startScheduler() {
     // Run subscription state machine once per day (24h interval)
     setInterval(() => {
       subscriptionStateMachineRun();
+      checkSubscriptionRenewals();
     }, 24 * 60 * 60 * 1000);
 
     // Run demo cleanup every hour
