@@ -177,4 +177,52 @@ router.get('/checklist', authenticateToken, async (req, res) => {
   }
 });
 
+// ─── 7-Day Cooling-Off Data Deletion (DPDP Act Compliance) ───────────────────
+
+import { TenantDeletionService } from '../services/tenantDeletionService.js';
+
+router.post('/delete-request', authenticateToken, async (req, res) => {
+  try {
+    const tenantId = req.user?.tenantId || req.tenant?.id;
+    const { password, reason } = req.body;
+    if (!password) {
+      return res.status(400).json({ error: 'Password required for step-up authentication' });
+    }
+
+    const result = await TenantDeletionService.requestDeletion(tenantId, req.user.id, password, reason);
+    res.status(200).json(result);
+  } catch (err) {
+    if (err.code === 'STEP_UP_FAILED') {
+      return res.status(401).json({ error: err.message, code: 'STEP_UP_FAILED' });
+    }
+    res.status(400).json({ error: err.message });
+  }
+});
+
+router.post('/cancel-deletion', authenticateToken, async (req, res) => {
+  try {
+    const tenantId = req.user?.tenantId || req.tenant?.id;
+    const result = await TenantDeletionService.cancelDeletion(tenantId, req.user.id);
+    res.status(200).json(result);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+router.get('/deletion-status', authenticateToken, async (req, res) => {
+  try {
+    const tenantId = req.user?.tenantId || req.tenant?.id;
+    const { rows } = await db.query(
+      `SELECT * FROM marslab_schema.tenant_deletion_requests 
+       WHERE tenant_id = $1 
+       ORDER BY requested_at DESC LIMIT 1`,
+      [tenantId]
+    );
+    res.json(rows[0] || { status: 'none' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 export default router;
+

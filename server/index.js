@@ -68,6 +68,7 @@ import apiKeysRoutes from './routes/apiKeys.js';
 import paasRenewalsRoutes from './routes/paasRenewals.js';
 import seatRightsizingRoutes from './routes/seatRightsizing.js';
 import licenseRoutes from './routes/license.js';
+import statusRoutes from './routes/status.js';
 import { licenseGate } from './middleware/licenseGate.js';
 
 const app = express();
@@ -322,6 +323,7 @@ app.use('/api/paas', apiKeysRoutes);
 app.use('/api/v1/renewals', paasRenewalsRoutes);
 app.use('/api/seat-rightsizing', seatRightsizingRoutes);
 app.use('/api/license', licenseRoutes);
+app.use('/api/status', statusRoutes);
 
 // Client-side error telemetry — sanitized to prevent log injection
 app.post('/api/log-error', express.json({ limit: '10kb' }), (req, res) => {
