@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import db from '../db.js';
 import { authenticateToken, requireRole } from '../middleware/auth.js';
+import { canViewCostAndMargin } from '../auth/permissions.js';
 import { processRenewals } from '../services/scheduler.js';
 import { buildScopeClause, notificationRoleBuckets } from '../utils/scope.js';
 
@@ -78,8 +79,8 @@ router.get('/stats', authenticateToken, async (req, res) => {
       renewed: renewedCount,
       expired: expiredCount,
       revenue: parseFloat(revenueRes.rows[0].total),
-      profit: parseFloat(profitRes.rows[0].total),
-      loss: parseFloat(lossRes.rows[0].total),
+      profit: canViewCostAndMargin(req.user, req.tenant) ? parseFloat(profitRes.rows[0].total) : null,
+      loss: canViewCostAndMargin(req.user, req.tenant) ? parseFloat(lossRes.rows[0].total) : null,
       upcoming: parseInt(upcomingRes.rows[0].count),
 
       // Phase 2 Actionable Metrics

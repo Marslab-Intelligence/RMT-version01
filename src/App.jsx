@@ -35,6 +35,9 @@ const ClientDetails = safeLazy(() => import('./pages/ClientDetails'));
 const Pricing = safeLazy(() => import('./pages/Pricing'));
 const Departments = safeLazy(() => import('./pages/Departments'));
 const DepartmentAnalytics = safeLazy(() => import('./pages/DepartmentAnalytics'));
+const QuotationResponse = safeLazy(() => import('./pages/QuotationResponse'));
+const QuotationsPage = safeLazy(() => import('./pages/QuotationsPage'));
+const SetPassword = safeLazy(() => import('./pages/SetPassword'));
 
 // CEO Executive Pages
 const CeoLayout = safeLazy(() => import('./components/ceo/CeoLayout'));
@@ -91,6 +94,8 @@ function App() {
       <Suspense fallback={<PageLoader />}>
         <Routes>
           <Route path="/login" element={<Login />} />
+          <Route path="/set-password" element={<SetPassword />} />
+          <Route path="/quotation-response" element={<QuotationResponse />} />
           
           {/* CEO Executive Intelligence Cockpit Routes */}
           <Route path="/ceo" element={<Navigate to="/ceo/dashboard" replace />} />
@@ -120,6 +125,7 @@ function App() {
           <Route path="/visits" element={<ProtectedRoute><Visits /></ProtectedRoute>} />
           <Route path="/automation" element={<ProtectedRoute><EmailAutomation /></ProtectedRoute>} />
           <Route path="/pricing" element={<ProtectedRoute><Pricing /></ProtectedRoute>} />
+          <Route path="/quotations" element={<ProtectedRoute><QuotationsPage /></ProtectedRoute>} />
           <Route path="/approval-inbox" element={<Navigate to="/" replace />} />
           <Route path="/agent-health" element={<Navigate to="/" replace />} />
           

@@ -49,6 +49,7 @@ import {
   X
 } from 'lucide-react';
 import GlassSelect from '../components/GlassSelect';
+import NotificationBell from '../components/common/NotificationBell';
 
 const PALETTE = [
   '#a559a5', // Indigo
@@ -534,11 +535,11 @@ export default function Pricing() {
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5 shrink-0 self-start sm:self-center flex-nowrap">
           <button
             onClick={fetchPricingData}
             disabled={loading}
-            className="btn-secondary !px-4 !py-2.5 !rounded-xl text-xs font-bold"
+            className="btn-secondary !px-3.5 !py-2 !rounded-xl text-xs font-bold h-9 flex items-center gap-1.5"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             <span>Refresh Data</span>
@@ -562,11 +563,13 @@ export default function Pricing() {
               });
               setIsAddModalOpen(true);
             }}
-            className="btn-primary !px-4 !py-2.5 !rounded-xl text-xs font-bold shadow-md hover:shadow-lg transition-all"
+            className="btn-primary !px-4 !py-2 !rounded-xl text-xs font-bold shadow-md hover:shadow-lg transition-all h-9 flex items-center gap-1.5"
           >
             <Plus className="w-4 h-4" />
             <span>Add Product Pricing</span>
           </button>
+
+          <NotificationBell />
         </div>
       </div>
 

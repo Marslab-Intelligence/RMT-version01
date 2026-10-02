@@ -29,7 +29,8 @@ import {
   Tag,
   CheckCircle2,
   Info,
-  TrendingUp
+  TrendingUp,
+  FileSpreadsheet
 } from 'lucide-react';
 
 const getRoleLabel = (role) => {
@@ -333,8 +334,24 @@ export default function Layout({ children }) {
           eventSource = null;
         }
 
+        let sseUrl = `/api/renewals/events?token=${encodeURIComponent(currentToken)}`;
+        try {
+          const ticketRes = await fetch('/api/renewals/events/ticket', {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${currentToken}` },
+          });
+          if (ticketRes.ok) {
+            const ticketData = await ticketRes.json();
+            if (ticketData?.ticket) {
+              sseUrl = `/api/renewals/events?ticket=${encodeURIComponent(ticketData.ticket)}`;
+            }
+          }
+        } catch (tErr) {
+          console.warn('📡 SSE: Could not obtain ticket, falling back to token:', tErr);
+        }
+
         console.log('📡 SSE: Connecting to real-time events...');
-        eventSource = new EventSource(`/api/renewals/events?token=${encodeURIComponent(currentToken)}`);
+        eventSource = new EventSource(sseUrl);
 
         eventSource.onopen = () => {
           console.log('📡 SSE: Connected successfully.');
@@ -498,6 +515,7 @@ export default function Layout({ children }) {
           items: [
             { name: 'Control Center', path: '/', icon: LayoutDashboard },
             { name: 'Master Renewals', path: '/renewals', icon: FileText },
+            { name: 'Quotation Hub', path: '/quotations', icon: FileSpreadsheet, badge: 'AI' },
             { name: 'Pricing Calculator', path: '/pricing', icon: Tag },
           ],
         },
@@ -534,6 +552,7 @@ export default function Layout({ children }) {
           items: [
             { name: 'Operations Center', path: '/', icon: LayoutDashboard },
             { name: 'Renewals Work Queue', path: '/renewals', icon: FileText },
+            { name: 'Quotation Hub', path: '/quotations', icon: FileSpreadsheet, badge: 'AI' },
             { name: 'Pricing Calculator', path: '/pricing', icon: Tag },
           ],
         },
@@ -563,6 +582,7 @@ export default function Layout({ children }) {
         items: [
           { name: 'My Dashboard', path: '/', icon: LayoutDashboard },
           { name: 'My Renewals', path: '/renewals', icon: FileText },
+          { name: 'Quotation Hub', path: '/quotations', icon: FileSpreadsheet, badge: 'AI' },
           { name: 'Pricing Calculator', path: '/pricing', icon: Tag },
         ],
       },

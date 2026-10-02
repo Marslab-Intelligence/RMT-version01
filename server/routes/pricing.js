@@ -1,6 +1,7 @@
 import express from 'express';
 import pool from '../db.js';
 import { authenticateToken } from '../middleware/auth.js';
+import { canViewCostAndMargin } from '../auth/permissions.js';
 
 const router = express.Router();
 
@@ -319,7 +320,18 @@ router.get('/', authenticateToken, async (req, res) => {
       };
     });
 
-    res.json(items);
+    const canSeeCost = canViewCostAndMargin(req.user, req.tenant);
+    const sanitizedItems = canSeeCost ? items : items.map(item => {
+      const sanitized = { ...item };
+      delete sanitized.purchase_cost;
+      delete sanitized.margin_amount;
+      delete sanitized.profit;
+      delete sanitized.margin_percent;
+      delete sanitized.sales_cost_percent;
+      return sanitized;
+    });
+
+    res.json(sanitizedItems);
   } catch (err) {
     console.error('Error fetching product pricing catalog:', err);
     res.status(500).json({ error: 'Failed to retrieve pricing catalog' });
@@ -328,6 +340,9 @@ router.get('/', authenticateToken, async (req, res) => {
 
 // GET Executive Non-Technical Profit/Loss Analytical Summary (role-scoped)
 router.get('/analytics', authenticateToken, async (req, res) => {
+  if (!canViewCostAndMargin(req.user, req.tenant)) {
+    return res.status(403).json({ error: 'Forbidden: Access to pricing and contract margin analytics requires elevated permissions.' });
+  }
   try {
     const scope = await resolveUserPricingScope(req.user);
     let renewalScopeWhere = '';

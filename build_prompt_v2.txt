@@ -1,0 +1,420 @@
+<USER_REQUEST>
+# RMT → Multi-Tenant SaaS: Build Prompt v2 (for Antigravity)
+
+You are a senior full-stack engineer working on **RMT (Renewal Management Tracker)**, built by MarsLab. RMT is an internal tool that is being converted into a **multi-tenant SaaS product** for IT resellers, MSPs and other businesses that manage recurring renewals.
+
+**This is v2.** The first version of this prompt was written without running the code. v2 is based on a real sandbox test of the current codebase (`RMT-Demo-main`, APP_VERSION 1.1.0): it was built, started against PostgreSQL, seeded, tested through the API and a headless browser, and loaded with 10,034 renewals. Section 1 and Appendix A record what was found. **Do not rebuild what already exists. Extend it, and fix the defects first.**
+
+Read this whole prompt before writing any code. Work **milestone by milestone** (Section 12). After each milestone, stop, summarise what changed, list migrations and new env vars, and wait for approval.
+
+---
+
+## 0. Non-negotiable rules
+
+1. **Stack stays the same:** React 18 + Vite (plain JSX), Node 20+ / Express 4 (ESM), PostgreSQL via `pg` with raw SQL (no ORM). Schema changes stay idempotent in `server/db.js` style **and** are also written as numbered SQL files in `server/migrations/`.
+2. **No external LLM or AI API keys, ever.** The agent, forecasts, health scores, Margin Guard and natural-language features must run on our own code and our own database (see Section 9). Remove the `@google/genai` dependency from the SaaS build.
+3. **Branding:** the product is called **RMT** everywhere. Never "RenewalPro". Customer-facing screens, emails and PDFs show the **tenant's** branding, not MarsLab's (see D-14).
+4. **Design:** keep the existing screen style. New screens must match. Do not flatten the design.
+5. **Security over convenience.** If a requirement conflicts with security, flag it and propose a safe alternative. Never silently weaken it.
+6. **Do not touch** the "Needs review" items in project doc `claude/rmt-dead-code-audit-pass1.md` (dead `cst`/`finance` branches, the `RenewActionModal` finance path, backend dead-route candidates, orphaned columns) unless a milestone names them. Exception: `users.otp_code` / `users.otp_expires_at` may be reused or dropped by M3.
+7. **No secrets in git.** All keys come from environment variables or a secret store. Add a secret scanner (gitleaks or similar) as a pre-commit and CI check. Remove default credentials (`marslab_user/marslab123`) from `db.js`, `docker-compose.yml` and `.env.example` fallbacks outside of an explicit dev profile.
+8. **Every tenant-facing query is tenant-scoped.** A missing tenant filter is a P0 bug (Section 3).
+9. **Every defect in Appendix A gets an automated regression test** that fails before the fix and passes after.
+10. **Ask before inventing.** If something below is ambiguous, list it in your first reply (Section 14) instead of guessing.
+
+---
+
+## 1. Verified baseline (sandbox-tested)
+
+### 1.1 What already exists. Keep it, make it tenant-aware, extend it
+
+| Area | What exists today |
+|---|---|
+| Auth | Email + password login, JWT access token, HttpOnly refresh cookie, change-password, bcrypt. **No Zoho SSO** in current code. |
+| Roles | `ceo`, `super_admin`, `dept_admin`, `user` (plus legacy `admin`/`sales` in the schema path). CEO is hard-blocked from writes in `middleware/auth.js`. |
+| Structure | **Departments → Categories.** The UI calls categories **"Services"**. Users of role `user` belong to one department and one category. Tables `departments`, `categories`. Pages: Department & Team Hub, user management. |
+| Scoping | Central helper `server/utils/scope.js` (`buildScopeClause`, `assertRecordVisible`, `isRecordVisibleToUser`). Used by renewals, agent and SSE. |
+| Renewals | Full CRUD, timeline, bulk status change, server-side import (`POST /api/renewals/import`, ≤1000 rows, one transaction), export, trash and restore, history, edit-request and approval workflow, mandatory expiry-reason widget. `department_id`, `category_id`, `payment_state`, `stop_email` columns exist. |
+| Reminders | 15-minute in-process scheduler; ladder at 30/20/15/10/5/3/0 days; `sales_15/5/3_sent` extras; Cliq summary; email automation on/off with required note and logs. |
+| Payments | Zoho Books webhook already maps `paid`, `partially_paid`, `overdue`, `sent` into `payment_state`. Secret check fails closed with timing-safe compare. |
+| CEO | Read-only CEO cockpit: health score, projections/forecast, vendors, services, departments, "attention", news flash, ask box. |
+| Agent | Chat drawer, jobs queue, daily sweep, guardian health, "second brain" (episodes, lessons), safety gate, natural-language edit. |
+| Field work | Visits with GPS breadcrumbs, check-in distance, notes, photos (MinIO optional), map tile proxy. |
+| Other | Price book (`/pricing`), notifications, activity logs, SSE live updates with per-record scope check, theme toggle, version notifier. |
+| Deploy | Docker multi-stage non-root; hardened `docker-compose.yml`; **Helm chart** (`charts/rmt`) for on-prem k3s with Postgres StatefulSet, MinIO, ingress and TLS, nightly `pg_dump` CronJob. **The old AWS/EC2 flow is gone. Do not reintroduce it.** |
+| Tests | `npm test` runs 34 `node:test` tests (agent, guardian, safety gate, RBAC scoping, second brain), all passing once the schema exists (D-19). Manual Puppeteer scripts in `test/*.mjs`. |
+
+### 1.2 Verified working (do not regress)
+- A user of another department gets **403** on GET, PUT, DELETE and history of a renewal they do not own. CEO POST and DELETE return 403. Dept admins cannot delete or change the role of users outside their department. Self-delete is blocked.
+- Login errors are generic ("Invalid email or password") for unknown user and wrong password.
+- All 12 pages tested load with no 5xx; no horizontal overflow at 390 px on `/renewals`.
+- With 10,034 renewals: renewals list 46 ms, dashboard stats 64 ms, CEO endpoints under 30 ms. Performance is not a current concern.
+- Reports page is correctly scoped (a Hardware user sees zeros, not Software's data).
+
+### 1.3 Defects found
+There are 24 numbered entries (**D-01 to D-24**; D-23 is an informational note) with reproduction steps in **Appendix A**. **Milestone M0 fixes the stop-ship ones before any SaaS work starts.** Headlines:
+- A dept admin can demote the super admin (D-02). Demo mode lists all users and logs in with no password (D-01). Users created by an admin cannot log in at all (D-03).
+- The scheduler overwrites human-set renewal statuses and sends sales reminders to every user in every department (D-04, D-05).
+- No login lockout, 8-hour access tokens, 10-year refresh tokens, no MFA (D-06 to D-09).
+- The AI agent depends on a Gemini key and answers date questions wrongly without it (D-11).
+- The CEO dashboard opens on a hard-coded, finished quarter and shows "0 active contracts" (D-12).
+
+---
+
+## 2. Who we are building for
+
+| Persona | What they need |
+|---|---|
+| **Customer CEO** | One read-only view: what renews this month/quarter, expected revenue, margin, at-risk clients. Nothing to configure. |
+| **Customer Super Admin** | Set up the company fast: departments, services, timeline, email sender. Control users and plan. Be certain their data is private. |
+| **Department Admin** | Run their department: add users and services, see their renewals, overdue payments. |
+| **User** | A daily to-do list: who to call, what is expiring, what is unpaid. Fast data entry. |
+| **End client** (customer's customer) | A clear reminder, see what renews and at what price, approve and pay in one click, opt out of emails. No password. |
+| **MarsLab Master Admin** | Onboard customers, manage trials, plans and subscription renewals, see usage and revenue. **Never** see customers' renewal data. |
+
+Customer fears to design against: data leaking to the vendor or to other tenants; reminders from an unknown domain; **emailing their clients by mistake on day one**; margin eaten by vendor price rises; missed cancellation windows; chasing payments manually; lock-in.
+
+---
+
+## 3. Multi-tenancy architecture
+
+### 3.1 Tenant model
+- Table `tenants`: `id uuid`, `slug` (unique, subdomain), `company_name`, `legal_name`, `gstin`, `billing_address`, `state_code`, `country`, `timezone` (default `Asia/Kolkata`), `currency` (default `INR`), `fiscal_year_start_month` (default 4), `id_prefix` (default `RMT`), `deployment_mode` (`cloud`|`private`), `status`, timestamps.
+- Add `tenant_id uuid NOT NULL` to every tenant-owned table: `users, departments, categories, renewals, trash_renewals, renewal_history, activity_logs, email_logs, notifications, refresh_tokens, user_login_logs, visits, visit_locations, automation_settings, automation_logs, product_pricing, agent_episodes, agent_jobs, agent_lessons` and every new table. Indexes lead with `tenant_id`.
+- Existing data migrates into tenant #1 (`slug = marslab`), idempotently.
+- **Uniqueness becomes per tenant:** `renewals.unique_id` is currently globally `UNIQUE` (D-13) and `users.email`/`username` global. Change to `UNIQUE (tenant_id, unique_id)` and `UNIQUE (tenant_id, lower(email))`. The same person may exist in two tenants.
+- **ID generation:** replace the "load every unique_id into Node and take the max" logic (D-13) with a per-tenant counter row (`tenant_counters`, incremented with `UPDATE ... RETURNING`). Format `{id_prefix}-{n}` with consistent zero padding.
+
+### 3.2 How to inject tenancy into this codebase
+`db.js` exports the raw `pg.Pool`; there are about **371 `db.query(` and 7 `db.connect()` call sites**. Do not hand-edit every call site first. Instead:
+1. Add `AsyncLocalStorage` request context (`tenantId`, `userId`, `role`).
+2. Export a wrapper from `db.js` with the same `query`/`connect` surface. Inside a tenant context, it runs each statement on a client that has done `SELECT set_config('app.tenant_id', $1, true)` inside a transaction. Measure latency; if the extra round trips matter, switch to one transaction per request. **Exclude SSE streams** from per-request transactions.
+3. Add `tenant_id` to `buildScopeClause()` so application-level filtering exists too. RLS is the backstop, not the only defence.
+4. Background work (scheduler, daily sweep, guardian, job processor, Cliq summary) has no request. It must loop over active tenants and run each iteration inside that tenant's context. Today these jobs query globally and email **all users in the database** (D-05).
+
+### 3.3 Isolation (defence in depth)
+1. **Application:** tenant comes from the subdomain and must equal the `tenant_id` claim in the JWT; mismatch = 401 plus audit entry.
+2. **Database:** Row-Level Security on every tenant table: `tenant_id = current_setting('app.tenant_id')::uuid`. The app role is **not** superuser and has no `BYPASSRLS`. Migrations run under a separate owner role.
+3. **Platform separation:** master-admin data lives in schema `platform`, accessed by a separate DB role `rmt_platform` with **no grants** on tenant tables, only aggregate counters through views. This is how we technically guarantee MarsLab cannot read customer renewal data.
+4. **Field encryption:** encrypt personal contact fields (`client_email`, `contact_number`, free-text notes) with per-tenant data keys (envelope encryption; master key from the secret store or KMS). Keep numeric and date fields plain so SQL reports still work. Document the trade-off in `SECURITY.md`.
+5. **Files:** visit photos currently go to MinIO if configured, otherwise **base64 in `visits.photo_data`**. In SaaS, MinIO/S3 is mandatory, under `tenants/{tenant_id}/...`, served by short-lived signed URLs. Migrate existing `photo_data` (script `migratePhotosToObjectStorage.js` exists; extend it).
+6. **Per-tenant integrations:** SMTP credentials, Zoho Books secret, Cliq webhooks, Razorpay and WhatsApp tokens are stored encrypted per tenant. **Nodemailer currently has a high-severity advisory about cross-tenant SMTP credential disclosure (D-17).** Upgrade it, build one isolated transport per send, and add a test that two tenants' SMTP settings never mix.
+
+### 3.4 Realtime and jobs at scale
+- SSE client list is an in-memory array (`realtime.js`), so it only works on one replica (D-18). Use Postgres `LISTEN/NOTIFY` (no new infrastructure) and fan out per tenant. Replace `?token=` in the SSE URL with a one-time, 60-second ticket.
+- Scheduler: `pg_try_advisory_lock` per job and per tenant; run history in `job_runs`; "claim before send" (insert dispatch row with a unique key first, then send). Persist `lastCliqSummaryDate` per tenant in the database, not in a variable.
+
+### 3.5 Two deployment modes
+- **Cloud mode** (Starter, Growth): shared infrastructure, isolated as above. Choose the region when hosting (India region by default).
+- **Private mode** (Business add-on, Enterprise): the same image in the customer's own cluster. **The Helm chart and compose files already exist. Productise them** (M14).
+  - Signed **licence** (Ed25519 JWT): `tenant_id`, `plan`, `limits`, `features`, `valid_until`, `grace_until`. Public key baked into the image; private key only on the control plane.
+  - Works **offline**: after `valid_until` read-only; after `grace_until` locked. Clock-rollback detection (persist highest time seen).
+  - Optional heartbeat (customer can disable): licence id, version, user and renewal counts only.
+  - In private mode the `platform` schema and master dashboard are not deployed, and **no runtime request leaves the cluster except SMTP the customer configures** (the existing chart README describes an SMTP-only network policy; keep it).
+  - **Self-host every browser asset** (fonts, icons, Tailwind, maps). My sandbox run showed blocked external requests, and the CSP currently allows unpkg, cdn.tailwindcss.com, cdnjs, iconify and OSM tile hosts (D-22). Test the whole UI with the network cut.
+
+---
+
+## 4. Roles, departments and services
+
+### 4.1 Roles (per tenant)
+`ceo`, `super_admin`, `dept_admin`, `user`. Remove the legacy `admin`/`sales` values after migration. One permission map in `server/auth/permissions.js` plus an `authorize(capability)` middleware; no ad-hoc role `if`s in routes. The frontend mirrors it only to hide UI.
+
+| Capability | CEO | Super Admin | Dept Admin | User |
+|---|---|---|---|---|
+| View renewals and reports | All, read-only | All | Own department | Own service (per 4.4) |
+| Create/rename/archive departments | No | Yes | No | No |
+| Create services (categories) | No | Any dept | Own dept | No |
+| Assign dept admins | No | Yes | No | No |
+| Create users | No | Any role | `user` in own dept | No |
+| Create/edit renewals | No | Yes | Own dept | Own service |
+| Reminder timeline | No | Tenant default | Override own dept (if allowed) | No |
+| **See purchase cost and margin** | Yes | Yes | Yes | **Off by default** (D-16, tenant setting) |
+| Billing, plan, card, auto-renew | No | **Only role** | No | No |
+| Tenant settings, integrations, security | No | Yes | No | No |
+| Data export | No | Yes | Own dept | No |
+| Audit log | Read | Read | Own dept | No |
+
+### 4.2 Departments and services
+- Use the existing `departments` and `categories` tables. **Do not create a parallel `services` table.** The UI label stays "Services". Add `default_plan_period`, `default_notice_days`, `default_purchase_cost`, `default_sales_price`, `target_margin_pct`, `active` columns to `categories`.
+- Super admin creates departments; assigns dept admins; dept admins add users and services **inside their department only**. A service belongs to exactly one department. This already holds today; keep it and cover it with tests.
+- Archiving a department requires reassigning its users and open renewals first.
+
+### 4.3 Mandatory profiles
+A tenant needs at least one active CEO, super admin, dept admin and user. Onboarding creates the super admin; a setup checklist blocks "go live" until the rest exist. A `user` needs a department and a service (existing rule). Starter therefore needs 1 department with at least 1 service. Never allow deactivating the **last** super admin (self-delete is already blocked; extend to role changes and deactivation by anyone).
+
+### 4.4 Visibility setting
+Tenant setting `user_visibility`: `service` (default; today's behaviour) | `department` | `assigned_only`. Enforced in SQL via `buildScopeClause`, plus **field-level serialisation**: when the role may not see cost or margin, the API must omit `purchase_cost`, `total_purchase_cost`, `profit`, and block the margin parts of `/pricing` and the dashboards for that role. Hiding it in the UI is not enough (D-16).
+
+### 4.5 Configurable required fields
+Today creating a renewal returns 400 unless Client Name, Service, Renewal Date, Contact Person, Client Email, Contact Number, **Reference ID and Invoice Number** are all present (D-15). Make the required set a per-tenant setting with a sensible minimum (client, service, renewal date, client email).
+
+---
+
+## 5. Security model (most important section)
+
+M0 fixes the current holes; M3 builds the full model.
+
+### 5.1 Accounts and passwords
+- Login with email (or username) on the tenant subdomain. **Remove `DEMO_MODE` code entirely** from the SaaS build (D-01). Do not leave it behind an env flag.
+- Argon2id (`argon2`; ≥19 MB memory, ≥2 iterations). Verify legacy bcrypt hashes once, then re-hash at next login.
+- Password policy: minimum 12 characters, block a bundled list of the 100k most common passwords (works offline), block passwords containing username or company name. Today the only rule is "at least 10 characters" (D-09).
+- **Invitations (fixes D-03):** when an admin creates a user, the user gets an email with a one-time set-password link (valid 72 h). Nobody, including admins and MarsLab, ever sees or sets another person's password. Master-admin onboarding of a customer's super admin uses a **random temporary password** (20 characters, `crypto.randomInt`) in the welcome email, valid 72 h, forced change at first login. The master admin types only the username.
+- **Creating a user never modifies an existing user** (D-02). If the email exists in this tenant, return 409.
+
+### 5.2 MFA (mandatory for all roles and master admins)
+- TOTP (`otplib`) with server-generated QR (`qrcode`); works with Google/Microsoft Authenticator and Authy. Forced enrolment at first login; nothing else is reachable until done.
+- Secrets encrypted at rest; ±1 step window; reject code reuse. 10 single-use backup codes (hashed).
+- Reuse or drop the unused `users.otp_code`/`otp_expires_at` columns; a `user_mfa_factors` table so passkeys can be added later.
+
+### 5.3 Sessions and abuse protection (fixes D-06, D-07, D-08)
+- **Access JWT 15 minutes. Refresh token 30 days maximum, rotated on every use**, reuse of an old one revokes the whole session family. Today they are 8 hours and 10 years.
+- Cookie `Secure` whenever the request is HTTPS (not only when `NODE_ENV=production && FRONTEND_URL` is https); `SameSite=Strict`.
+- Idle timeout 30 min (tenant setting 15 to 120), absolute lifetime 12 h. "Active sessions" page with sign-out of one or all devices. New-device login email alert.
+- **Account lockout:** 5 failures → 15 min lock, doubling to max 24 h, per account and per IP, with generic messages. Rate limits must be **on in every environment** (today they are 999999 outside production, so they cannot be tested). Rate-limit password reset, MFA and portal links too.
+- CSP without `'unsafe-inline'` for scripts, no third-party hosts (Section 3.5). CSRF protection for cookie-authenticated routes. Strict CORS to tenant subdomains. `zod` validation on every body.
+
+### 5.4 Recovery
+1. **Forgot password:** one-time link (15 min, hashed token). The user still needs TOTP or a backup code. All sessions revoked.
+2. **Lost authenticator:** password + backup code, then re-enrol.
+3. **Admin-assisted recovery (replaces "disable MFA for 10 minutes"):** a super admin (for their tenant's users) or the master admin (for a tenant's super admin) triggers a **one-time recovery link valid for 10 minutes**, emailed only to the account's registered address (the admin never sees it). It sets a new password **and** a new TOTP QR; old secret and backup codes are destroyed; sessions revoked. MFA is never switched off at any moment. Audited; other super admins are notified.
+4. Master admin "Reset password" uses the same flow and never sets a password directly.
+
+### 5.5 Step-up and audit
+- Fresh TOTP (within 5 min) required for: billing and card, plan change, data export, creating or removing super admins, security settings, integration keys, deleting departments, bulk delete.
+- Append-only `audit_logs` per tenant (actor, role, action, target, before/after without secrets, IP, user agent). Builds on the existing `activity_logs`. Separate `platform.audit_logs`.
+- **No impersonation** by master admins. (Optional later: customer-granted, time-boxed, read-only support access with a visible banner.)
+- Record acceptance of Terms and Privacy Policy (version and time) at first login.
+
+---
+
+## 6. Plans, trial and billing
+
+### 6.1 Plans (data-driven, in `platform.plans`)
+
+| Plan | ₹/month excl. GST | Users | Departments | Active renewals | Features |
+|---|---|---|---|---|---|
+| Trial (7 days) | Free | 4 (1 per role) | 1 | 500 | Starter features |
+| Starter | 2,999 | 4 (1 per role) | 1 | 500 | Core, reminder timeline, client portal, import/export, notice alerts, email opt-out |
+| Growth | 9,999 | 10 | 3 | 3,000 | + pay-now links, WhatsApp, Margin Guard, health score, forecast, e-approval, seat right-sizing, custom sender, API keys and webhooks |
+| Business | 24,999 | 25 | Unlimited | 10,000 | + IP allowlist, Google/Microsoft sign-in, field visits, priority support, private-deployment eligible |
+| Enterprise | Custom | Custom | Custom | Custom | + private deployment, SLA |
+
+Yearly = 10× monthly. Prices are editable by the master admin. "Active renewals" excludes trashed. **Test this at 10,000** (the sandbox handled 10,034 comfortably).
+
+### 6.2 Enforcement
+- `assertWithinPlan(client, tenantId, resource, n)` with a row lock on the tenant usage row, called by every create path **including `/import`, which has no limits today**, checking the whole batch first.
+- HTTP 402 `{ code: 'PLAN_LIMIT', resource, limit, used }`; upgrade dialog for super admin, "ask your super admin" for others.
+- `requireFeature('whatsapp')` middleware and hidden UI. Usage meter for super admin and CEO ("412 / 500 renewals").
+
+### 6.3 Subscription state machine
+`trialing → active → past_due → suspended → pending_deletion → deleted`, plus `trial_expired`, `cancelled`.
+
+| State | Access |
+|---|---|
+| `trialing` (7 days) | Full, within trial limits; banner from day 4 |
+| `trial_expired` | **No access**; super admin sees only a locked screen to pick a plan and pay |
+| `active` | Full |
+| `past_due` | 3 days read-only, banner for all, end-client reminders pause |
+| `suspended` | No access except locked billing screen and full data export |
+| `pending_deletion` | 30 days; warning emails at day 1, 15, 25, 29 |
+| `deleted` | Data and files purged; deletion certificate emailed |
+
+Enforced by `subscriptionGate` on every tenant request (60 s cache); transitions in the scheduler and on webhooks. Master admin can extend trial, grant grace, reactivate (audited). One trial per company (GSTIN/domain check).
+
+### 6.3b First-day safety (new, from the customer-needs review)
+Importing 500 historic renewals must never email a customer's clients unexpectedly. New tenants start with **automation OFF** (the existing automation toggle). It can only be turned on after (a) a **test send to the super admin's own address** and (b) a **dry-run preview** listing exactly which clients would be emailed today and in the next 7 days. For the first 48 hours after enabling, a per-day send cap applies (tenant-configurable) and the first batch can require super-admin approval.
+
+### 6.4 Our subscription payments (MarsLab collects)
+- **Razorpay Subscriptions** behind a `PaymentProvider` interface (Stripe optional later). **Never store card numbers or CVV**; store the provider customer/subscription ids, network and last four digits. Super admin only: current plan, next renewal, auto-renew toggle, masked card, change card, invoices, usage, and plan cards with Upgrade/Downgrade.
+- Upgrade now with prorated charge; downgrade at next renewal and blocked if usage exceeds the target plan.
+- Webhook: signature verified, idempotent (store event ids), handles charged, failed, halted, cancelled, completed.
+- **GST invoices** per charge: sequential numbers per financial year, MarsLab and customer GSTIN, CGST+SGST or IGST by state, SAC code **to be confirmed with your accountant** before launch.
+- Plan-renewal reminders reuse the reminder engine: yearly 30/15/7/3/0 days, monthly 7/3/0, plus failed-payment emails.
+
+---
+
+## 7. Master Admin (MarsLab control plane)
+
+- Separate subdomain `admin.…`, separate table `platform.master_admins`, **mandatory TOTP**, optional IP allowlist, 4-hour sessions, DB role `rmt_platform` (Section 3.3). It cannot read tenant renewals, clients or contacts.
+- **Onboarding wizard** (single transaction): company, GSTIN, address/state, slug, timezone, fiscal-year start, plan or trial, deployment mode, super admin name, email, **username (typed by master admin)**, phone. Creates tenant, subscription (7-day trial), usage row, default timeline and templates, the super admin with a random temporary password, sends the welcome email once, writes the audit log. "Resend welcome" issues a new password and kills the old.
+- **Customers list:** company, plan, status, trial days left, renewal date, MRR, users and renewals used/limit, last activity, mode; filters for trialing, trial expiring in ≤2 days, past_due, suspended.
+- **Actions** (all audited): change plan, extend trial, grace days, suspend, reactivate, cancel, schedule deletion, send recovery link or reset link, issue/revoke private licence, internal note.
+- **Metrics:** MRR, ARR, trials, trial-to-paid %, churn (logo and revenue), expansion, failed payments, upcoming plan renewals, from `platform` tables only.
+- **Subscription renewal mailing** with editable templates and a manual "send reminder" button.
+- **Demo sandbox (replaces DEMO_MODE for sales calls):** "Create demo workspace" generates a throw-away tenant filled with fake data and one login per role with **real random passwords shown once** and MFA bypass disabled except in a clearly labelled demo flag. It cannot send email, and auto-deletes after 24 hours.
+
+---
+
+## 8. Tenant features
+
+Mark each as **[exists]** = verify and extend, or **[new]**.
+
+### 8.1 Reminder timeline [exists, make configurable]
+- Replace hard-coded `day_N_sent`/`sales_N_sent` text columns ('Yes'/'No') with `reminder_timelines` (scope tenant | department | category; steps as jsonb: days_before from −30 to 365, channels, recipients, template) and `reminder_dispatch_log` with `UNIQUE (renewal_id, cycle_key, step_id, channel)`, claimed **before** sending (D-18). Resolution order: category → department → tenant. Default = today's ladder. Visual editor with date preview. Backfill old flags, stop reading them, do not drop yet.
+- **Fix recipients (D-05):** sales/owner reminder goes to the record's **owner and its department admin(s)** only. The client email **must not CC internal staff** (today it CCs every `user` in the database, exposing employee addresses to external clients). Admin expiry alerts go to that tenant's/department's admins.
+- **Remove the status overwrite (D-04):** the scheduler must never set `renewal_confirmation`. "Renewed" is set by a human action or a verified payment, and "Mark renewed" rolls `renewal_date` forward by the plan period and starts a new reminder cycle (new `cycle_key`). "Needs attention" is computed in queries, not stored.
+- Reminders pause for renewed/cancelled/lost, for `stop_email`, and when the tenant is `past_due` or `suspended`.
+- **Email opt-out [partly exists]:** `renewals.stop_email` is honoured by the scheduler, but only staff can toggle it. Add a signed client-facing unsubscribe link and one-click page that sets it, and honour it for every channel.
+- **Daily digest [new]:** each user gets one morning email (tenant timezone) listing their due items, notice deadlines and overdue payments, replacing the global Cliq summary.
+- Time-zone correct: "today" is the tenant's date, not UTC (D-20).
+
+### 8.2 Notice-window alerts [new]
+`notice_days` per renewal (default from service); `notice_deadline = renewal_date − notice_days`; internal alerts to owner and dept admin at 14, 7, 1 days before: "Decide now: renew, renegotiate or cancel with vendor". Badge in lists and dashboards.
+
+### 8.3 Margin Guard and price history [new, builds on price book]
+- `purchase_cost_history`; when cost changes, recompute margin; below target → "Margin at risk" with `suggested = cost / (1 − target)`. One-click apply (recorded) and a draft client price-change message. Report by department, service, vendor.
+- **Compute totals on the server (D-10):** one shared function (qty × unit cost, profit) used by single create, update, import and the agent. Never trust client-supplied `total_*` or `profit`.
+- Visible only to roles allowed in 4.1; never in the client portal.
+
+### 8.4 Payments from end clients [exists partly]
+- Keep `payment_state` (`unpaid`, `partially_paid`, `paid`, `overdue`, `unknown`) as the single source of truth; **retire the parallel `payment_status` ('Yes'/'No')** with a migration and update UI. Fix the unreachable `invoice_status === 'pending'` checks at `server/agent/queryBuilder.js:141`, `UserDashboard.jsx:71`, `AdminDashboard.jsx:77`.
+- Zoho Books webhook secret becomes **per tenant**; add generic inbound webhook and CSV for Tally and others.
+- Tenant connects **its own** Razorpay account (encrypted keys, test button); pay-now links (UPI, cards, netbanking) in emails, WhatsApp and portal; webhook sets payment state. Overdue reminder timeline (default 1, 7, 15 days).
+
+### 8.5 Client portal [new]
+Passwordless magic link (30 min, single use, rate-limited, 2 h session). Shows only that client's renewals, price, status, invoices, pay button; request a change; **approve quote**. Tenant logo and colours; never cost or margin.
+
+### 8.6 E-approval [new]
+Click-to-accept with typed name and consent; store SHA-256 of the quote PDF, name, email, IP, user agent, timestamp; audit certificate PDF; sets `quotation_confirmation`. Interface `SignatureProvider` for a regulated e-sign provider later.
+
+### 8.7 WhatsApp [new, Growth+]
+WhatsApp Business Cloud API with the tenant's own number and token; approved templates only; opt-in field; opt-out handling; delivery status in the dispatch log.
+
+### 8.8 Health score, forecast and CEO dashboards [exist, fix and explain]
+- Fix **D-12:** current period computed from today, not hard-coded; per-tenant `fiscal_year_start_month` (India: April); selectable fiscal or calendar quarter. KPI "active contracts" must equal SQL.
+- **Reconciliation tests:** every CEO/dashboard KPI is asserted equal to a direct SQL calculation on a seeded fixture.
+- Health score shows the top three reasons in plain words. Factors: payment behaviour, renewal history, stage vs days left, seat trend, time since contact, open change requests. Weights editable by super admin.
+- Forecast = Σ(value × stage probability), probabilities configurable, compared with actuals for past periods. **State confidence honestly**: with fewer than N periods of history show "not enough data" instead of "Declining Trajectory (-61%)".
+
+### 8.9 Seat right-sizing [new, Growth+]
+Read-only Microsoft Graph (`subscribedSkus`, sign-in activity) and Google Admin SDK (licences, last login) per end client; show licensed, assigned, 30-day-inactive seats and suggested reduction at renewal. Tokens encrypted and revocable.
+
+### 8.10 Import and export [exists, extend]
+- Extend `/import`: mapping UI with saved templates, validation preview with per-row errors, duplicate detection (client + product + date), dry run, plan-limit check for the whole batch, downloadable error report. Batch cap stays; allow multi-batch jobs.
+- Full export (ZIP of CSV and XLSX including users without secrets and audit log), always available even when suspended; step-up auth; audited.
+
+### 8.11 Custom email sender [new]
+Default sender per tenant with the company's display name and reply-to the owner (**remove the hard-coded `renewals@sidcorptech.net`**, D-14). Growth+: own SMTP (encrypted, test send) or domain verification with SPF/DKIM guidance and "Check DNS". All mail goes through an `email_queue` with retry/backoff and bounce capture, visible in email logs.
+
+### 8.12 API keys and outbound webhooks [new, Growth+; the PaaS stepping stone]
+Per-tenant API keys (hashed, scoped, revocable, rate-limited) for renewals read/write, and outbound webhooks (`renewal.created`, `renewal.updated`, `reminder.sent`, `payment.received`, `renewal.renewed`) with HMAC signatures and retry. Public OpenAPI document. This is how a customer integrates their own systems without giving us their data.
+
+### 8.13 Keep and gate existing features
+Field visits (Business), edit-approval workflow, expiry-reason widget, trash and restore (add per-tenant retention), notification centre, Cliq outbound webhook (per tenant, optional integration; **no new Teams/Cliq bots**), version notifier, theme toggle.
+
+### 8.14 User "Today" view [new]
+Default page for `user`: calls due today, notice deadlines, quotes awaiting approval, overdue payments, at-risk clients, one-click actions.
+
+### 8.15 Onboarding checklist [new]
+First-run wizard for the super admin: company profile → departments → services → timeline → import → invite the other roles → test send → turn on automation. Progress bar until done.
+
+---
+
+## 9. The agent, without any external LLM
+
+Today the agent calls Gemini for intent classification, query specs, rephrasing, outreach drafting and natural-language edits. Without a key, `answer_data_question` returns `no_api_key` and the rule-based path gives wrong answers (D-11). Required outcome: **dedicated to this application, reasons over its own data, no external API.**
+
+1. **Remove `@google/genai`** and `verifyGeminiKey.js`. Keep a `Planner` interface only so a **local** model could be added later; no network provider ships.
+2. **Deterministic query planner:** `question → {intent, entities, time_range, metric, group_by, filters}` using a grammar with synonyms for this domain (renewals, clients, profit, margin, overdue, expiring, expired, services, departments, owners, vendors).
+   - **Time parser:** "today", "this week", "this month", "next month", "last month", "last 30 days", "next 60 days", "October 2026", "Q4", "this fiscal year", "June 2026", with the tenant's timezone and fiscal calendar. This is the failure the owner already reported.
+   - **Entity resolver:** fuzzy match on client name, service, department, owner, vendor (trigram similarity in Postgres).
+   - **Executor:** builds parameterised SQL through the existing scope helper, so a question can never read beyond the asker's scope.
+   - If the planner is not confident, it replies with the closest supported questions and what it understood, instead of a wrong answer.
+3. **Fix the sandbox failures as regression tests.** Today: "show renewals expiring this month" returns the next 30 days; "which clients are due in October 2026" returns the same list; "how many renewals expired last month" returns a portfolio overview; "total profit for Agaram Technologies" returns a top-10 list. Expected: calendar month filter; October 2026 filter; a count of renewals whose date and status fall last month; the sum of profit for that client. Also render dates as `DD/MM/YYYY`, not `Fri Oct 02 2026 00:00:00 GMT…`.
+4. **Natural-language edits** (`nl-edit/parse` and `/confirm`): replace the LLM extractor with the same grammar (field synonyms, value parsing for dates, amounts, statuses). Always show a before/after diff and require confirmation.
+5. **Outreach drafting:** template engine with variables, tone presets and tenant-editable templates. The existing `safetyGate` (numeric grounding, payment-claim block, tone vs context, recipient validity, global pause) **stays and keeps its tests**.
+6. Keep the "second brain" (episodes, lessons) and guardian; make them tenant-scoped. The human role stays limited to approving actions; **end clients must never be negatively affected by the agent**.
+7. Honest limit: a planner cannot answer free-form questions outside its grammar. State this in the UI and offer suggestions.
+
+---
+
+## 10. Data protection and compliance
+- Privacy Policy, Terms and a Data Processing Agreement stating MarsLab is a **processor** that does not access tenant data.
+- Cloud mode data residency in the chosen region (India by default). TLS 1.2+, HSTS (already present), encryption at rest, field encryption (3.3).
+- Backups: the chart already has a nightly `pg_dump` CronJob. Add retention, encryption, **offsite copy and a monthly restore test**, documented; deleted tenants purged from backups when they expire.
+- `SECURITY.md` with breach runbook; tenant data deletion on request (step-up and 7-day cooling-off, cancellable); India DPDP Act alignment reviewed by counsel.
+
+## 11. Testing and CI
+- Keep `node:test`. Add Supertest for API and Playwright for 5 end-to-end flows.
+- **Fix D-19:** tests must bootstrap their own schema (a fresh database today produces 8 failures with `relation "departments" does not exist`). Use a disposable Postgres (Docker) and seed two tenants.
+- Mandatory suites: tenant isolation for **every** endpoint (tenant A against tenant B ids → 403/404) and RLS blocking a query without `app.tenant_id`; the Appendix A regression tests; security (lockout, refresh reuse, MFA required everywhere, step-up, recovery link 10-minute expiry and single use, temp password 72 h, `rmt_platform` cannot select tenant tables); billing (plan-limit race, lifecycle with fake clock, webhook idempotency); reminders (resolution order, no duplicates with two concurrent schedulers); agent planner (the questions in 9.3 plus a 50-question golden set); KPI reconciliation (8.8).
+- CI: lint, tests, `npm audit --omit=dev` **must pass** (currently 8 vulnerabilities, 1 high), secret scan, Docker build.
+
+---
+
+## 12. Milestones (stop for review after each)
+
+| # | Milestone | Done when |
+|---|---|---|
+| **M0** | **Stop-ship fixes on the current single-tenant app:** D-01 (delete demo mode), D-02, D-03 (invite email and set-password), D-04, D-05, D-06/D-07 (lockout, token lifetimes, rate limits on in all envs), D-10, D-17 (upgrade nodemailer and react-router, stream-json), D-19 (tests bootstrap schema) | Each has a failing-then-passing regression test; `npm audit --omit=dev` clean of high/critical |
+| M1 | Foundations: isolated test DB and CI, secret scan, dates as strings and tenant timezone (D-20), scheduler locks and claim-before-send, LISTEN/NOTIFY realtime, remove default credentials, seeding and "Unassigned" label fixes (D-21, D-24) | Two replicas send no duplicate emails; CI green |
+| M2 | Multi-tenancy: tenants, `tenant_id` backfill, per-tenant uniqueness and ID counters, ALS context and wrapper, RLS, subdomain routing, MarsLab migrated as tenant #1 | Isolation suite passes; MarsLab works exactly as before |
+| M3 | Full security model (Section 5): Argon2id, MFA, sessions, recovery, step-up, audit, CSP and self-hosted assets (D-08, D-09, D-22) | All security tests pass |
+| M4 | Roles and structure: permission map, field-level cost visibility (D-16), required-field config (D-15), mandatory-profiles checklist, visibility setting | Permission matrix tests pass for all four roles |
+| M5 | Timeline, dispatch log, email queue, custom sender, notice alerts, opt-out, digest, first-day safety (6.3b) (D-14) | Old flags migrated; dry-run and test-send work |
+| M6 | Plans, limits (including `/import`), usage meter, state machine, gate | Limit race and lifecycle tests pass |
+| M7 | Master admin plane, onboarding wizard, customer management, metrics, demo sandbox | Master role provably cannot read tenant data |
+| M8 | Razorpay subscriptions, billing page, GST invoices, webhooks | Test-mode payments end to end |
+| M9 | Payments from clients: unify `payment_state`, per-tenant webhooks and Razorpay, portal, e-approval | Client approves and pays from an email |
+| M10 | Local agent (Section 9) | The four failing questions pass; 50-question golden set ≥ 90 % |
+| M11 | Analytics: fiscal calendar and current period (D-12), reconciliation tests, Margin Guard (D-10), health score and forecast with explanations | KPIs equal SQL; honest confidence |
+| M12 | Import wizard, export, WhatsApp, API keys and webhooks | Import of 500 rows with errors handled |
+| M13 | Seat right-sizing | Read-only connection to a test tenant works |
+| M14 | Private deployment: licence, offline expiry, clock-rollback guard, productised Helm chart, optional heartbeat | Locks after expiry with the network cut |
+| M15 | Compliance and operations: policies, backup restore test, status page, monitoring, `SECURITY.md` | Restore test documented |
+
+For each milestone deliver: summary, migrations, new env vars, tests added, screenshots of new screens, open questions.
+
+## 13. Out of scope for now
+AI reading of contracts or invoices, Microsoft Teams or Cliq bots, native mobile app, distributor/vendor portal sync. Keep interfaces clean so they can be added later.
+
+## 14. Before you start
+Reply first with: (1) questions about anything ambiguous; (2) anything in Appendix A you could not reproduce, or any claim in this prompt that disagrees with the code; (3) your detailed plan for **M0 only**. Do not write code until that plan is approved.
+
+---
+
+# Appendix A: Defect register (reproduced in the sandbox)
+
+Environment: Node 22, PostgreSQL 16, `npm ci`, `npm run build`, server on :3001 in development mode, `DEMO_MODE=true` (the `.env.example` default), seeded with `seed30Dummy.js` plus users created through the API. Reproduce each, write the failing test, then fix.
+
+| ID | Sev | Defect | How it was reproduced | Required fix |
+|---|---|---|---|---|
+| D-01 | P0 | **Demo mode exposes all users and passwordless login.** The login page shows a one-click button per user. | `GET /api/auth/demo/users` (no token) lists every user. `POST /api/auth/demo/login {"userId":2}` returned a **super-admin token**. | Delete the code path (M0). Sandbox tenant in M7. |
+| D-02 | P0 | **A dept admin can overwrite any user, including the super admin.** `POST /api/admin/users` with an existing email "reassigns" it. | As Dept Admin (Software) `POST /api/admin/users {"email":"<super admin email>","full_name":"Hijacked","role":"user","category_id":1}` → super admin became role `user` in the Software department. | Creating never updates (409). Add role-change guard and last-super-admin guard everywhere. |
+| D-03 | P0 | **Admin-created users cannot log in.** A random placeholder password is stored; no email, no reset, no set-password route. | Routes in `auth.js`: login, refresh, logout, me, change-password, demo only. The new users could only be reached through demo mode. | Invitation email and set-password flow (5.1). |
+| D-04 | P0 | **Scheduler overwrites human statuses.** `renewal_confirmation` is forced to `renewed` when more than 30 days remain, and back to `pending` under 30. | Record set to `quote_sent` with 40 days left became `renewed` after a scheduler run; new records 40 days out were already `renewed` within 15 minutes. This corrupts forecasts and renewal rates. | Remove (8.1). Use explicit renewal cycles. |
+| D-05 | P0 | **Reminders go to people outside the record's department and CC internal staff to clients.** Admin and sales address lists are built from *all* active users. | Renewal in Software/AWS: the "sales" email log recipient was `u1@…,u2@…`, where u2 is in Hardware. Client emails use `cc: salesEmails`. | Per-record recipients; no CC to clients; tenant-scoped (8.1). |
+| D-06 | P1 | **No account lockout; rate limits disabled outside production.** | 12 wrong passwords in a row → 12 × 401, then the correct password → 200. Limiter values: prod 60 per 15 min per IP, otherwise 999999. | Lockout and always-on limits (5.3). |
+| D-07 | P1 | **Token lifetimes.** Access JWT 8 h; refresh JWT and cookie **10 years**; cookie `Secure` only if production and https URL. | Decoded `exp - iat` = 28,800 s (access); refresh cookie expiry year 2036; `auth.js` `expiresIn: '10y'`. | 15 min / ≤30 days rotating (5.3). |
+| D-08 | P1 | **Weak CSP and token in URL.** `script-src 'unsafe-inline'` plus third-party hosts; SSE uses `?token=<JWT>`. | Response headers; Network log showed `/api/renewals/events?token=eyJ…`. | Strict CSP, self-host assets, SSE ticket. |
+| D-09 | P1 | **No MFA, no forgot-password.** Password rule is only "≥10 characters". `users.otp_*` unused. | `grep` for totp/mfa/2fa finds nothing; `POST /change-password` with `"a"` → "must be at least 10 characters". | Section 5. |
+| D-10 | P1 | **Profit and totals are not computed on the server for single create.** | `POST /api/renewals` with qty 5, purchase 1000, sales 1300 → stored `total_purchase_cost 0`, `total_sales_cost 0`, `profit 0`. The `/import` path does compute them, so behaviour is inconsistent. | One server-side function (8.3). |
+| D-11 | P1 | **Agent needs Gemini and answers date questions wrongly without it.** | Jobs via `/api/agent/query` (field name `prompt`): see Section 9.3. `answer_data_question` → `no_api_key`. | Section 9. |
+| D-12 | P1 | **CEO dashboard hard-codes "Q3 2026 (Current)"** in `CeoContext.jsx` and `ceo.js`; calendar quarters only; no fiscal year. Today is in Q4. "Active contracts" is computed only from renewals whose date falls inside the selected period. | `GET /api/ceo/overview?period=Q3 2026` returned `activeContracts: 0 active, 0 pending` and health 41 "Critical", because the Jul–Sep window held only 5 contracts (all expired or renewed), while the database held 26 Active/Pending renewals (₹17.9 lakh). The executive's first screen is therefore misleading. | Dynamic current period, fiscal year, "active" as a point-in-time count independent of the window, reconciliation tests (8.8). |
+| D-13 | P1 | **`unique_id` is globally unique and generated by scanning all IDs in Node.** Prefix `RMT-` hard-coded; padding inconsistent (`RMT-0005` vs `RMT-31`). | `pg_constraint`: `UNIQUE (unique_id)`; `/import` loads all `unique_id` rows to compute the max. | Per-tenant counters (3.1). |
+| D-14 | P1 | **Hard-coded branding and fallbacks:** MarsLab login and logo, `renewals@sidcorptech.net`, `marslab_user/marslab123` defaults. | `scheduler.js`, `Login.jsx`, `db.js`. | Tenant branding; no default credentials. |
+| D-15 | P2 | **Rigid required fields.** | `POST /api/renewals` without invoice number etc. → 400 listing eight required fields. | Configurable (4.5). |
+| D-16 | P2 | **Cost and margin exposed to the lowest role.** `user` receives `purchase_cost`/`sales_cost` in the API, and can open `/pricing` ("Pricing & Contract Margins": net margin, profit) and `/reports` (total profit). | `GET /api/renewals/:id` as `user`; browser as User One. | Field-level hiding (4.4). |
+| D-17 | P1 | **Vulnerable dependencies.** `npm audit --omit=dev`: 8 (1 high). High = **nodemailer** (cross-tenant SMTP credential disclosure via process-global DNS cache; recipient-array DoS). Moderate: react-router open redirect, stream-json (through minio). | `npm audit --omit=dev`. | Upgrade; CI gate. |
+| D-18 | P2 | **Scheduler robustness:** flag is set *after* sending (no claim); `lastCliqSummaryDate` and SSE client list are in memory; "today" uses UTC. | Code read in `scheduler.js` and `realtime.js`. Duplicate emails were **not** reproduced with two concurrent triggers, so treat as a design risk rather than a confirmed bug. | Section 3.4. |
+| D-19 | P2 | **`npm test` fails on a fresh database**: 8 failures (7 RBAC tests with `relation "departments" does not exist` plus the whole `rbacScoping.test.js` file with `relation "renewals" does not exist`). All 34 tests pass once the server has created the schema. | Ran `npm test` before and after the first server start. | Tests bootstrap their own schema. |
+| D-20 | P2 | **Date handling depends on server time zone.** | With `TZ=Asia/Kolkata`, a stored `2026-11-01` was returned as `2026-10-31T18:30:00.000Z`. Agent output prints raw `Date.toString()`. | Return DATEs as `YYYY-MM-DD`; tenant timezone. |
+| D-21 | P3 | `seed.js` never seeds users because `initDb` already creates a demo CEO. | Output "Database already seeded." | Fix seeding; no demo CEO row in production. |
+| D-22 | P2 | **Runtime external requests** (blocked in the sandbox with `ERR_TUNNEL_CONNECTION_FAILED`) and CSP allowing third-party hosts. | Browser console. | Self-host; test offline. |
+| D-23 | info | Dead-code audit "needs review" items stay untouched (rule 0.6). | `claude/rmt-dead-code-audit-pass1.md`. | None in this project. |
+| D-24 | P3 | Super admin dashboard "Platform Role & Access Governance" shows department admins as "Unassigned" although they have a department. | `SuperAdminDashboard.jsx:379` renders `u.department_name`, but `GET /api/admin/users` (`adminUsers.js`) selects only `department_id`/`category_id`, never the names. | Join department and category names in that query. |
+
+Not reproduced: duplicate reminder emails under concurrency (D-18); a cross-department leak on Reports (checked, none).
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-10-02T12:15:28+05:30.
+
+The user's current state is as follows:
+Other open documents:
+- /home/sameer/Desktop/RMT-Demo/src/pages/RenewalsList.jsx (LANGUAGE_JAVASCRIPT)
+- /home/sameer/Desktop/RMT-Demo/src/pages/Departments.jsx (LANGUAGE_JAVASCRIPT)
+- /home/sameer/Desktop/RMT-Demo/src/components/RenewalTableRow.jsx (LANGUAGE_JAVASCRIPT)
+- /home/sameer/Desktop/RMT-Demo/src/pages/Pricing.jsx (LANGUAGE_JAVASCRIPT)
+- /home/sameer/Desktop/RMT-Demo/src/pages/Reports.jsx (LANGUAGE_JAVASCRIPT)
+</ADDITIONAL_METADATA>

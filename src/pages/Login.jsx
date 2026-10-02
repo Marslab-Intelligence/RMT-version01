@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Eye, EyeOff, Lock, Mail, Users } from 'lucide-react';
+import { Eye, EyeOff, Lock, Mail } from 'lucide-react';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
 import { BlackHoleHeroSection } from '@/components/ui/blackhole-hero-section';
@@ -50,9 +50,6 @@ export default function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  const [demoUsers, setDemoUsers] = useState([]);
-  const [demoSwitching, setDemoSwitching] = useState(null);
-
   useEffect(() => {
     const err = searchParams.get('error');
     if (err) {
@@ -60,16 +57,6 @@ export default function Login() {
       setSearchParams({});
     }
   }, [searchParams, setSearchParams]);
-
-  // Demo mode: fetch the switchable user list. If the endpoint isn't
-  // enabled (DEMO_MODE off), this silently returns nothing and the
-  // switcher panel just doesn't render.
-  useEffect(() => {
-    fetch('/api/auth/demo/users')
-      .then((res) => (res.ok ? res.json() : []))
-      .then((data) => setDemoUsers(Array.isArray(data) ? data : []))
-      .catch(() => setDemoUsers([]));
-  }, []);
 
   const handleLoginSuccess = (data) => {
     login(data);
@@ -101,29 +88,6 @@ export default function Login() {
       setErrorMessage('Could not reach the server. Please try again.');
     } finally {
       setSubmitting(false);
-    }
-  };
-
-  const handleDemoSwitch = async (userId) => {
-    setErrorMessage('');
-    setDemoSwitching(userId);
-    try {
-      const res = await fetch('/api/auth/demo/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ userId }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        toast.error(data.error || 'Could not switch user.');
-        return;
-      }
-      handleLoginSuccess(data);
-    } catch (err) {
-      toast.error('Could not reach the server.');
-    } finally {
-      setDemoSwitching(null);
     }
   };
 
@@ -245,52 +209,6 @@ export default function Login() {
                 </div>
               </div>
             </div>
-
-            {/* Demo user switcher — arranged on the right side of the sign in form */}
-            {demoUsers.length > 0 && (
-              <div
-                className="w-full max-w-md md:max-w-sm py-8 px-6 rounded-2xl shadow-2xl shrink-0 mt-0 md:mt-[104px]"
-                style={{
-                  background: 'rgba(8, 8, 10, 0.85)',
-                  backdropFilter: 'blur(24px)',
-                  WebkitBackdropFilter: 'blur(24px)',
-                  border: '1px solid rgba(255, 255, 255, 0.08)',
-                }}
-              >
-                <div className="text-center mb-5 flex flex-col items-center">
-                  <div className="w-10 h-10 rounded-full bg-zinc-800/60 border border-zinc-700/50 flex items-center justify-center mb-2">
-                    <Users className="w-5 h-5 text-zinc-300" />
-                  </div>
-                  <h3 className="text-lg font-semibold text-white">Quick Demo Login</h3>
-                  <p className="mt-1 text-xs text-zinc-400">Switch to any user instantly — no password needed.</p>
-                </div>
-
-                <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
-                  {demoUsers.map((u) => (
-                    <button
-                      key={u.id}
-                      onClick={() => handleDemoSwitch(u.id)}
-                      disabled={demoSwitching !== null}
-                      className="w-full flex items-center gap-3 p-2.5 rounded-lg border border-zinc-800/80 bg-zinc-950/70 hover:bg-zinc-900 transition-colors text-left disabled:opacity-60"
-                    >
-                      <div
-                        className="w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-semibold shrink-0"
-                        style={{ background: u.avatar_color || '#3b82f6' }}
-                      >
-                        {u.full_name?.charAt(0)?.toUpperCase()}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="text-sm font-medium text-white truncate">{u.full_name}</div>
-                        <div className="text-xs text-zinc-400 truncate">{u.email}</div>
-                      </div>
-                      <span className="text-[10px] uppercase tracking-wide font-semibold px-2 py-1 rounded-full bg-zinc-800 text-zinc-300 shrink-0">
-                        {u.role}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
           </motion.div>
         </div>
       </div>

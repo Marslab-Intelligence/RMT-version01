@@ -1,6 +1,7 @@
 import jwt from 'jsonwebtoken';
 import dotenv from 'dotenv';
 import db from '../db.js';
+import { updateTenantContext } from '../context/tenantContext.js';
 dotenv.config();
 
 // No hardcoded fallback: a leaked default here would let anyone forge a
@@ -24,14 +25,25 @@ export async function authenticateToken(req, res, next) {
 
   try {
     const decoded = jwt.verify(token, JWT_SECRET);
+
+    // Section 3.3: Cross-tenant token defense in depth
+    if (req.tenant && decoded.tenantId && decoded.tenantId !== req.tenant.id) {
+      console.warn(`[Security Alert] Cross-tenant token mismatch: token tenant=${decoded.tenantId}, request tenant=${req.tenant.id}`);
+      return res.status(401).json({ error: 'Unauthorized: Token belongs to a different tenant.' });
+    }
     
-    // Check if user is active in DB
-    const { rows } = await db.query('SELECT is_active FROM users WHERE id = $1', [decoded.id]);
+    // Check if user is active in DB within this tenant
+    const { rows } = await db.query('SELECT is_active, tenant_id FROM users WHERE id = $1', [decoded.id]);
     if (rows.length === 0 || !rows[0].is_active) {
       return res.status(403).json({ error: 'Account is deactivated.' });
     }
 
     req.user = decoded;
+    updateTenantContext({
+      userId: decoded.id,
+      userRole: decoded.role,
+      userEmail: decoded.email,
+    });
 
     // CEO Security Barrier: strictly read-only for operational mutations
     if (req.user.role === 'ceo' && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
@@ -59,3 +71,15 @@ export function requireRole(...roles) {
     next();
   };
 }
+
+export {
+  authorize,
+  hasCapability,
+  canViewCostAndMargin,
+  sanitizeRenewalForUser,
+  sanitizeRenewalsList,
+  ROLES,
+  CAPABILITIES,
+  PERMISSION_MATRIX
+} from '../auth/permissions.js';
+

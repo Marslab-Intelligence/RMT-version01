@@ -2,6 +2,7 @@ import { Router } from 'express';
 import db from '../db.js';
 import { authenticateToken, requireRole } from '../middleware/auth.js';
 import { computeUserPerformance } from '../utils/userMetrics.js';
+import { assertWithinPlan, incrementUsage } from '../services/planService.js';
 
 const router = Router();
 
@@ -90,6 +91,32 @@ router.post('/', authenticateToken, requireRole('super_admin'), async (req, res)
     return res.status(400).json({ error: 'Department name must contain at least one alphanumeric character.' });
   }
   try {
+    const tenantId = req.user?.tenantId || req.tenant?.id;
+
+    // M6: Plan limit enforcement for departments
+    const planCheckClient = await db.connect();
+    try {
+      await planCheckClient.query('BEGIN');
+      await assertWithinPlan(planCheckClient, tenantId, 'department', 1);
+      await planCheckClient.query('COMMIT');
+    } catch (planErr) {
+      await planCheckClient.query('ROLLBACK');
+      planCheckClient.release();
+      if (planErr.code === 'PLAN_LIMIT') {
+        return res.status(402).json({
+          code: 'PLAN_LIMIT',
+          resource: planErr.resource,
+          limit: planErr.limit,
+          used: planErr.used,
+          message: `You have reached the department limit of ${planErr.limit} for your current plan. Please upgrade to create more departments.`,
+          upgradeUrl: '/billing',
+        });
+      }
+      throw planErr;
+    } finally {
+      planCheckClient.release();
+    }
+
     const { rows } = await db.query(
       `INSERT INTO departments (name, slug, created_by) VALUES ($1, $2, $3) RETURNING id, name, slug, is_active, created_at`,
       [name.trim(), slug, req.user.id]
@@ -98,6 +125,8 @@ router.post('/', authenticateToken, requireRole('super_admin'), async (req, res)
       `INSERT INTO activity_logs (user_id, action, entity_type, entity_id, details) VALUES ($1, 'create', 'department', $2, $3)`,
       [req.user.id, String(rows[0].id), `Created department: ${rows[0].name}`]
     );
+    // M6: Increment department usage counter
+    incrementUsage(tenantId, 'department', 1).catch(e => console.error('[incrementUsage dept]', e));
     res.status(201).json(rows[0]);
   } catch (err) {
     if (err.code === '23505') {
@@ -126,6 +155,15 @@ router.patch('/:id', authenticateToken, requireRole('super_admin'), async (req, 
       const count = parseInt(blocking[0].count, 10);
       if (count > 0) {
         return res.status(400).json({ error: `Cannot deactivate: ${count} active, non-expired renewal(s) still reference this department.` });
+      }
+
+      const { rows: activeUsers } = await db.query(
+        `SELECT COUNT(*) as count FROM users WHERE department_id = $1 AND is_active = TRUE`,
+        [departmentId]
+      );
+      const userCount = parseInt(activeUsers[0].count, 10);
+      if (userCount > 0) {
+        return res.status(400).json({ error: `Cannot archive: ${userCount} active user(s) are assigned to this department. Reassign them first.` });
       }
     }
 
@@ -371,7 +409,15 @@ router.get('/:id/services', authenticateToken, requireRole('super_admin', 'dept_
 router.post('/:id/services', authenticateToken, requireRole('super_admin', 'dept_admin'), async (req, res) => {
   const departmentId = parseInt(req.params.id, 10);
   if (!assertDeptAccess(req, res, departmentId)) return;
-  const { name } = req.body;
+  const {
+    name,
+    default_plan_period = '1 year',
+    default_notice_days = 30,
+    default_purchase_cost = 0.00,
+    default_sales_price = 0.00,
+    target_margin_pct = 20.00,
+    active = true,
+  } = req.body;
   if (!name || !name.trim()) {
     return res.status(400).json({ error: 'Service name is required.' });
   }
@@ -385,9 +431,12 @@ router.post('/:id/services', authenticateToken, requireRole('super_admin', 'dept
     if (!dept[0].is_active) return res.status(400).json({ error: 'Cannot add a service to an inactive department.' });
 
     const { rows } = await db.query(
-      `INSERT INTO categories (department_id, name, slug, created_by) VALUES ($1, $2, $3, $4)
-       RETURNING id, department_id, name, slug, is_active, created_at`,
-      [departmentId, name.trim(), slug, req.user.id]
+      `INSERT INTO categories (
+        department_id, name, slug, created_by,
+        default_plan_period, default_notice_days, default_purchase_cost, default_sales_price, target_margin_pct, active, is_active
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)
+       RETURNING id, department_id, name, slug, is_active, active, default_plan_period, default_notice_days, default_purchase_cost, default_sales_price, target_margin_pct, created_at`,
+      [departmentId, name.trim(), slug, req.user.id, default_plan_period, default_notice_days, default_purchase_cost, default_sales_price, target_margin_pct, active]
     );
 
     await db.query(
@@ -462,16 +511,39 @@ servicesRouter.patch('/:id', authenticateToken, requireRole('super_admin', 'dept
       params.push(slugify(name));
       fields.push(`slug = $${params.length}`);
     }
-    if (typeof is_active === 'boolean') {
-      params.push(is_active);
+    if (typeof is_active === 'boolean' || typeof req.body.active === 'boolean') {
+      const activeVal = typeof is_active === 'boolean' ? is_active : req.body.active;
+      params.push(activeVal);
       fields.push(`is_active = $${params.length}`);
+      fields.push(`active = $${params.length}`);
+    }
+    if (req.body.default_plan_period !== undefined) {
+      params.push(String(req.body.default_plan_period).trim());
+      fields.push(`default_plan_period = $${params.length}`);
+    }
+    if (req.body.default_notice_days !== undefined) {
+      params.push(parseInt(req.body.default_notice_days, 10) || 30);
+      fields.push(`default_notice_days = $${params.length}`);
+    }
+    if (req.body.default_purchase_cost !== undefined) {
+      params.push(parseFloat(req.body.default_purchase_cost) || 0.00);
+      fields.push(`default_purchase_cost = $${params.length}`);
+    }
+    if (req.body.default_sales_price !== undefined) {
+      params.push(parseFloat(req.body.default_sales_price) || 0.00);
+      fields.push(`default_sales_price = $${params.length}`);
+    }
+    if (req.body.target_margin_pct !== undefined) {
+      params.push(parseFloat(req.body.target_margin_pct) || 20.00);
+      fields.push(`target_margin_pct = $${params.length}`);
     }
     if (fields.length === 0) {
       return res.status(400).json({ error: 'No valid fields to update.' });
     }
     params.push(categoryId);
     const { rows } = await db.query(
-      `UPDATE categories SET ${fields.join(', ')} WHERE id = $${params.length} RETURNING id, department_id, name, slug, is_active, created_at`,
+      `UPDATE categories SET ${fields.join(', ')} WHERE id = $${params.length}
+       RETURNING id, department_id, name, slug, is_active, active, default_plan_period, default_notice_days, default_purchase_cost, default_sales_price, target_margin_pct, created_at`,
       params
     );
 

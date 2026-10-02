@@ -19,6 +19,7 @@ import ServiceDistributionPieChart from '../components/ServiceDistributionPieCha
 import ClientDetailsModal from '../components/ClientDetailsModal';
 import GlassSelect from '../components/GlassSelect';
 import GlassDatePicker from '../components/GlassDatePicker';
+import NotificationBell from '../components/common/NotificationBell';
 
 const STATUS_COLORS = {
   'Active': '#611c69',          // Blue
@@ -762,6 +763,7 @@ export default function Reports() {
                 <span className="hidden sm:inline">Reset</span>
               </button>
             )}
+            <NotificationBell />
           </div>
         </div>
 

@@ -43,6 +43,8 @@ import {
 import StatusBadge from '../components/common/StatusBadge';
 import EmptyState from '../components/common/EmptyState';
 import RenewalForm from '../components/RenewalForm';
+import GlassSelect from '../components/GlassSelect';
+import NotificationBell from '../components/common/NotificationBell';
 
 function getInitials(name = '') {
   return name
@@ -705,18 +707,19 @@ export default function Departments() {
             </p>
           </div>
 
-          {/* Primary Action Button */}
-          {isSuperAdmin && (
-            <div className="flex items-center gap-3 self-start lg:self-center flex-shrink-0">
+          {/* Action Toolbar */}
+          <div className="flex items-center gap-2.5 self-start lg:self-center flex-shrink-0">
+            {isSuperAdmin && (
               <button
                 onClick={() => setAddDeptOpen(true)}
-                className="btn-primary flex items-center gap-2 px-5 py-3 text-xs sm:text-sm font-bold shadow-lg shadow-brand-500/25 hover:shadow-brand-500/35 hover:scale-[1.02] active:scale-[0.98] transition-all"
+                className="btn-primary h-9 flex items-center gap-2 px-4 text-xs font-bold shadow-lg shadow-brand-500/25 hover:shadow-brand-500/35 hover:scale-[1.02] active:scale-[0.98] transition-all"
               >
                 <Plus className="w-4 h-4" />
                 <span>Create Department</span>
               </button>
-            </div>
-          )}
+            )}
+            <NotificationBell />
+          </div>
         </div>
 
         {/* ── 2. Interactive Executive KPI Metric Deck ── */}
@@ -908,17 +911,20 @@ export default function Departments() {
           </div>
 
           {/* Sort Selector */}
-          <select
+          <GlassSelect
             value={sortBy}
-            onChange={e => setSortBy(e.target.value)}
-            className="select-glass pl-3 pr-8 py-1.5 text-xs font-semibold rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-950/60 text-slate-800 dark:text-slate-200 cursor-pointer shadow-xs"
-          >
-            <option value="name-asc">Name A → Z</option>
-            <option value="name-desc">Name Z → A</option>
-            <option value="services">Most Services</option>
-            <option value="users">Most Users</option>
-            <option value="created">Recently Created</option>
-          </select>
+            onChange={(_, val) => setSortBy(val)}
+            options={[
+              { value: 'name-asc', label: 'Name A → Z' },
+              { value: 'name-desc', label: 'Name Z → A' },
+              { value: 'services', label: 'Most Services' },
+              { value: 'users', label: 'Most Users' },
+              { value: 'created', label: 'Recently Created' },
+            ]}
+            size="sm"
+            searchable={false}
+            className="min-w-[145px]"
+          />
 
           {/* View Mode Switcher */}
           <div className="flex items-center rounded-xl border border-slate-200 dark:border-white/10 bg-slate-100/70 dark:bg-slate-950/60 p-1 shadow-xs">

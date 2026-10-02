@@ -2,6 +2,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import db from '../server/db.js';
 import { buildScopeClause, isRecordVisibleToUser } from '../server/utils/scope.js';
+import { ensureTestDb } from './setupTestDb.js';
 
 // Verifies the RBAC v2 hierarchy against the REAL local Postgres sandbox
 // (house style here is to hit a real DB, not mock it — see server/utils/scope.js's
@@ -20,6 +21,7 @@ const awsUser = () => ({ role: 'user', departmentId: softwareDeptId, categoryId:
 const msUser = () => ({ role: 'user', departmentId: softwareDeptId, categoryId: msCatId, fullName: 'MS Owner', email: 'ms.owner@rbactest.local' });
 
 before(async () => {
+  await ensureTestDb();
   const { rows: [swDept] } = await db.query("SELECT id FROM departments WHERE slug = 'software-renewals'");
   const { rows: [hwDept] } = await db.query("SELECT id FROM departments WHERE slug = 'hardware-renewals'");
   softwareDeptId = swDept.id;

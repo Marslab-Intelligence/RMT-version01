@@ -44,26 +44,11 @@ const escapeHtml = (value) => {
     .replace(/'/g, '&#39;');
 };
 
-// Loader helper for Leaflet.js CDN
-const loadLeaflet = () => {
-  return new Promise((resolve) => {
-    if (window.L) {
-      resolve(window.L);
-      return;
-    }
-    const link = document.createElement('link');
-    link.rel = 'stylesheet';
-    link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
-    link.crossOrigin = '';
-    document.head.appendChild(link);
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
 
-    const script = document.createElement('script');
-    script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
-    script.crossOrigin = '';
-    script.onload = () => resolve(window.L);
-    document.head.appendChild(script);
-  });
-};
+// Local self-hosted Leaflet loader (fixes D-22 runtime CDN dependency)
+const loadLeaflet = () => Promise.resolve(L);
 
 export default function Visits() {
   const { user, token } = useAuth();

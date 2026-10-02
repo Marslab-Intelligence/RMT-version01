@@ -21,24 +21,37 @@
 // categoryId are camelCase there (see issueSession in routes/auth.js);
 // DB columns are snake_case (department_id/category_id). Never mix these up.
 
-export function isRecordVisibleToUser(record, user) {
+export function isRecordVisibleToUser(record, user, tenant = null) {
   if (!record || !user) return false;
+  // Multi-tenancy isolation: cross-tenant access is strictly denied
+  if (user.tenantId && record.tenant_id && record.tenant_id !== user.tenantId) {
+    return false;
+  }
   if (user.role === 'super_admin' || user.role === 'ceo') return true;
   if (user.role === 'dept_admin') {
     return record.department_id != null && record.department_id === user.departmentId;
   }
   if (user.role === 'user') {
-    const categoryMatch = record.category_id != null && record.category_id === user.categoryId;
-    if (!categoryMatch) return false;
+    const visibility = tenant?.user_visibility || 'service';
     const ownerMatch = (record.owner || '').toLowerCase() === (user.fullName || '').toLowerCase();
     const emailMatch = (record.sales_email || '').toLowerCase() === (user.email || '').toLowerCase();
-    return ownerMatch || emailMatch;
+    const isAssigned = ownerMatch || emailMatch;
+
+    if (visibility === 'department') {
+      return record.department_id != null && record.department_id === user.departmentId;
+    }
+    if (visibility === 'assigned_only') {
+      return isAssigned;
+    }
+    // Default: 'service'
+    const categoryMatch = record.category_id != null && record.category_id === user.categoryId;
+    return categoryMatch && isAssigned;
   }
   return false; // unknown role - fail closed
 }
 
-export function assertRecordVisible(record, user, res) {
-  if (!isRecordVisibleToUser(record, user)) {
+export function assertRecordVisible(record, user, res, tenant = null) {
+  if (!isRecordVisibleToUser(record, user, tenant)) {
     res.status(403).json({ error: 'You do not have access to this record.' });
     return false;
   }
@@ -49,23 +62,47 @@ export function assertRecordVisible(record, user, res) {
  * Appends a scope condition to a hand-built SQL WHERE clause. Every route in
  * this app builds SQL with its own $N param indexing (no query builder/ORM),
  * so this returns the clause text + params to splice in at the caller's
- * current param index, rather than trying to be an Express middleware that
- * "injects" a clause generically — that doesn't fit how this codebase writes
- * queries.
+ * current param index, including tenant_id application-level filtering.
+ * Respects tenant setting user_visibility ('service' | 'department' | 'assigned_only').
  */
-export function buildScopeClause(user, nextParamIndex, tableAlias = '') {
+export function buildScopeClause(user, nextParamIndex, tableAlias = '', tenant = null) {
   const p = tableAlias ? `${tableAlias}.` : '';
-  if (user.role === 'super_admin' || user.role === 'ceo') return { clause: '', params: [] };
+  let idx = nextParamIndex;
+  let tenantClause = '';
+  const tenantParams = [];
+
+  if (user?.tenantId) {
+    tenantClause = ` AND ${p}tenant_id = $${idx++}`;
+    tenantParams.push(user.tenantId);
+  }
+
+  if (user.role === 'super_admin' || user.role === 'ceo') {
+    return { clause: tenantClause, params: tenantParams };
+  }
   if (user.role === 'dept_admin') {
     return {
-      clause: ` AND ${p}department_id = $${nextParamIndex}`,
-      params: [user.departmentId],
+      clause: `${tenantClause} AND ${p}department_id = $${idx}`,
+      params: [...tenantParams, user.departmentId],
     };
   }
   if (user.role === 'user') {
+    const visibility = tenant?.user_visibility || 'service';
+    if (visibility === 'department') {
+      return {
+        clause: `${tenantClause} AND ${p}department_id = $${idx}`,
+        params: [...tenantParams, user.departmentId],
+      };
+    }
+    if (visibility === 'assigned_only') {
+      return {
+        clause: `${tenantClause} AND (LOWER(${p}owner) = LOWER($${idx}) OR LOWER(${p}sales_email) = LOWER($${idx + 1}))`,
+        params: [...tenantParams, user.fullName || '', user.email || ''],
+      };
+    }
+    // Default 'service'
     return {
-      clause: ` AND ${p}category_id = $${nextParamIndex} AND (LOWER(${p}owner) = LOWER($${nextParamIndex + 1}) OR LOWER(${p}sales_email) = LOWER($${nextParamIndex + 2}))`,
-      params: [user.categoryId, user.fullName || '', user.email || ''],
+      clause: `${tenantClause} AND ${p}category_id = $${idx} AND (LOWER(${p}owner) = LOWER($${idx + 1}) OR LOWER(${p}sales_email) = LOWER($${idx + 2}))`,
+      params: [...tenantParams, user.categoryId, user.fullName || '', user.email || ''],
     };
   }
   return { clause: ' AND 1=0', params: [] }; // unknown role - fail closed
@@ -77,7 +114,7 @@ export function buildScopeClause(user, nextParamIndex, tableAlias = '') {
  * batch (a bulk action against a client-supplied id list is expected to
  * sometimes include ids the UI never should have offered).
  */
-export async function filterIdsByScope(db, ids, user) {
+export async function filterIdsByScope(db, ids, user, tenant = null) {
   if (user.role === 'super_admin' || user.role === 'ceo') return ids;
   if (user.role === 'dept_admin') {
     const { rows } = await db.query(
@@ -87,6 +124,21 @@ export async function filterIdsByScope(db, ids, user) {
     return rows.map(r => r.id);
   }
   if (user.role === 'user') {
+    const visibility = tenant?.user_visibility || 'service';
+    if (visibility === 'department') {
+      const { rows } = await db.query(
+        `SELECT id FROM renewals WHERE id = ANY($1) AND department_id = $2`,
+        [ids, user.departmentId]
+      );
+      return rows.map(r => r.id);
+    }
+    if (visibility === 'assigned_only') {
+      const { rows } = await db.query(
+        `SELECT id FROM renewals WHERE id = ANY($1) AND (LOWER(owner) = LOWER($2) OR LOWER(sales_email) = LOWER($3))`,
+        [ids, user.fullName || '', user.email || '']
+      );
+      return rows.map(r => r.id);
+    }
     const { rows } = await db.query(
       `SELECT id FROM renewals WHERE id = ANY($1) AND category_id = $2 AND (LOWER(owner) = LOWER($3) OR LOWER(sales_email) = LOWER($4))`,
       [ids, user.categoryId, user.fullName || '', user.email || '']

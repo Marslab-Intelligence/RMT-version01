@@ -181,7 +181,16 @@ export default function ChatGptSidebar({
                       }
                     >
                       <Icon className="w-4 h-4 flex-shrink-0" />
-                      {isExpanded && <span className="truncate">{item.name}</span>}
+                      {isExpanded && (
+                        <div className="flex items-center justify-between flex-1 min-w-0">
+                          <span className="truncate">{item.name}</span>
+                          {item.badge && (
+                            <span className="ml-1.5 px-1.5 py-0.2 text-[9px] font-bold uppercase rounded bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-2xs">
+                              {item.badge}
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </NavLink>
                   );
                 })}
