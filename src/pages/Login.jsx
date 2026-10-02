@@ -9,14 +9,14 @@ import { useAuth } from '../context/AuthContext';
 const DEMO_PERSONAS = [
   {
     role: 'super_admin',
-    roleLabel: 'Super Admin',
-    name: 'Sameerul Rahman',
+    roleLabel: 'Master / Super Admin',
+    name: 'Sameerul Rahman (Master)',
     email: 'sameerulrahman.f@marslab.work',
     password: 'admin123',
     icon: ShieldCheck,
     badgeBg: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40',
     accentColor: '#6366f1',
-    description: 'Full administrative access, user governance, API keys, billing & settings'
+    description: 'Master managing user: full control of all departments, users, billing, renewals & platform governance'
   },
   {
     role: 'ceo',
