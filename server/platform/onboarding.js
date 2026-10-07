@@ -61,14 +61,21 @@ router.post('/onboard', async (req, res) => {
   } = req.body;
 
   // ── Validation ──────────────────────────────────────────────────────────────
-  const required = { company_name, slug, super_admin_name, super_admin_email, super_admin_username };
+  const cleanSlug = String(slug || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, '-')
+    .replace(/[^a-z0-9-]/g, '')
+    .replace(/-+/g, '-');
+
+  const required = { company_name, slug: cleanSlug, super_admin_name, super_admin_email, super_admin_username };
   const missing = Object.entries(required).filter(([, v]) => !v || !String(v).trim()).map(([k]) => k);
   if (missing.length > 0) {
     return res.status(400).json({ error: `Missing required fields: ${missing.join(', ')}` });
   }
 
   // Slug validation: lowercase alphanumeric + hyphens
-  if (!/^[a-z0-9][a-z0-9-]{1,48}[a-z0-9]$/.test(slug)) {
+  if (!cleanSlug || !/^[a-z0-9][a-z0-9-]{1,48}[a-z0-9]$/.test(cleanSlug)) {
     return res.status(400).json({
       error: 'Slug must be 3–50 lowercase alphanumeric characters (hyphens allowed, not at start/end).'
     });
@@ -86,11 +93,11 @@ router.post('/onboard', async (req, res) => {
     // ── 1. Check slug uniqueness ─────────────────────────────────────────────
     const { rows: existing } = await client.query(
       `SELECT id FROM marslab_schema.tenants WHERE slug = $1`,
-      [slug]
+      [cleanSlug]
     );
     if (existing.length > 0) {
       await client.query('ROLLBACK');
-      return res.status(409).json({ error: `Slug "${slug}" is already taken.` });
+      return res.status(409).json({ error: `Slug "${cleanSlug}" is already taken.` });
     }
 
     // ── 2. Fetch plan ────────────────────────────────────────────────────────
@@ -112,7 +119,7 @@ router.post('/onboard', async (req, res) => {
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'trial')
        RETURNING id, slug, company_name`,
       [
-        slug, company_name.trim(), legal_name?.trim() || null, gstin?.trim() || null,
+        cleanSlug, company_name.trim(), legal_name?.trim() || null, gstin?.trim() || null,
         billing_address?.trim() || null, state_code?.trim() || null, country,
         timezone, fiscal_year_start_month, id_prefix.trim(), deployment_mode,
       ]
@@ -146,24 +153,26 @@ router.post('/onboard', async (req, res) => {
       [tenant.id, plan.id, billing_cycle, trialEndsAt, periodStart, periodEnd]
     );
 
-    // ── 6. Create super admin with temp password ──────────────────────────────
-    const tempPassword = generateTempPassword(20);
-    const passwordHash = await bcrypt.hash(tempPassword, 12);
+    // ── 6. Create super admin with invitation token for password setup ───────
+    const rawInviteToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = crypto.createHash('sha256').update(rawInviteToken).digest('hex');
+    const placeholderPassword = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 10);
     const avatarColor = AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)];
 
     const { rows: userRows } = await client.query(
       `INSERT INTO marslab_schema.users
          (username, email, password, full_name, role, avatar_color, is_active,
-          tenant_id, must_change_password)
-       VALUES ($1, $2, $3, $4, 'super_admin', $5, TRUE, $6, TRUE)
+          tenant_id, must_change_password, invitation_token_hash, invitation_expires_at)
+       VALUES ($1, $2, $3, $4, 'super_admin', $5, TRUE, $6, TRUE, $7, CURRENT_TIMESTAMP + INTERVAL '72 hours')
        RETURNING id, username, email, full_name`,
       [
         super_admin_username.trim().toLowerCase(),
         super_admin_email.toLowerCase().trim(),
-        passwordHash,
+        placeholderPassword,
         super_admin_name.trim(),
         avatarColor,
         tenant.id,
+        tokenHash,
       ]
     );
     const superAdmin = userRows[0];
@@ -182,26 +191,25 @@ router.post('/onboard', async (req, res) => {
     await logPlatformAudit(req.masterAdmin.id, req.masterAdmin.email, 'tenant.created', {
       targetType: 'tenant',
       targetId: tenant.id,
-      after: { slug, company_name, plan_name, super_admin_email },
+      after: { slug: cleanSlug, company_name, plan_name, super_admin_email },
       ip: req.ip,
       userAgent: req.headers['user-agent'],
     });
 
-    // ── 9. Send welcome email (non-blocking) ──────────────────────────────────
-    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
-    const loginUrl = `${frontendUrl}`;
+    // ── 9. Send welcome invitation email (non-blocking) ──────────────────────
+    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3001';
+    const setPasswordUrl = `${frontendUrl}/set-password?token=${rawInviteToken}`;
     sendWelcomeEmail({
       to: super_admin_email,
       superAdminName: super_admin_name,
       companyName: company_name,
       username: super_admin_username,
-      tempPassword,
-      loginUrl,
+      setPasswordUrl,
       tenantId: tenant.id,
     }).catch(err => console.error('[onboarding welcome email]', err.message));
 
     return res.status(201).json({
-      message: `Tenant "${company_name}" provisioned successfully.`,
+      message: `Tenant "${company_name}" provisioned successfully. Activation email sent to ${super_admin_email}.`,
       tenant: {
         id: tenant.id,
         slug: tenant.slug,
@@ -214,8 +222,16 @@ router.post('/onboard', async (req, res) => {
         username: superAdmin.username,
         email: superAdmin.email,
         fullName: superAdmin.full_name,
-        // Temp password shown ONCE here; not stored in plain text anywhere after this
-        tempPassword,
+        setPasswordUrl,
+        inviteToken: rawInviteToken,
+      },
+      super_admin: {
+        id: superAdmin.id,
+        username: superAdmin.username,
+        email: superAdmin.email,
+        fullName: superAdmin.full_name,
+        setPasswordUrl,
+        inviteToken: rawInviteToken,
       },
     });
   } catch (err) {
@@ -249,16 +265,19 @@ router.post('/:tenantId/resend-welcome', async (req, res) => {
 
     const admin = admins[0];
 
-    // Generate new temp password
-    const tempPassword = generateTempPassword(20);
-    const passwordHash = await bcrypt.hash(tempPassword, 12);
+    // Generate new invitation token for password setup
+    const rawInviteToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = crypto.createHash('sha256').update(rawInviteToken).digest('hex');
 
-    // Update password and revoke all refresh tokens (kill all sessions)
+    // Update invitation token, require password change, and revoke all refresh tokens (kill all sessions)
     await db.query(
       `UPDATE marslab_schema.users
-       SET password = $2, must_change_password = TRUE, updated_at = CURRENT_TIMESTAMP
+       SET invitation_token_hash = $2,
+           invitation_expires_at = CURRENT_TIMESTAMP + INTERVAL '72 hours',
+           must_change_password = TRUE,
+           updated_at = CURRENT_TIMESTAMP
        WHERE id = $1`,
-      [admin.id, passwordHash]
+      [admin.id, tokenHash]
     );
 
     await db.query(
@@ -272,14 +291,14 @@ router.post('/:tenantId/resend-welcome', async (req, res) => {
       [tenantId]
     );
 
-    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
+    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3001';
+    const setPasswordUrl = `${frontendUrl}/set-password?token=${rawInviteToken}`;
     sendWelcomeEmail({
       to: admin.email,
       superAdminName: admin.full_name,
       companyName: tenantRows[0]?.company_name || '',
       username: admin.username,
-      tempPassword,
-      loginUrl: frontendUrl,
+      setPasswordUrl,
       tenantId,
     }).catch(err => console.error('[resend-welcome email]', err.message));
 
@@ -292,9 +311,9 @@ router.post('/:tenantId/resend-welcome', async (req, res) => {
     });
 
     return res.json({
-      message: 'Welcome email resent. All existing sessions for the super admin have been revoked.',
-      // Temp password shown once; do not log it
-      tempPassword,
+      message: `Activation email resent to ${admin.email}. All existing sessions have been revoked.`,
+      setPasswordUrl,
+      inviteToken: rawInviteToken,
     });
   } catch (err) {
     console.error('[resend-welcome]', err);
@@ -303,30 +322,80 @@ router.post('/:tenantId/resend-welcome', async (req, res) => {
 });
 
 // ── Helper: send welcome email ────────────────────────────────────────────────
-async function sendWelcomeEmail({ to, superAdminName, companyName, username, tempPassword, loginUrl, tenantId }) {
+async function sendWelcomeEmail({ to, superAdminName, companyName, username, setPasswordUrl, tenantId }) {
   try {
     const { sendEmail } = await import('../services/emailService.js');
+    const sender = process.env.SMTP_FROM || '"Sameerul Rahman (MarsLab)" <sameerulrahman.f@marslab.work>';
     await sendEmail({
       to,
-      subject: `Welcome to RMT — Your account is ready`,
+      from: sender,
+      replyTo: 'sameerulrahman.f@marslab.work',
+      subject: `Welcome to RMT — Activate Your Workspace for ${companyName}`,
       html: `
-        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; color: #333;">
-          <h2 style="color: #4f46e5;">Welcome to RMT!</h2>
-          <p>Hello <strong>${superAdminName}</strong>,</p>
-          <p>Your RMT workspace <strong>${companyName}</strong> has been set up. Your 7-day free trial starts now.</p>
-          <table style="background: #f8f9fa; padding: 16px; border-radius: 8px; width: 100%; margin: 20px 0;">
-            <tr><td style="padding: 4px 0;"><strong>Login URL:</strong></td><td><a href="${loginUrl}">${loginUrl}</a></td></tr>
-            <tr><td style="padding: 4px 0;"><strong>Username:</strong></td><td><code>${username}</code></td></tr>
-            <tr><td style="padding: 4px 0;"><strong>Temporary Password:</strong></td><td><code>${tempPassword}</code></td></tr>
-          </table>
-          <p><strong>You will be required to change your password on first login.</strong></p>
-          <p>Set up Multi-Factor Authentication (TOTP) to secure your account.</p>
-          <p style="color: #999; font-size: 12px; margin-top: 30px;">
-            This temporary password expires in 72 hours. If you did not request this account, please contact support immediately.
-          </p>
-        </div>
+        <!DOCTYPE html>
+        <html>
+        <head>
+          <meta charset="utf-8">
+          <style>
+            body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #0b0b0e; color: #f4f4f5; margin: 0; padding: 24px; }
+            .card { max-width: 580px; margin: 0 auto; background: #121217; border: 1px solid rgba(255,255,255,0.1); border-radius: 16px; padding: 32px; box-shadow: 0 10px 40px rgba(0,0,0,0.5); }
+            .logo-bar { text-align: center; margin-bottom: 24px; border-bottom: 1px solid rgba(255,255,255,0.06); padding-bottom: 18px; }
+            .title { font-size: 20px; font-weight: 700; color: #ffffff; margin-bottom: 12px; }
+            .content { font-size: 14px; line-height: 1.6; color: #d4d4d8; }
+            .info-box { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 18px; margin: 24px 0; }
+            .info-row { display: flex; justify-content: space-between; padding: 6px 0; font-size: 13px; }
+            .info-label { color: #a1a1aa; }
+            .info-val { font-weight: 600; color: #ffffff; font-family: monospace; }
+            .btn-wrap { text-align: center; margin: 32px 0 24px; }
+            .btn { display: inline-block; background: linear-gradient(135deg, #7c3aed, #4f46e5); color: #ffffff !important; text-decoration: none; padding: 14px 32px; border-radius: 10px; font-weight: 600; font-size: 15px; box-shadow: 0 4px 20px rgba(124,58,237,0.35); }
+            .footer { font-size: 12px; color: #71717a; text-align: center; margin-top: 28px; border-top: 1px solid rgba(255,255,255,0.06); padding-top: 18px; }
+            .alt-link { word-break: break-all; color: #a78bfa; font-size: 12px; }
+          </style>
+        </head>
+        <body>
+          <div class="card">
+            <div class="logo-bar">
+              <h2 style="margin: 0; color: #a855f7; letter-spacing: 1px; font-size: 22px;">MARSLAB</h2>
+              <p style="margin: 4px 0 0; font-size: 12px; color: #a1a1aa;">Renewal Management Tracker</p>
+            </div>
+            <div class="title">Welcome to MarsLab RMT</div>
+            <div class="content">
+              <p>Hello <strong>${superAdminName}</strong>,</p>
+              <p>Your client workspace for <strong>${companyName}</strong> has been provisioned on the MarsLab platform.</p>
+              <p>To begin managing your client renewals, departments, and team operations, please click below to set up your account password:</p>
+            </div>
+            <div class="btn-wrap">
+              <a href="${setPasswordUrl}" class="btn" target="_blank" style="color: #ffffff;">Set Your Password & Access Workspace</a>
+            </div>
+            <div class="info-box">
+              <div class="info-row">
+                <span class="info-label">Organization:</span>
+                <span class="info-val">${companyName}</span>
+              </div>
+              <div class="info-row">
+                <span class="info-label">Assigned Username:</span>
+                <span class="info-val">${username}</span>
+              </div>
+              <div class="info-row">
+                <span class="info-label">Assigned Role:</span>
+                <span class="info-val" style="color: #c084fc;">Super Admin</span>
+              </div>
+            </div>
+            <div class="content">
+              <p style="font-size: 12px; color: #a1a1aa;">
+                If the button above does not work, copy and paste this link into your browser:<br/>
+                <a href="${setPasswordUrl}" class="alt-link">${setPasswordUrl}</a>
+              </p>
+            </div>
+            <div class="footer">
+              This activation link is valid for 72 hours.<br/>
+              Sent by Sameerul Rahman &bull; MarsLab Intelligence (<a href="mailto:sameerulrahman.f@marslab.work" style="color:#a78bfa; text-decoration:none;">sameerulrahman.f@marslab.work</a>)
+            </div>
+          </div>
+        </body>
+        </html>
       `,
-      tenantId: null, // platform email, not tenant-scoped
+      tenantId: null,
     });
   } catch (err) {
     console.error('[sendWelcomeEmail]', err.message);

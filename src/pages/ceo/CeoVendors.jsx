@@ -46,8 +46,8 @@ export default function CeoVendors() {
         title="Vendor Ecosystem Intelligence & Concentration"
         subtitle="Strategic supplier reliance, third-party dependency concentration, and renewal risk posture"
         backTo="/ceo/dashboard"
-        backLabel="Back to Executive Overview"
-        breadcrumbs={['Executive Overview', 'Vendors']}
+        backLabel="Back to Executive Dashboard"
+        breadcrumbs={['Executive Dashboard', 'Vendors']}
       />
 
       {/* Top Vendor KPIs */}

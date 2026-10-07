@@ -2,12 +2,16 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { 
   Mail, Play, Square, AlertCircle, Calendar, Filter, Search, 
-  ChevronDown, ChevronRight, CheckCircle2, XCircle, Layers, RefreshCw, X
+  ChevronDown, ChevronRight, CheckCircle2, XCircle, Layers, RefreshCw, X,
+  Palette, Sliders, Sparkles, Clock
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { formatDateTime } from '../utils/formatters';
 import GlassSelect from '../components/GlassSelect';
 import GlassDatePicker from '../components/GlassDatePicker';
+import EmailTemplateStudio from '../components/automation/EmailTemplateStudio';
+import SenderConfigCard from '../components/automation/SenderConfigCard';
+import ReminderTimelineManager from '../components/automation/ReminderTimelineManager';
 
 export default function EmailAutomation() {
   const { user, token } = useAuth();
@@ -247,36 +251,25 @@ export default function EmailAutomation() {
   const formatEmailTypeBadge = (type) => {
     const normalized = (type || '').toLowerCase().trim();
 
-    if (normalized.includes('payment_received') || normalized.includes('payment received')) {
-      return {
-        label: '💳 Payment Received',
-        color: 'bg-emerald-200 text-[#013220] border-emerald-600 font-black',
-        style: { backgroundColor: '#dcfce7', color: '#013220', borderColor: '#16a34a', fontWeight: '900' }
-      };
-    }
-
+    if (normalized === 'whatsapp') return { label: 'WhatsApp' };
+    if (normalized === 'account_invitation' || normalized === 'account invitation') return { label: 'Account Invitation' };
+    if (normalized.includes('payment_received') || normalized.includes('payment received')) return { label: 'Payment Received' };
     if (normalized.includes('renewal_status') || normalized.includes('status_update') || normalized.includes('status update') || normalized.includes('renewal status update')) {
-      return {
-        label: '🔄 Renewal Status Update',
-        color: 'bg-slate-200 text-[#000000] border-slate-600 font-black',
-        style: { backgroundColor: '#e2e8f0', color: '#000000', borderColor: '#475569', fontWeight: '900' }
-      };
+      return { label: 'Renewal Status Update' };
     }
 
     switch (normalized) {
-      case '30_day_reminder': return { label: '📧 30-Day Reminder', color: 'bg-blue-200 text-[#000000] border-blue-500 font-black', style: { backgroundColor: '#dbeafe', color: '#000000', borderColor: '#2563eb', fontWeight: '900' } };
-      case '20_day_reminder': return { label: '📧 20-Day Reminder', color: 'bg-indigo-200 text-[#000000] border-indigo-500 font-black', style: { backgroundColor: '#e0e7ff', color: '#000000', borderColor: '#4b154c', fontWeight: '900' } };
-      case '15_day_reminder': return { label: '📧 15-Day Reminder', color: 'bg-amber-200 text-[#000000] border-amber-500 font-black', style: { backgroundColor: '#fef3c7', color: '#000000', borderColor: '#d97706', fontWeight: '900' } };
-      case '10_day_reminder': return { label: '📧 10-Day Reminder', color: 'bg-orange-200 text-[#000000] border-orange-500 font-black', style: { backgroundColor: '#ffedd5', color: '#000000', borderColor: '#ea580c', fontWeight: '900' } };
-      case '5_day_reminder':  return { label: '📧 5-Day Reminder',  color: 'bg-rose-200 text-[#000000] border-rose-500 font-black', style: { backgroundColor: '#ffe4e6', color: '#000000', borderColor: '#e11d48', fontWeight: '900' } };
-      case '3_day_reminder':  return { label: '📧 3-Day Reminder',  color: 'bg-red-200 text-[#000000] border-red-500 font-black', style: { backgroundColor: '#fee2e2', color: '#000000', borderColor: '#ef4444', fontWeight: '900' } };
-      case 'sales_special_15_day': return { label: '🚨 CST 15-Day Followup', color: 'bg-purple-200 text-[#000000] border-purple-500 font-black', style: { backgroundColor: '#f3e8ff', color: '#000000', borderColor: '#9333ea', fontWeight: '900' } };
-      case 'sales_special_5_day':  return { label: '🚨 CST 5-Day Followup',  color: 'bg-pink-200 text-[#000000] border-pink-500 font-black', style: { backgroundColor: '#fce7f3', color: '#000000', borderColor: '#ec4899', fontWeight: '900' } };
-      case 'sales_special_3_day':  return { label: '🚨 CST 3-Day Followup',  color: 'bg-rose-200 text-[#000000] border-rose-500 font-black', style: { backgroundColor: '#ffe4e6', color: '#000000', borderColor: '#e11d48', fontWeight: '900' } };
-      case 'renewal_expired': return { label: '⚠️ Expiry Alert', color: 'bg-red-200 text-[#000000] border-red-500 font-black', style: { backgroundColor: '#fee2e2', color: '#000000', borderColor: '#ef4444', fontWeight: '900' } };
-      case 'automation_toggle': return { label: '⚙️ Automation Toggle', color: 'bg-slate-200 text-[#000000] border-slate-500 font-black', style: { backgroundColor: '#e2e8f0', color: '#000000', borderColor: '#64748b', fontWeight: '900' } };
-      case 'manual_email': return { label: '✉️ Manual Email', color: 'bg-teal-200 text-[#013220] border-teal-500 font-black', style: { backgroundColor: '#ccfbf1', color: '#013220', borderColor: '#14b8a6', fontWeight: '900' } };
-      default: return { label: type ? type.replace(/_/g, ' ') : 'General', color: 'bg-slate-200 text-[#000000] border-slate-500 font-black', style: { backgroundColor: '#e2e8f0', color: '#000000', borderColor: '#64748b', fontWeight: '900' } };
+      case '30_day_reminder': return { label: '30-Day Reminder' };
+      case '20_day_reminder': return { label: '20-Day Reminder' };
+      case '15_day_reminder': return { label: '15-Day Reminder' };
+      case '10_day_reminder': return { label: '10-Day Reminder' };
+      case '5_day_reminder':  return { label: '5-Day Reminder' };
+      case '3_day_reminder':  return { label: '3-Day Reminder' };
+      case 'renewal_expired': return { label: 'Expiry Alert' };
+      case 'automation_toggle': return { label: 'Automation Toggle' };
+      case 'manual_email': return { label: 'Manual Email' };
+      default:
+        return { label: type ? type.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()) : 'General' };
     }
   };
 
@@ -358,10 +351,10 @@ export default function EmailAutomation() {
       </div>
 
       {/* Tabs */}
-      <div className="flex border-b border-surface-200 dark:border-surface-700 gap-2">
+      <div className="flex border-b border-surface-200 dark:border-surface-700 gap-2 overflow-x-auto pb-px">
         <button
           onClick={() => setActiveTab('email-logs')}
-          className={`px-4 py-2 text-sm font-semibold border-b-2 transition-all flex items-center gap-2 ${
+          className={`px-4 py-2 text-sm font-semibold border-b-2 transition-all flex items-center gap-2 whitespace-nowrap ${
             activeTab === 'email-logs'
               ? 'border-brand-500 text-brand-600 dark:text-brand-400'
               : 'border-transparent text-surface-500 hover:text-surface-800 dark:hover:text-surface-200'
@@ -375,7 +368,7 @@ export default function EmailAutomation() {
         </button>
         <button
           onClick={() => setActiveTab('action-logs')}
-          className={`px-4 py-2 text-sm font-semibold border-b-2 transition-all flex items-center gap-2 ${
+          className={`px-4 py-2 text-sm font-semibold border-b-2 transition-all flex items-center gap-2 whitespace-nowrap ${
             activeTab === 'action-logs'
               ? 'border-brand-500 text-brand-600 dark:text-brand-400'
               : 'border-transparent text-surface-500 hover:text-surface-800 dark:hover:text-surface-200'
@@ -387,10 +380,58 @@ export default function EmailAutomation() {
             {actionLogs.length}
           </span>
         </button>
+        {user?.role === 'super_admin' && (
+        <button
+          onClick={() => setActiveTab('templates')}
+          className={`px-4 py-2 text-sm font-semibold border-b-2 transition-all flex items-center gap-2 whitespace-nowrap ${
+            activeTab === 'templates'
+              ? 'border-brand-500 text-brand-600 dark:text-brand-400'
+              : 'border-transparent text-surface-500 hover:text-surface-800 dark:hover:text-surface-200'
+          }`}
+        >
+          <Palette className="w-4 h-4" />
+          Email Templates
+          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-500/15 text-purple-700 dark:text-purple-300 border border-purple-500/20">
+            Customizer
+          </span>
+        </button>
+        )}
+        {user?.role === 'super_admin' && (
+          <button
+            onClick={() => setActiveTab('sender-config')}
+            className={`px-4 py-2 text-sm font-semibold border-b-2 transition-all flex items-center gap-2 whitespace-nowrap ${
+              activeTab === 'sender-config'
+                ? 'border-brand-500 text-brand-600 dark:text-brand-400'
+                : 'border-transparent text-surface-500 hover:text-surface-800 dark:hover:text-surface-200'
+            }`}
+          >
+            <Sliders className="w-4 h-4" />
+            Outbound Sender &amp; SMTP
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/20">
+              Super Admin
+            </span>
+          </button>
+        )}
+        {(user?.role === 'super_admin' || user?.role === 'ceo') && (
+          <button
+            onClick={() => setActiveTab('timeline')}
+            className={`px-4 py-2 text-sm font-semibold border-b-2 transition-all flex items-center gap-2 whitespace-nowrap ${
+              activeTab === 'timeline'
+                ? 'border-brand-500 text-brand-600 dark:text-brand-400'
+                : 'border-transparent text-surface-500 hover:text-surface-800 dark:hover:text-surface-200'
+            }`}
+          >
+            <Clock className="w-4 h-4" />
+            Renewal Timeline
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-500/15 text-purple-700 dark:text-purple-300 border border-purple-500/20">
+              Super Admin • Max 5
+            </span>
+          </button>
+        )}
       </div>
 
       {/* Tab Content */}
-      {activeTab === 'email-logs' ? (
+      {activeTab === 'email-logs' && (
         <div className="space-y-4">
           {/* Controls & Filter Bar */}
           <div className="card p-4 bg-white/50 dark:bg-stone-900/40 border border-surface-200/60 dark:border-surface-700/40 backdrop-blur-xl rounded-2xl space-y-4 shadow-sm">
@@ -608,10 +649,7 @@ export default function EmailAutomation() {
                                       </div>
                                     </td>
                                     <td className="px-3 py-3 whitespace-nowrap">
-                                      <span
-                                        className={`px-2.5 py-1 rounded text-[11px] font-black border ${badge.color}`}
-                                        style={badge.style}
-                                      >
+                                      <span className="text-xs font-semibold text-surface-800 dark:text-surface-200">
                                         {badge.label}
                                       </span>
                                     </td>
@@ -731,7 +769,7 @@ export default function EmailAutomation() {
                                       </div>
                                     </td>
                                     <td className="px-3 py-3 whitespace-nowrap">
-                                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${badge.color}`}>
+                                      <span className="text-xs font-semibold text-surface-800 dark:text-surface-200">
                                         {badge.label}
                                       </span>
                                     </td>
@@ -807,7 +845,7 @@ export default function EmailAutomation() {
                               </div>
                             </td>
                             <td className="px-3 py-3 whitespace-nowrap">
-                              <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${badge.color}`}>
+                              <span className="text-xs font-semibold text-surface-800 dark:text-surface-200">
                                 {badge.label}
                               </span>
                             </td>
@@ -836,8 +874,10 @@ export default function EmailAutomation() {
             </div>
           )}
         </div>
-      ) : (
-        /* SCHEDULER ACTION LOGS TAB */
+      )}
+
+      {/* SCHEDULER ACTION LOGS TAB */}
+      {activeTab === 'action-logs' && (
         <div className="card shadow-md overflow-hidden bg-white/45 dark:bg-stone-900/25 border border-surface-200/50 dark:border-surface-700/30 backdrop-blur-xl rounded-2xl">
           <div className="p-4 border-b border-surface-200 dark:border-surface-700 bg-surface-50/20 dark:bg-surface-900/10">
             <h2 className="text-base font-bold text-surface-900 dark:text-white">Scheduler Actions Log</h2>
@@ -887,6 +927,21 @@ export default function EmailAutomation() {
             </table>
           </div>
         </div>
+      )}
+
+      {/* TEMPLATE STUDIO TAB */}
+      {activeTab === 'templates' && user?.role === 'super_admin' && (
+        <EmailTemplateStudio token={token} user={user} />
+      )}
+
+      {/* SENDER & SMTP CONFIG TAB */}
+      {activeTab === 'sender-config' && user?.role === 'super_admin' && (
+        <SenderConfigCard token={token} user={user} />
+      )}
+
+      {/* RENEWAL TIMELINE TAB (SUPER ADMIN) */}
+      {activeTab === 'timeline' && (
+        <ReminderTimelineManager token={token} user={user} />
       )}
 
       {/* Confirmation & Note Popup Modal */}

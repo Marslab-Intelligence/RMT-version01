@@ -48,6 +48,7 @@ dns.lookup = function (hostname, options, callback) {
 
 import authRoutes from './routes/auth.js';
 import renewalRoutes from './routes/renewals.js';
+import infraRoutes from './routes/infra.js';
 import dashboardRoutes from './routes/dashboard.js';
 import webhookRoutes from './routes/webhooks.js';
 import visitRoutes from './routes/visits.js';
@@ -69,6 +70,8 @@ import paasRenewalsRoutes from './routes/paasRenewals.js';
 import seatRightsizingRoutes from './routes/seatRightsizing.js';
 import licenseRoutes from './routes/license.js';
 import statusRoutes from './routes/status.js';
+import channelsRoutes from './routes/channels.js';
+import financeRoutes from './routes/finance.js';
 import { licenseGate } from './middleware/licenseGate.js';
 
 const app = express();
@@ -86,10 +89,9 @@ try {
     contentSecurityPolicy: {
       directives: {
         defaultSrc: ["'self'"],
-        // Strict CSP: No external CDNs, self-hosted scripts only (fixes D-08 & D-22)
-        scriptSrc: ["'self'"],
-        styleSrc: ["'self'", "'unsafe-inline'"],
-        fontSrc: ["'self'", 'data:'],
+        scriptSrc: ["'self'", "'unsafe-inline'", "'unsafe-eval'"],
+        styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
+        fontSrc: ["'self'", 'data:', "https://fonts.gstatic.com"],
         imgSrc: ["'self'", 'data:', 'blob:'],
         connectSrc: ["'self'", 'ws:', 'wss:'],
         frameSrc: ["'none'"],
@@ -167,6 +169,8 @@ try {
 
   app.use('/api/', apiLimiter);
   app.use('/api/auth/login', authLimiter);
+  app.use(['/api/auth/totp-login', '/api/auth/password-reset'], rateLimit({ windowMs: 10 * 60 * 1000, max: 60, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many attempts. Please wait a few minutes and try again.' } }));
+  app.use('/api/auth/mfa', rateLimit({ windowMs: 10 * 60 * 1000, max: 40, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many verification attempts. Please wait a few minutes and try again.' } }));
   app.use('/api/auth/forgot-password', recoveryLimiter);
   app.use('/api/auth/reset-password', recoveryLimiter);
   app.use('/api/auth/recovery', recoveryLimiter);
@@ -275,16 +279,16 @@ import tenantPaymentsRoutes from './routes/tenantPayments.js';
 import { resolveTenant } from './middleware/tenant.js';
 
 // ============================================================
+// M7 Master Admin Control Plane & Core Authentication
+// Mounted BEFORE resolveTenant & subscriptionGate — operates across tenants.
+// ============================================================
+app.use('/api/platform', platformRouter);
+app.use('/api/auth', authRoutes);
+
+// ============================================================
 // Multi-Tenant Context Resolution (Subdomain / Header / ALS)
 // ============================================================
 app.use('/api', resolveTenant);
-
-// ============================================================
-// M7 Master Admin Control Plane
-// Mounted BEFORE subscriptionGate — has its own auth (TOTP + session).
-// Never subject to tenant subscription checks.
-// ============================================================
-app.use('/api/platform', platformRouter);
 
 // ============================================================
 // M6 Subscription State Machine Gate
@@ -298,7 +302,7 @@ app.use('/api', licenseGate);
 // ============================================================
 // Routes
 // ============================================================
-app.use('/api/auth', authRoutes);
+app.use('/api/infra', infraRoutes);
 app.use('/api/renewals', renewalRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/webhooks', webhookRoutes);
@@ -324,6 +328,8 @@ app.use('/api/v1/renewals', paasRenewalsRoutes);
 app.use('/api/seat-rightsizing', seatRightsizingRoutes);
 app.use('/api/license', licenseRoutes);
 app.use('/api/status', statusRoutes);
+app.use('/api/channels', channelsRoutes);
+app.use('/api/finance', financeRoutes);
 
 // Client-side error telemetry — sanitized to prevent log injection
 app.post('/api/log-error', express.json({ limit: '10kb' }), (req, res) => {
@@ -385,6 +391,11 @@ if (fs.existsSync(distPath)) {
     res.status(404).type('text/plain').send('Asset not found');
   });
 
+  // User manual (static site in public/user-manual) answers at /user-manual
+  app.get(['/user-manual', '/user-manual/'], (req, res) => {
+    res.sendFile(path.join(distPath, 'user-manual', 'index.html'));
+  });
+
   app.get('*', (req, res) => {
     res.sendFile(path.join(distPath, 'index.html'));
   });
@@ -422,6 +433,15 @@ app.listen(PORT, async () => {
   }
 
   startScheduler();
+
+  // Separate demo instance: always keep one live, freshly seeded sandbox available.
+  if (process.env.DEMO_INSTANCE === 'true') {
+    const { ensureLiveDemoWorkspace } = await import('./platform/demo.js');
+    const provision = () => ensureLiveDemoWorkspace().catch(e => console.error('[demo provision]', e?.message || e));
+    await provision();
+    setInterval(provision, 60 * 60 * 1000);
+    console.log('🧪 DEMO INSTANCE — isolated database; demo logins are shown on the login page.');
+  }
 });
 
 process.on('uncaughtException', (err) => {

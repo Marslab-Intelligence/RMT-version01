@@ -264,13 +264,6 @@ router.get('/notification-center', authenticateToken, async (req, res) => {
       ORDER BY renewal_date ASC
     `, p);
 
-    const followupsDueTodayReq = db.query(`
-      SELECT id, unique_id, client_name, service, renewal_date, value, status, 'followup_today' as category
-      FROM renewals
-      WHERE is_deleted = false AND follow_up_status != 'Completed' AND (renewal_confirmation IS NULL OR renewal_confirmation != 'renewed') ${clause}
-      ORDER BY renewal_date ASC
-    `, p);
-
     const clientResponseReq = db.query(`
       SELECT id, unique_id, client_name, service, renewal_date, value, status, renewal_confirmation, 'client_response' as category
       FROM renewals
@@ -292,15 +285,14 @@ router.get('/notification-center', authenticateToken, async (req, res) => {
       ORDER BY value DESC
     `, p);
 
-    const [dueToday, overdue, followupsDueToday, clientResponse, quotePending, paymentPending] = await Promise.all([
-      dueTodayReq, overdueReq, followupsDueTodayReq, clientResponseReq, quotePendingReq, paymentPendingReq
+    const [dueToday, overdue, clientResponse, quotePending, paymentPending] = await Promise.all([
+      dueTodayReq, overdueReq, clientResponseReq, quotePendingReq, paymentPendingReq
     ]);
 
     res.json({
       categories: {
         dueToday: dueToday.rows.length,
         overdue: overdue.rows.length,
-        followupsDueToday: followupsDueToday.rows.length,
         clientResponse: clientResponse.rows.length,
         quotePending: quotePending.rows.length,
         paymentPending: paymentPending.rows.length
@@ -308,7 +300,6 @@ router.get('/notification-center', authenticateToken, async (req, res) => {
       items: {
         dueToday: dueToday.rows,
         overdue: overdue.rows,
-        followupsDueToday: followupsDueToday.rows,
         clientResponse: clientResponse.rows,
         quotePending: quotePending.rows,
         paymentPending: paymentPending.rows

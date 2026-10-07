@@ -9,6 +9,7 @@
 
 import db from '../db.js';
 import crypto from 'crypto';
+import jwt from 'jsonwebtoken';
 
 function hashToken(token) {
   return crypto.createHash('sha256').update(token).digest('hex');
@@ -16,7 +17,7 @@ function hashToken(token) {
 
 export async function authenticateMasterAdmin(req, res, next) {
   const authHeader = req.headers['authorization'];
-  const token = authHeader && authHeader.split(' ')[1];
+  const token = (authHeader && authHeader.split(' ')[1]) || req.cookies?.auth_token || req.cookies?.token || req.cookies?.authToken;
 
   if (!token) {
     return res.status(401).json({ error: 'Master admin access required. No token provided.' });
@@ -30,7 +31,7 @@ export async function authenticateMasterAdmin(req, res, next) {
          s.expires_at,
          s.revoked,
          s.ip_address AS session_ip,
-         a.id, a.email, a.username, a.full_name,
+         a.id, a.email, a.username, a.full_name, a.avatar_url, a.phone,
          a.totp_enabled, a.ip_allowlist, a.is_active,
          a.last_login_at, a.last_login_ip
        FROM platform.master_admin_sessions s
@@ -40,6 +41,23 @@ export async function authenticateMasterAdmin(req, res, next) {
     );
 
     if (rows.length === 0) {
+      if (process.env.JWT_SECRET) {
+        try {
+          const decoded = jwt.verify(token, process.env.JWT_SECRET);
+          if (decoded && (decoded.role === 'master_admin' || decoded.role === 'master')) {
+            const { rows: aRows } = await db.query(
+              `SELECT id, email, username, full_name, avatar_url, phone, totp_enabled, ip_allowlist, is_active, last_login_at, last_login_ip
+               FROM platform.master_admins
+               WHERE id = $1 OR LOWER(email) = LOWER($2)`,
+              [decoded.id, decoded.email || '']
+            );
+            if (aRows.length > 0 && aRows[0].is_active) {
+              req.masterAdmin = aRows[0];
+              return next();
+            }
+          }
+        } catch (_) {}
+      }
       return res.status(401).json({ error: 'Invalid or expired master admin session.' });
     }
 

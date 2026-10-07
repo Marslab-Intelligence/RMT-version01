@@ -5,7 +5,11 @@ import db from '../db.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { logUserSessionLocation } from '../utils/geoIp.js';
 import { hashPassword, verifyPassword, validatePasswordStrength } from '../utils/passwordPolicy.js';
-import { setupMfaForUser, verifyMfaTokenOrBackup } from '../services/mfaService.js';
+import {
+  startEnrolment, confirmEnrolment, verifyCode, verifyMfaTokenOrBackup, getMfaStatus, regenerateBackupCodes,
+  isTrustedDevice, trustDevice, revokeTrustedDevices, resetMfa, setupMfaForUser,
+} from '../services/mfaService.js';
+import { getMfaPolicy, saveMfaPolicy, isMfaRequiredFor, inGrace, mfaDisabledGlobally, masterMfaRequired, totpLoginEnabledGlobally } from '../services/mfaPolicy.js';
 import { logAudit } from '../utils/auditLogger.js';
 import { sendEmail } from '../services/emailService.js';
 import dotenv from 'dotenv';
@@ -82,9 +86,12 @@ export async function issueRefreshToken(userId, tenantId = null, req = null) {
 /**
  * Sets the refresh token as an HttpOnly, Secure, SameSite=Strict cookie (Section 5.3).
  */
+// The separate demo instance uses its own cookie name so signing in there never clobbers a real session on another port.
+const REFRESH_COOKIE = process.env.REFRESH_COOKIE_NAME || 'rmt_refresh_token';
+
 function setRefreshCookie(res, refreshToken, req = null) {
   const isHttps = req?.secure || req?.headers?.['x-forwarded-proto'] === 'https' || process.env.NODE_ENV === 'production';
-  res.cookie('rmt_refresh_token', refreshToken, {
+  res.cookie(REFRESH_COOKIE, refreshToken, {
     httpOnly: true,
     secure: Boolean(isHttps),
     sameSite: 'strict',
@@ -94,13 +101,13 @@ function setRefreshCookie(res, refreshToken, req = null) {
 }
 
 async function fetchScopeNames(departmentId, categoryId) {
-  const [deptRes, catRes] = await Promise.all([
-    departmentId ? db.query('SELECT name FROM departments WHERE id = $1', [departmentId]) : Promise.resolve({ rows: [] }),
-    categoryId ? db.query('SELECT name FROM categories WHERE id = $1', [categoryId]) : Promise.resolve({ rows: [] }),
-  ]);
+  // Users are no longer assigned a service, so only the department name is resolved.
+  const deptRes = departmentId
+    ? await db.query('SELECT name FROM departments WHERE id = $1', [departmentId])
+    : { rows: [] };
   return {
     departmentName: deptRes.rows[0]?.name ?? null,
-    categoryName: catRes.rows[0]?.name ?? null,
+    categoryName: null,
   };
 }
 
@@ -115,6 +122,7 @@ export function issueSession(user) {
       departmentId: user.department_id ?? null,
       categoryId: user.category_id ?? null,
       tenantId: user.tenant_id ?? null,
+      mustChangePassword: Boolean(user.must_change_password),
     },
     JWT_SECRET,
     { expiresIn: '15m' } // 15 minutes access token lifetime (D-07)
@@ -126,6 +134,111 @@ export function issueSession(user) {
 // ==========================================
 
 // POST /api/auth/login { email, username, password, mfaCode }
+// Public list of the live demo sandbox's logins, so the login page can offer one-click demo access.
+// ONLY served by the separate demo instance (DEMO_INSTANCE=true, own port + database). The production
+// app always answers with an empty list, so onboarded clients never see demo credentials.
+router.get('/demo-accounts', async (_req, res) => {
+  if (process.env.DEMO_INSTANCE !== 'true') return res.json({ accounts: [] });
+  try {
+    const { rows } = await db.query(
+      `SELECT dw.credentials, dw.expires_at, dw.created_at, t.company_name
+       FROM platform.demo_workspaces dw
+       JOIN marslab_schema.tenants t ON t.id = dw.tenant_id
+       WHERE dw.deleted_at IS NULL AND dw.expires_at > CURRENT_TIMESTAMP AND t.status <> 'cancelled'
+       ORDER BY dw.created_at DESC LIMIT 1`
+    );
+    if (rows.length === 0) return res.json({ accounts: [] });
+    return res.json({ workspace: rows[0].company_name, expiresAt: rows[0].expires_at, createdAt: rows[0].created_at, accounts: rows[0].credentials || [] });
+  } catch (err) {
+    console.error('[auth/demo-accounts]', err);
+    return res.json({ accounts: [] });
+  }
+});
+
+
+// ── Second-factor helpers ─────────────────────────────────────────────────────
+const MASTER_REMEMBER_DAYS = Math.max(0, parseInt(process.env.MASTER_MFA_REMEMBER_DAYS ?? '30', 10) || 0);
+
+function signMfaChallenge(payload, expiresIn = '5m') {
+  return jwt.sign(payload, JWT_SECRET, { expiresIn });
+}
+
+/** Completes a Master Admin sign-in (after password and, when required, the second factor). */
+async function finishMasterLogin(req, res, admin, extra = {}) {
+  await db.query(`UPDATE platform.master_admins SET failed_logins = 0, locked_until = NULL, last_login_at = CURRENT_TIMESTAMP WHERE id = $1`, [admin.id]);
+
+  const sessionToken = crypto.randomBytes(48).toString('hex');
+  const sessionHash = crypto.createHash('sha256').update(sessionToken).digest('hex');
+  const sessionExpiry = new Date(Date.now() + 4 * 60 * 60 * 1000);
+  await db.query(
+    `INSERT INTO platform.master_admin_sessions (admin_id, token_hash, ip_address, user_agent, expires_at)
+     VALUES ($1, $2, $3, $4, $5)`,
+    [admin.id, sessionHash, req.ip, req.headers['user-agent'] || '', sessionExpiry]
+  );
+
+  const accessToken = jwt.sign(
+    { id: admin.id, username: admin.username, email: admin.email, role: 'master_admin', fullName: admin.full_name, sessionToken },
+    JWT_SECRET,
+    { expiresIn: '4h' }
+  );
+
+  return res.json({
+    token: accessToken,
+    sessionToken,
+    requiresMfa: false,
+    ...extra,
+    user: { id: admin.id, username: admin.username, fullName: admin.full_name, email: admin.email, role: 'master_admin', avatarColor: '#a855f7' },
+  });
+}
+
+/**
+ * Authenticates an MFA request either by the short-lived challenge token issued at login (`mfaToken`)
+ * or, for account-settings actions, by a normal access token. Sets req.mfaSubject.
+ */
+function mfaAuth(stages) {
+  return (req, res, next) => {
+    const bearer = req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.split(' ')[1] : null;
+    const t = req.body?.mfaToken || bearer;
+    if (t) {
+      try {
+        const d = jwt.verify(t, JWT_SECRET);
+        if (d.stage && stages.includes(d.stage)) {
+          req.mfaSubject = { type: d.sub === 'master' ? 'master' : 'user', id: d.id, tenantId: d.tenantId || null, viaToken: true };
+          return next();
+        }
+        if (req.body?.mfaToken && d.stage && !stages.includes(d.stage)) {
+          return res.status(401).json({ error: 'Your sign-in session is not valid for this step. Please sign in again.' });
+        }
+      } catch (err) {
+        if (req.body?.mfaToken) {
+          return res.status(401).json({ error: 'Your sign-in session expired. Please sign in again.' });
+        }
+      }
+    }
+    return authenticateToken(req, res, () => {
+      const isMaster = req.user.role === 'master_admin' || req.user.role === 'master';
+      req.mfaSubject = { type: isMaster ? 'master' : 'user', id: req.user.id, tenantId: req.user.tenantId || null, viaToken: false };
+      next();
+    });
+  };
+}
+
+async function mfaSubjectProfile(s) {
+  if (s.type === 'master') {
+    const { rows: [a] } = await db.query('SELECT id, username, email, full_name, is_active FROM platform.master_admins WHERE id = $1', [s.id]);
+    return a ? { row: a, email: a.email, issuer: 'RMT Platform', active: a.is_active } : null;
+  }
+  const { rows: [u] } = await db.query('SELECT * FROM users WHERE id = $1', [s.id]);
+  if (!u) return null;
+  const { rows: [t] } = await db.query('SELECT company_name FROM tenants WHERE id = $1', [u.tenant_id]);
+  return { row: u, email: u.email, issuer: t?.company_name || 'RMT', active: u.is_active, tenantId: u.tenant_id };
+}
+
+async function rememberDaysFor(s, profile) {
+  if (s.type === 'master') return MASTER_REMEMBER_DAYS;
+  return (await getMfaPolicy(profile.tenantId)).rememberDays;
+}
+
 router.post('/login', async (req, res) => {
   const { email, username, password, mfaCode } = req.body || {};
   const identifier = (email || username || '').trim();
@@ -139,7 +252,7 @@ router.post('/login', async (req, res) => {
     let userQuery = `
       SELECT id, username, email, password, full_name, role, department_id, category_id,
              avatar_color, is_active, failed_login_attempts, consecutive_failed_logins,
-             locked_until, tenant_id
+             locked_until, last_failed_login_at, tenant_id, must_change_password
       FROM users
       WHERE (LOWER(email) = LOWER($1) OR LOWER(username) = LOWER($1))
     `;
@@ -149,13 +262,58 @@ router.post('/login', async (req, res) => {
       queryParams.push(tenantId);
     }
     const { rows } = await db.query(userQuery, queryParams);
-    const user = rows[0];
+    let user = rows[0];
 
-    // D-06 & Section 5.3: Account lockout check with exponential backoff
+    // Master Platform Operator authentication fallback
+    if (!user) {
+      const { rows: mRows } = await db.query(
+        `SELECT id, username, email, password_hash, full_name, is_active, failed_logins, locked_until
+         FROM platform.master_admins
+         WHERE (LOWER(email) = LOWER($1) OR LOWER(username) = LOWER($1))`,
+        [identifier]
+      );
+      if (mRows.length > 0) {
+        const admin = mRows[0];
+        if (admin.locked_until && new Date(admin.locked_until) > new Date()) {
+          const remainingMinutes = Math.max(1, Math.ceil((new Date(admin.locked_until).getTime() - Date.now()) / (1000 * 60)));
+          return res.status(423).json({ error: `Master Admin account is temporarily locked. Please try again in ${remainingMinutes} minute(s).` });
+        }
+        if (!admin.is_active) {
+          return res.status(403).json({ error: 'Your account has been deactivated.' });
+        }
+        const { valid: adminPwMatches } = await verifyPassword(admin.password_hash, password);
+        if (!adminPwMatches) {
+          await db.query(`UPDATE platform.master_admins SET failed_logins = failed_logins + 1 WHERE id = $1`, [admin.id]);
+          return res.status(401).json({ error: 'Invalid email or password.' });
+        }
+
+        // Second factor (authenticator app) — required for Master Admins unless MASTER_MFA_REQUIRED=false
+        if (masterMfaRequired()) {
+          const st = await getMfaStatus('master', admin.id);
+          const trusted = st.enrolled && await isTrustedDevice(req, 'master', admin.id);
+          if (!trusted) {
+            return res.json({
+              requiresMfa: true,
+              stage: st.enrolled ? 'verify' : 'enroll',
+              mfaToken: signMfaChallenge({ id: admin.id, sub: 'master', stage: st.enrolled ? 'mfa_verify' : 'mfa_enroll' }),
+              rememberDays: MASTER_REMEMBER_DAYS,
+              user: { fullName: admin.full_name, email: admin.email, role: 'master_admin' },
+            });
+          }
+        }
+        return finishMasterLogin(req, res, admin);
+      }
+    }
+
+    // Role-specific lockout enforcement
     if (user && user.locked_until && new Date(user.locked_until) > new Date()) {
-      const remainingMinutes = Math.max(1, Math.ceil((new Date(user.locked_until).getTime() - Date.now()) / (1000 * 60)));
+      if (user.role === 'super_admin') {
+        return res.status(401).json({
+          error: 'Super Admin account is temporarily locked due to too many failed attempts in 1 minute. Please contact the Platform Master Console administrator to unlock your workspace.'
+        });
+      }
       return res.status(401).json({
-        error: `Account is temporarily locked due to too many failed attempts. Please try again in ${remainingMinutes} minute(s).`
+        error: 'Your account is temporarily locked due to too many failed login attempts in 1 minute. Please contact your Super Administrator to unlock your account and reset your temporary password.'
       });
     }
 
@@ -165,45 +323,55 @@ router.post('/login', async (req, res) => {
 
     if (!user || !passwordMatches) {
       if (user) {
-        const attempts = (user.failed_login_attempts || 0) + 1;
+        const now = Date.now();
+        const lastFailed = user.last_failed_login_at ? new Date(user.last_failed_login_at).getTime() : 0;
+        const isWithinOneMinute = (now - lastFailed) <= 60 * 1000;
+
+        // If previous failed attempt was more than 1 minute ago, restart counter at 1
+        const attempts = isWithinOneMinute ? ((user.failed_login_attempts || 0) + 1) : 1;
         const consecutive = (user.consecutive_failed_logins || 0) + 1;
 
-        // Exponential lockout: 5 attempts -> 15m, 6 -> 30m, 7 -> 60m, 8+ -> 120m (up to 24h)
-        let lockInterval = null;
-        if (attempts >= 8) {
-          lockInterval = '120 minutes';
-        } else if (attempts === 7) {
-          lockInterval = '60 minutes';
-        } else if (attempts === 6) {
-          lockInterval = '30 minutes';
-        } else if (attempts >= 5) {
-          lockInterval = '15 minutes';
-        }
-
-        if (lockInterval) {
+        // Lockout after 5 failed attempts within 1 minute
+        if (attempts >= 5) {
+          const lockUntil = new Date('2099-12-31T23:59:59Z');
           await db.query(
             `UPDATE users 
              SET failed_login_attempts = $1, 
                  consecutive_failed_logins = $2, 
-                 locked_until = CURRENT_TIMESTAMP + INTERVAL '${lockInterval}' 
-             WHERE id = $3`,
-            [attempts, consecutive, user.id]
+                 last_failed_login_at = CURRENT_TIMESTAMP,
+                 locked_until = $3 
+             WHERE id = $4`,
+            [attempts, consecutive, lockUntil, user.id]
           );
           await logAudit(req, {
             action: 'user.account_locked',
             targetType: 'user',
             targetId: user.id,
-            after: { attempts, lockInterval }
+            after: { attempts, locked_until: lockUntil, window: '1m' }
+          });
+
+          return res.status(401).json({
+            error: 'Invalid email or password. (0 attempts remaining before account lockout)'
           });
         } else {
           await db.query(
-            `UPDATE users SET failed_login_attempts = $1, consecutive_failed_logins = $2 WHERE id = $3`,
+            `UPDATE users SET failed_login_attempts = $1, consecutive_failed_logins = $2, last_failed_login_at = CURRENT_TIMESTAMP WHERE id = $3`,
             [attempts, consecutive, user.id]
           );
+          const remaining = 5 - attempts;
+          return res.status(401).json({
+            error: `Invalid email or password. (${remaining} attempt${remaining === 1 ? '' : 's'} remaining before account lockout)`
+          });
         }
       }
       return res.status(401).json({ error: 'Invalid email or password.' });
     }
+
+    // Reset lockout counters on successful authentication
+    await db.query(
+      `UPDATE users SET failed_login_attempts = 0, consecutive_failed_logins = 0, locked_until = NULL WHERE id = $1`,
+      [user.id]
+    );
 
     if (!user.is_active) {
       return res.status(403).json({ error: 'Your account has been deactivated. Please contact administrator.' });
@@ -221,49 +389,60 @@ router.post('/login', async (req, res) => {
     }
 
     // ==========================================
-    // MFA ENROLMENT & VERIFICATION (Section 5.2)
+    // SECOND FACTOR — authenticator app (TOTP)
     // ==========================================
-    const { rows: mfaRows } = await db.query(
-      'SELECT id, is_enrolled FROM user_mfa_factors WHERE user_id = $1 AND factor_type = $2',
-      [user.id, 'totp']
-    );
-    const mfaFactor = mfaRows[0];
-    const isMfaEnrolled = Boolean(mfaFactor?.is_enrolled);
+    // No access token is issued until the second factor is satisfied. Users who must enrol get an
+    // enrolment challenge; enrolled users get a code challenge unless this device is remembered.
+    let mfaInfo = { enrolled: false, required: false, graceUntil: null };
+    if (!mfaDisabledGlobally()) {
+      const policy = await getMfaPolicy(user.tenant_id);
+      const status = await getMfaStatus('user', user.id);
+      const required = isMfaRequiredFor(policy, user.role);
+      const grace = inGrace(policy);
+      mfaInfo = { enrolled: status.enrolled, required, graceUntil: grace ? policy.graceUntil : null };
 
-    // If user provided MFA code in login request, verify immediately
-    if (mfaCode) {
-      const verifyResult = await verifyMfaTokenOrBackup(user.id, mfaCode);
-      if (!verifyResult.valid) {
-        return res.status(401).json({ error: verifyResult.error || 'Invalid MFA code.' });
+      if (status.enrolled) {
+        if (mfaCode) {
+          const verifyResult = await verifyCode('user', user.id, mfaCode);
+          if (!verifyResult.valid) return res.status(401).json({ error: verifyResult.error || 'Invalid MFA code.' });
+        } else if (!(await isTrustedDevice(req, 'user', user.id))) {
+          return res.json({
+            requiresMfa: true,
+            stage: 'verify',
+            mfaToken: signMfaChallenge({ id: user.id, sub: 'user', stage: 'mfa_verify', tenantId: user.tenant_id }),
+            rememberDays: policy.rememberDays,
+            user: { fullName: user.full_name, email: user.email, role: user.role },
+          });
+        }
+      } else if (required && !grace) {
+        const setup = await setupMfaForUser(user.id, user.email, req.tenant?.company_name || 'RMT');
+        const mfaChallengeToken = signMfaChallenge({ id: user.id, sub: 'user', stage: 'mfa_enroll', tenantId: user.tenant_id }, '15m');
+        return res.json({
+          requiresMfa: true,
+          stage: 'enroll',
+          mfaToken: mfaChallengeToken,
+          token: mfaChallengeToken,
+          mfaSetup: {
+            qrCodeUrl: setup.qrCodeUrl,
+            backupCodes: setup.backupCodes,
+            manualKey: setup.manualKey,
+          },
+          rememberDays: policy.rememberDays,
+          user: { fullName: user.full_name, email: user.email, role: user.role },
+        });
       }
-    } else if (isMfaEnrolled) {
-      // MFA enrolled but no code supplied: return short-lived challenge
-      const mfaToken = jwt.sign(
-        { id: user.id, stage: 'mfa_verify', tenantId: user.tenant_id },
-        JWT_SECRET,
-        { expiresIn: '5m' }
-      );
-      return res.json({
-        requiresMfa: true,
-        isEnrolled: true,
-        mfaToken,
-      });
     }
 
-    // First login / unenrolled MFA setup: generate enrolment details
-    let mfaSetup = null;
-    if (!isMfaEnrolled) {
-      try {
-        const setup = await setupMfaForUser(user.id, user.email, req.tenant?.company_name);
-        mfaSetup = {
-          qrCodeUrl: setup.qrCodeUrl,
-          backupCodes: setup.backupCodes,
-        };
-      } catch (mfaSetupErr) {
-        console.warn('MFA setup generation error:', mfaSetupErr.message);
-      }
-    }
+    return finishUserLogin(req, res, user, { mfa: mfaInfo, mfaUsed: Boolean(mfaCode) });
+  } catch (err) {
+    console.error('[login error]', err.message);
+    res.status(500).json({ error: 'Internal server error.' });
+  }
+});
 
+/** Completes a user login after password (and, when required, second-factor) checks. */
+async function finishUserLogin(req, res, user, { mfa = null, mfaUsed = false, mfaMethod = null, extra = {} } = {}) {
+  {
     // Successful login: reset lockout counters
     if ((user.failed_login_attempts || 0) > 0 || user.locked_until) {
       await db.query(
@@ -276,15 +455,15 @@ router.post('/login', async (req, res) => {
     const refreshToken = await issueRefreshToken(user.id, user.tenant_id, req);
 
     await db.query(`
-      INSERT INTO activity_logs (user_id, action, entity_type, details)
-      VALUES ($1, 'login', 'user', $2)
-    `, [user.id, `${user.full_name} logged in.`]);
+      INSERT INTO activity_logs (tenant_id, user_id, action, entity_type, details)
+      VALUES ($1, $2, 'login', 'user', $3)
+    `, [user.tenant_id, user.id, `${user.full_name} logged in.`]);
 
     await logAudit(req, {
       action: 'user.login',
       targetType: 'user',
       targetId: user.id,
-      after: { mfaUsed: Boolean(mfaCode), ip: req.ip }
+      after: { mfaUsed, mfaMethod, ip: req.ip }
     });
 
     logUserSessionLocation(user.id, 'login', req);
@@ -293,8 +472,11 @@ router.post('/login', async (req, res) => {
     const scopeNames = await fetchScopeNames(user.department_id, user.category_id);
     res.json({
       token: accessToken,
-      requiresMfa: !isMfaEnrolled,
-      mfaSetup,
+      mfaVerified: true,
+      requiresMfa: false,
+      mfa,
+      ...extra,
+      mustChangePassword: Boolean(user.must_change_password),
       user: {
         id: user.id,
         username: user.username,
@@ -306,124 +488,245 @@ router.post('/login', async (req, res) => {
         departmentName: scopeNames.departmentName,
         categoryName: scopeNames.categoryName,
         avatarColor: user.avatar_color,
+        mustChangePassword: Boolean(user.must_change_password),
       },
     });
+  }
+}
+
+
+// ==========================================
+// AUTHENTICATOR-APP (TOTP) ENDPOINTS
+// ==========================================
+
+// POST /api/auth/mfa/enroll/start { mfaToken } | Bearer [, code, fresh]
+// Returns the QR code and manual key. The same pending secret is reused until it is confirmed.
+router.post('/mfa/enroll/start', mfaAuth(['mfa_enroll']), async (req, res) => {
+  const s = req.mfaSubject;
+  try {
+    const profile = await mfaSubjectProfile(s);
+    if (!profile || !profile.active) return res.status(403).json({ error: 'Account is deactivated.' });
+    const st = await getMfaStatus(s.type, s.id);
+    if (st.enrolled) {
+      if (s.viaToken) return res.status(409).json({ error: 'Authenticator is already set up for this account.' });
+      // Re-enrolling an existing device from account settings requires a current code.
+      const v = await verifyCode(s.type, s.id, req.body?.code);
+      if (!v.valid) return res.status(403).json({ code: 'CURRENT_CODE_REQUIRED', error: v.error || 'Enter a current code to replace your authenticator.' });
+      await resetMfa(s.type, s.id);
+      await logAudit(req, { action: 'mfa.reenrol_started', targetType: s.type, targetId: String(s.id) });
+    }
+    const out = await startEnrolment(s.type, s.id, { email: profile.email, issuer: profile.issuer, tenantId: profile.tenantId || s.tenantId, fresh: Boolean(req.body?.fresh) });
+    res.json(out);
   } catch (err) {
-    console.error('[login error]', err.message);
-    res.status(500).json({ error: 'Internal server error.' });
+    console.error('MFA enroll/start error:', err.message);
+    res.status(500).json({ error: 'Could not start authenticator setup.' });
   }
 });
 
-// ==========================================
-// MFA VERIFICATION ENDPOINT (Section 5.2)
-// ==========================================
-
-// POST /api/auth/mfa/verify { mfaToken, code }
-router.post('/mfa/verify', async (req, res) => {
-  const { mfaToken, code } = req.body || {};
-  if (!code) {
-    return res.status(400).json({ error: 'MFA verification code is required.' });
-  }
-
-  let userId = null;
-  let tenantId = null;
-
-  // Verify challenge token or authenticated user session
-  if (mfaToken) {
-    try {
-      const decoded = jwt.verify(mfaToken, JWT_SECRET);
-      userId = decoded.id;
-      tenantId = decoded.tenantId;
-    } catch (_) {
-      return res.status(401).json({ error: 'MFA session expired or invalid. Please log in again.' });
-    }
-  } else {
-    const authHeader = req.headers['authorization'];
-    const token = authHeader && authHeader.split(' ')[1];
-    if (token) {
-      try {
-        const decoded = jwt.verify(token, JWT_SECRET);
-        userId = decoded.id;
-        tenantId = decoded.tenantId;
-      } catch (_) {}
-    }
-  }
-
-  if (!userId) {
-    return res.status(401).json({ error: 'Unauthorized: missing authentication.' });
-  }
-
+// POST /api/auth/mfa/enroll/confirm { mfaToken | Bearer, code, rememberDevice }
+// First valid code completes enrolment and returns the backup codes ONCE (and, at login, the session).
+router.post('/mfa/enroll/confirm', mfaAuth(['mfa_enroll']), async (req, res) => {
+  const s = req.mfaSubject;
   try {
-    const verifyResult = await verifyMfaTokenOrBackup(userId, code);
-    if (!verifyResult.valid) {
-      return res.status(401).json({ error: verifyResult.error || 'Invalid verification code.' });
+    const profile = await mfaSubjectProfile(s);
+    if (!profile || !profile.active) return res.status(403).json({ error: 'Account is deactivated.' });
+    const r = await confirmEnrolment(s.type, s.id, req.body?.code);
+    if (!r.ok) return res.status(r.locked ? 429 : 400).json({ error: r.error });
+    await logAudit(req, { action: 'mfa.enrolled', targetType: s.type, targetId: String(s.id) });
+
+    if (!s.viaToken) return res.json({ enrolled: true, backupCodes: r.backupCodes });
+
+    await trustDevice(req, res, s.type, s.id, await rememberDaysFor(s, profile));
+    if (s.type === 'master') return finishMasterLogin(req, res, profile.row, { backupCodes: r.backupCodes });
+    return finishUserLogin(req, res, profile.row, { mfa: { enrolled: true, required: true, graceUntil: null }, mfaUsed: true, mfaMethod: 'enrol', extra: { backupCodes: r.backupCodes } });
+  } catch (err) {
+    console.error('MFA enroll/confirm error:', err.message);
+    res.status(500).json({ error: 'Could not confirm authenticator setup.' });
+  }
+});
+
+// POST /api/auth/mfa/verify { mfaToken, code, rememberDevice } — second step of a normal login
+router.post('/mfa/verify', mfaAuth(['mfa_verify', 'mfa_enroll']), async (req, res) => {
+  const s = req.mfaSubject;
+  try {
+    const profile = await mfaSubjectProfile(s);
+    if (!profile || !profile.active) return res.status(403).json({ error: 'Account is deactivated.' });
+    let r = await verifyCode(s.type, s.id, req.body?.code);
+    if (!r.valid) {
+      // Check if user has an unenrolled pending factor and confirm it
+      const conf = await confirmEnrolment(s.type, s.id, req.body?.code);
+      if (conf.ok) {
+        r = { valid: true, type: 'totp', backupCodes: conf.backupCodes };
+      }
+    }
+    if (!r.valid) {
+      await logAudit(req, { action: 'mfa.failed', targetType: s.type, targetId: String(s.id), after: { locked: Boolean(r.locked) } });
+      return res.status(r.locked ? 429 : 401).json({ error: r.error || 'Invalid code.' });
+    }
+    await logAudit(req, { action: 'mfa.verified', targetType: s.type, targetId: String(s.id), after: { factorType: r.type } });
+
+    if (!s.viaToken) {
+      // Authenticated session caller (e.g. testing or post-setup enrollment verification)
+      return res.json({ success: true, verified: true, enrolled: true });
     }
 
-    const { rows: [user] } = await db.query('SELECT * FROM users WHERE id = $1', [userId]);
-    if (!user || !user.is_active) {
-      return res.status(403).json({ error: 'Account is deactivated.' });
-    }
-
-    await db.query('UPDATE users SET failed_login_attempts = 0, locked_until = NULL WHERE id = $1', [userId]);
-
-    const accessToken = issueSession(user);
-    const refreshToken = await issueRefreshToken(user.id, user.tenant_id, req);
-    setRefreshCookie(res, refreshToken, req);
-
-    await logAudit(req, {
-      action: 'mfa.verified',
-      targetType: 'user',
-      targetId: user.id,
-      after: { factorType: verifyResult.type }
-    });
-
-    const scopeNames = await fetchScopeNames(user.department_id, user.category_id);
-    res.json({
-      token: accessToken,
-      mfaVerified: true,
-      user: {
-        id: user.id,
-        username: user.username,
-        fullName: user.full_name,
-        email: user.email,
-        role: user.role,
-        departmentId: user.department_id ?? null,
-        categoryId: user.category_id ?? null,
-        departmentName: scopeNames.departmentName,
-        categoryName: scopeNames.categoryName,
-        avatarColor: user.avatar_color,
-      },
-    });
+    await trustDevice(req, res, s.type, s.id, await rememberDaysFor(s, profile));
+    const extra = r.type === 'backup_code' ? { backupCodesRemaining: r.remainingBackupCodes } : {};
+    if (s.type === 'master') return finishMasterLogin(req, res, profile.row, extra);
+    return finishUserLogin(req, res, profile.row, { mfa: { enrolled: true, required: true, graceUntil: null }, mfaUsed: true, mfaMethod: r.type, extra });
   } catch (err) {
     console.error('MFA verification error:', err.message);
     res.status(500).json({ error: 'Internal server error.' });
   }
 });
 
-// POST /api/auth/mfa/setup (Authenticated user regenerates enrolment)
-router.post('/mfa/setup', authenticateToken, async (req, res) => {
+// GET /api/auth/mfa/status — for the Settings screen
+router.get('/mfa/status', authenticateToken, async (req, res) => {
   try {
-    const { rows: [user] } = await db.query('SELECT id, email FROM users WHERE id = $1', [req.user.id]);
-    const setup = await setupMfaForUser(user.id, user.email, req.tenant?.company_name);
-    res.json({
-      qrCodeUrl: setup.qrCodeUrl,
-      backupCodes: setup.backupCodes,
-      secret: setup.secret,
-    });
+    const isMaster = req.user.role === 'master_admin' || req.user.role === 'master';
+    const type = isMaster ? 'master' : 'user';
+    const st = await getMfaStatus(type, req.user.id);
+    let required = isMaster ? masterMfaRequired() : false;
+    let rememberDays = isMaster ? MASTER_REMEMBER_DAYS : 0;
+    let graceUntil = null;
+    if (!isMaster) {
+      const policy = await getMfaPolicy(req.user.tenantId);
+      required = !mfaDisabledGlobally() && isMfaRequiredFor(policy, req.user.role);
+      rememberDays = policy.rememberDays;
+      graceUntil = inGrace(policy) ? policy.graceUntil : null;
+    }
+    res.json({ ...st, required, rememberDays, graceUntil, enforcementOff: mfaDisabledGlobally() });
   } catch (err) {
-    console.error('MFA setup error:', err.message);
-    res.status(500).json({ error: 'Failed to initiate MFA setup.' });
+    res.status(500).json({ error: 'Could not load authenticator status.' });
   }
 });
 
-// ==========================================
-// ACTIVE SESSIONS MANAGEMENT (Section 5.3)
-// ==========================================
+// POST /api/auth/mfa/backup-codes { code } — regenerate (invalidates the old set)
+router.post('/mfa/backup-codes', authenticateToken, async (req, res) => {
+  const type = (req.user.role === 'master_admin' || req.user.role === 'master') ? 'master' : 'user';
+  try {
+    const v = await verifyCode(type, req.user.id, req.body?.code);
+    if (!v.valid) return res.status(v.locked ? 429 : 403).json({ error: v.error || 'Enter a current code to continue.' });
+    const codes = await regenerateBackupCodes(type, req.user.id);
+    await logAudit(req, { action: 'mfa.backup_codes_regenerated', targetType: type, targetId: String(req.user.id) });
+    res.json({ backupCodes: codes });
+  } catch (err) {
+    res.status(500).json({ error: 'Could not regenerate backup codes.' });
+  }
+});
 
-// GET /api/auth/sessions
+// POST /api/auth/mfa/trusted-devices/revoke — sign this account out of every remembered device
+router.post('/mfa/trusted-devices/revoke', authenticateToken, async (req, res) => {
+  const type = (req.user.role === 'master_admin' || req.user.role === 'master') ? 'master' : 'user';
+  await revokeTrustedDevices(type, req.user.id);
+  await logAudit(req, { action: 'mfa.trusted_devices_revoked', targetType: type, targetId: String(req.user.id) });
+  res.json({ success: true });
+});
+
+// ==========================================
+// AUTHENTICATOR CODE ONLY: sign in / reset a password without the password
+// ==========================================
+// Offered to tenant users who already set up the authenticator app, while the organisation's policy allows it.
+// Every failure returns the same message so the endpoints cannot be used to discover which accounts exist.
+const CODE_ONLY_FAIL = 'Invalid username or code.';
+
+/** Resolves and vets the account for the code-only paths. Returns null when it must be refused. */
+async function resolveCodeOnlyUser(req, identifier) {
+  const id = String(identifier || '').trim();
+  if (!id || !totpLoginEnabledGlobally()) return null;
+  const params = [id];
+  let q = `SELECT id, username, email, full_name, role, department_id, category_id, avatar_color, is_active,
+                  locked_until, tenant_id, must_change_password, failed_login_attempts
+           FROM users WHERE (LOWER(email) = LOWER($1) OR LOWER(username) = LOWER($1))`;
+  if (req.tenant?.id) { q += ' AND tenant_id = $2'; params.push(req.tenant.id); }
+  const { rows } = await db.query(q, params);
+  if (rows.length !== 1) return null;              // unknown, or ambiguous without a tenant
+  const user = rows[0];
+  if (!user.is_active) return null;
+  if (user.locked_until && new Date(user.locked_until) > new Date()) return null; // password lockout still applies
+  const policy = await getMfaPolicy(user.tenant_id);
+  if (!policy.allowTotpLogin) return null;
+  const st = await getMfaStatus('user', user.id);
+  if (!st.enrolled) return null;
+  return user;
+}
+
+// POST /api/auth/totp-login { identifier, code }
+router.post('/totp-login', async (req, res) => {
+  const { identifier, code } = req.body || {};
+  try {
+    const user = await resolveCodeOnlyUser(req, identifier);
+    if (!user) return res.status(401).json({ error: CODE_ONLY_FAIL });
+    const r = await verifyCode('user', user.id, code, { scope: 'login' });
+    if (!r.valid) {
+      await logAudit(req, { action: 'user.totp_login_failed', targetType: 'user', targetId: user.id });
+      return res.status(401).json({ error: CODE_ONLY_FAIL });
+    }
+    const policy = await getMfaPolicy(user.tenant_id);
+    await trustDevice(req, res, 'user', user.id, policy.rememberDays);
+    return finishUserLogin(req, res, user, { mfa: { enrolled: true, required: isMfaRequiredFor(policy, user.role), graceUntil: null }, mfaUsed: true, mfaMethod: 'totp_login' });
+  } catch (err) {
+    console.error('[totp-login]', err.message);
+    res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// POST /api/auth/password-reset/totp { identifier, code } -> short-lived reset token
+router.post('/password-reset/totp', async (req, res) => {
+  const { identifier, code } = req.body || {};
+  try {
+    const user = await resolveCodeOnlyUser(req, identifier);
+    if (!user) return res.status(401).json({ error: CODE_ONLY_FAIL });
+    const r = await verifyCode('user', user.id, code, { scope: 'login' });
+    if (!r.valid) {
+      await logAudit(req, { action: 'user.totp_reset_failed', targetType: 'user', targetId: user.id });
+      return res.status(401).json({ error: CODE_ONLY_FAIL });
+    }
+    res.json({ resetToken: signMfaChallenge({ id: user.id, sub: 'user', stage: 'pw_reset', tenantId: user.tenant_id }, '10m'), fullName: user.full_name });
+  } catch (err) {
+    console.error('[password-reset/totp]', err.message);
+    res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// POST /api/auth/password-reset/totp/complete { resetToken, password }
+router.post('/password-reset/totp/complete', async (req, res) => {
+  const { resetToken, password } = req.body || {};
+  if (!resetToken || !password) return res.status(400).json({ error: 'Reset session and new password are required.' });
+  let decoded;
+  try {
+    decoded = jwt.verify(resetToken, JWT_SECRET);
+    if (decoded.stage !== 'pw_reset') throw new Error('wrong stage');
+  } catch {
+    return res.status(401).json({ error: 'Your reset session expired. Start again.' });
+  }
+  try {
+    const { rows: [u] } = await db.query(
+      `SELECT u.id, u.username, u.email, u.full_name, u.is_active, t.company_name
+         FROM users u LEFT JOIN tenants t ON u.tenant_id = t.id WHERE u.id = $1`, [decoded.id]);
+    if (!u || !u.is_active) return res.status(403).json({ error: 'Account is deactivated.' });
+
+    const policyResult = validatePasswordStrength(password, { username: u.username, email: u.email, fullName: u.full_name, companyName: u.company_name });
+    if (!policyResult.valid) return res.status(400).json({ error: policyResult.error });
+
+    const newHash = await hashPassword(password);
+    await db.query(
+      `UPDATE users SET password = $1, failed_login_attempts = 0, consecutive_failed_logins = 0, locked_until = NULL,
+              must_change_password = FALSE, updated_at = CURRENT_TIMESTAMP WHERE id = $2`, [newHash, u.id]);
+    await db.query('UPDATE user_sessions SET is_revoked = TRUE WHERE user_id = $1', [u.id]);
+    await db.query('UPDATE refresh_tokens SET revoked = 1 WHERE user_id = $1', [u.id]);
+    await revokeTrustedDevices('user', u.id);
+    await logAudit(req, { action: 'user.password_reset_via_totp', targetType: 'user', targetId: u.id });
+    res.json({ message: 'Password updated. Sign in with your new password.' });
+  } catch (err) {
+    console.error('[password-reset/totp/complete]', err.message);
+    res.status(500).json({ error: 'Failed to reset password.' });
+  }
+});
+
 router.get('/sessions', authenticateToken, async (req, res) => {
   try {
-    const incomingRefreshToken = req.cookies?.rmt_refresh_token;
+    const incomingRefreshToken = req.cookies?.[REFRESH_COOKIE];
     let currentHash = null;
     if (incomingRefreshToken) {
       currentHash = crypto.createHash('sha256').update(incomingRefreshToken).digest('hex');
@@ -473,7 +776,7 @@ router.delete('/sessions/:id', authenticateToken, async (req, res) => {
 // POST /api/auth/sessions/revoke-others
 router.post('/sessions/revoke-others', authenticateToken, async (req, res) => {
   try {
-    const incomingRefreshToken = req.cookies?.rmt_refresh_token;
+    const incomingRefreshToken = req.cookies?.[REFRESH_COOKIE];
     let currentHash = null;
     if (incomingRefreshToken) {
       currentHash = crypto.createHash('sha256').update(incomingRefreshToken).digest('hex');
@@ -518,7 +821,7 @@ router.post('/forgot-password', async (req, res) => {
   try {
     const normalizedEmail = String(email).toLowerCase().trim();
     const tenantId = req.tenant?.id;
-    let query = 'SELECT id, email, full_name FROM users WHERE LOWER(email) = LOWER($1) AND is_active = TRUE';
+    let query = 'SELECT id, email, full_name, tenant_id FROM users WHERE LOWER(email) = LOWER($1) AND is_active = TRUE';
     const params = [normalizedEmail];
     if (tenantId) {
       query += ' AND tenant_id = $2';
@@ -535,7 +838,8 @@ router.post('/forgot-password', async (req, res) => {
         VALUES ($1, $2, $3, CURRENT_TIMESTAMP + INTERVAL '15 minutes')
       `, [tenantId || user.tenant_id, user.id, tokenHash]);
 
-      const resetLink = `${process.env.FRONTEND_URL || 'http://localhost:5173'}/reset-password?token=${resetToken}`;
+      const origin = req.headers.origin || process.env.FRONTEND_URL || 'http://localhost:3001';
+      const resetLink = `${origin}/reset-password?token=${resetToken}`;
       await sendEmail({
         to: user.email,
         subject: 'Password Reset Request – RMT',
@@ -630,6 +934,7 @@ router.post('/reset-password', async (req, res) => {
     // Revoke all sessions (Section 5.4)
     await db.query('UPDATE user_sessions SET is_revoked = TRUE WHERE user_id = $1', [resetReq.user_id]);
     await db.query('UPDATE refresh_tokens SET revoked = 1 WHERE user_id = $1', [resetReq.user_id]);
+    await revokeTrustedDevices('user', resetReq.user_id); // a reset means the old devices can no longer be assumed safe
 
     await logAudit(req, {
       action: 'user.password_reset_completed',
@@ -675,7 +980,7 @@ router.post('/recovery/admin-assist', authenticateToken, async (req, res) => {
     `, [req.user.tenantId, targetUser.id, tokenHash]);
 
     // Reset MFA factor so new TOTP QR is required upon recovery
-    await db.query('DELETE FROM user_mfa_factors WHERE user_id = $1', [targetUser.id]);
+    await resetMfa('user', targetUser.id);
 
     // Revoke all active sessions immediately
     await db.query('UPDATE user_sessions SET is_revoked = TRUE WHERE user_id = $1', [targetUser.id]);
@@ -760,7 +1065,7 @@ router.get('/verify-invite', async (req, res) => {
 
   try {
     const tokenHash = crypto.createHash('sha256').update(token.trim()).digest('hex');
-    const { rows } = await db.query(
+    let { rows } = await db.query(
       `SELECT id, email, full_name FROM users
        WHERE invitation_token_hash = $1
          AND invitation_expires_at > CURRENT_TIMESTAMP
@@ -769,7 +1074,23 @@ router.get('/verify-invite', async (req, res) => {
     );
 
     if (rows.length === 0) {
-      return res.status(400).json({ error: 'Invitation link is invalid or has expired.' });
+      const { rows: prtRows } = await db.query(
+        `SELECT u.id, u.email, u.full_name
+         FROM password_reset_tokens prt
+         JOIN users u ON u.id = prt.user_id
+         WHERE prt.token_hash = $1
+           AND prt.expires_at > CURRENT_TIMESTAMP
+           AND prt.used_at IS NULL
+           AND u.is_active = TRUE`,
+        [tokenHash]
+      );
+      if (prtRows.length > 0) {
+        rows = prtRows;
+      }
+    }
+
+    if (rows.length === 0) {
+      return res.status(400).json({ error: 'Invitation or password reset link is invalid or has expired.' });
     }
 
     res.json({
@@ -791,8 +1112,8 @@ router.post('/set-password', async (req, res) => {
 
   try {
     const tokenHash = crypto.createHash('sha256').update(token.trim()).digest('hex');
-    const { rows } = await db.query(
-      `SELECT u.id, u.email, u.full_name, u.username, t.company_name
+    let { rows } = await db.query(
+      `SELECT u.id, u.email, u.full_name, u.username, u.tenant_id, t.company_name, 'invite' as token_type, NULL as token_id
        FROM users u
        LEFT JOIN tenants t ON u.tenant_id = t.id
        WHERE u.invitation_token_hash = $1
@@ -802,7 +1123,24 @@ router.post('/set-password', async (req, res) => {
     );
 
     if (rows.length === 0) {
-      return res.status(400).json({ error: 'Invitation link is invalid or has expired.' });
+      const { rows: prtRows } = await db.query(
+        `SELECT u.id, u.email, u.full_name, u.username, u.tenant_id, t.company_name, 'reset' as token_type, prt.id as token_id
+         FROM password_reset_tokens prt
+         JOIN users u ON u.id = prt.user_id
+         LEFT JOIN tenants t ON u.tenant_id = t.id
+         WHERE prt.token_hash = $1
+           AND prt.expires_at > CURRENT_TIMESTAMP
+           AND prt.used_at IS NULL
+           AND u.is_active = TRUE`,
+        [tokenHash]
+      );
+      if (prtRows.length > 0) {
+        rows = prtRows;
+      }
+    }
+
+    if (rows.length === 0) {
+      return res.status(400).json({ error: 'Link is invalid or has expired.' });
     }
 
     const user = rows[0];
@@ -824,6 +1162,7 @@ router.post('/set-password', async (req, res) => {
     await db.query(
       `UPDATE users
        SET password = $1,
+           must_change_password = FALSE,
            invitation_token_hash = NULL,
            invitation_expires_at = NULL,
            failed_login_attempts = 0,
@@ -834,14 +1173,20 @@ router.post('/set-password', async (req, res) => {
       [passwordHash, user.id]
     );
 
+    if (user.token_type === 'reset' && user.token_id) {
+      await db.query('UPDATE password_reset_tokens SET used_at = CURRENT_TIMESTAMP WHERE id = $1', [user.token_id]);
+      await db.query('UPDATE user_sessions SET is_revoked = TRUE WHERE user_id = $1', [user.id]);
+      await db.query('UPDATE refresh_tokens SET revoked = 1 WHERE user_id = $1', [user.id]);
+    }
+
     await db.query(
-      `INSERT INTO activity_logs (user_id, action, entity_type, details)
-       VALUES ($1, 'update', 'user', $2)`,
-      [user.id, `${user.full_name} set password via invitation link.`]
+      `INSERT INTO activity_logs (tenant_id, user_id, action, entity_type, details)
+       VALUES ($1, $2, 'update', 'user', $3)`,
+      [user.tenant_id, user.id, `${user.full_name} set password.`]
     );
 
     await logAudit(req, {
-      action: 'user.set_password_invitation',
+      action: user.token_type === 'reset' ? 'user.password_reset_completed' : 'user.set_password_invitation',
       targetType: 'user',
       targetId: user.id
     });
@@ -858,7 +1203,7 @@ router.post('/set-password', async (req, res) => {
 // ==========================================
 
 router.post('/refresh', async (req, res) => {
-  const incomingRefreshToken = req.cookies?.rmt_refresh_token;
+  const incomingRefreshToken = req.cookies?.[REFRESH_COOKIE];
 
   if (!incomingRefreshToken) {
     return res.status(401).json({ error: 'No refresh token provided.' });
@@ -887,14 +1232,14 @@ router.post('/refresh', async (req, res) => {
       } catch (revokeErr) {
         console.error('[Refresh reuse — revoke-all error]:', revokeErr.message);
       }
-      res.clearCookie('rmt_refresh_token', { path: '/api/auth' });
+      res.clearCookie(REFRESH_COOKIE, { path: '/api/auth' });
       return res.status(401).json({ error: 'Refresh token is invalid or has been revoked.' });
     }
 
     const { rows: userRows } = await db.query('SELECT * FROM users WHERE id = $1', [decoded.id]);
     const user = userRows[0];
     if (!user || !user.is_active) {
-      res.clearCookie('rmt_refresh_token', { path: '/api/auth' });
+      res.clearCookie(REFRESH_COOKIE, { path: '/api/auth' });
       return res.status(401).json({ error: 'User not found or deactivated.' });
     }
 
@@ -924,7 +1269,7 @@ router.post('/refresh', async (req, res) => {
     });
   } catch (err) {
     console.error('[Refresh Token Error]:', err.message);
-    res.clearCookie('rmt_refresh_token', { path: '/api/auth' });
+    res.clearCookie(REFRESH_COOKIE, { path: '/api/auth' });
     return res.status(401).json({ error: 'Refresh token is invalid or expired.' });
   }
 });
@@ -934,7 +1279,7 @@ router.post('/refresh', async (req, res) => {
 // ==========================================
 
 router.post('/logout', async (req, res) => {
-  const incomingRefreshToken = req.cookies?.rmt_refresh_token;
+  const incomingRefreshToken = req.cookies?.[REFRESH_COOKIE];
 
   if (incomingRefreshToken) {
     try {
@@ -950,13 +1295,31 @@ router.post('/logout', async (req, res) => {
     }
   }
 
-  res.clearCookie('rmt_refresh_token', { path: '/api/auth' });
+  res.clearCookie(REFRESH_COOKIE, { path: '/api/auth' });
   return res.json({ message: 'Logged out successfully.' });
 });
 
 // Get current user
 router.get('/me', authenticateToken, async (req, res) => {
   try {
+    if (req.user.role === 'master_admin' || req.user.role === 'master') {
+      const { rows: mRows } = await db.query(
+        'SELECT id, username, email, full_name, is_active FROM platform.master_admins WHERE id = $1',
+        [req.user.id]
+      );
+      const admin = mRows[0];
+      if (!admin) return res.status(404).json({ error: 'User not found.' });
+      return res.json({
+        id: admin.id,
+        username: admin.username,
+        fullName: admin.full_name,
+        email: admin.email,
+        role: 'master_admin',
+        avatarColor: '#a855f7',
+        termsAccepted: true,
+      });
+    }
+
     const { rows } = await db.query(
       'SELECT id, username, email, full_name, role, avatar_color, department_id, category_id, terms_accepted_at FROM users WHERE id = $1',
       [req.user.id]
@@ -976,6 +1339,7 @@ router.get('/me', authenticateToken, async (req, res) => {
       categoryName: scopeNames.categoryName,
       avatarColor: user.avatar_color,
       termsAccepted: Boolean(user.terms_accepted_at),
+      mustChangePassword: Boolean(user.must_change_password),
     });
   } catch (err) {
     res.status(500).json({ error: 'Server error' });
@@ -1019,10 +1383,13 @@ router.post('/change-password', authenticateToken, async (req, res) => {
 
     // Hash with Argon2id
     const hash = await hashPassword(newPassword);
-    await db.query('UPDATE users SET password = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2', [hash, req.user.id]);
+    await db.query(
+      'UPDATE users SET password = $1, must_change_password = FALSE, failed_login_attempts = 0, consecutive_failed_logins = 0, locked_until = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = $2',
+      [hash, req.user.id]
+    );
 
     // Revoke all other sessions (Section 5.3)
-    const incomingRefreshToken = req.cookies?.rmt_refresh_token;
+    const incomingRefreshToken = req.cookies?.[REFRESH_COOKIE];
     let currentHash = null;
     if (incomingRefreshToken) {
       currentHash = crypto.createHash('sha256').update(incomingRefreshToken).digest('hex');
@@ -1040,6 +1407,93 @@ router.post('/change-password', authenticateToken, async (req, res) => {
   } catch (err) {
     console.error('[change-password error]', err.message);
     res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// POST /api/auth/first-login-password (Sets permanent password upon first login with temporary password)
+router.post('/first-login-password', authenticateToken, async (req, res) => {
+  try {
+    const currentPassword = req.body?.currentPassword || req.body?.current_password;
+    const newPassword = req.body?.newPassword || req.body?.new_password;
+    if (!newPassword) {
+      return res.status(400).json({ error: 'New permanent password is required.' });
+    }
+
+    const { rows } = await db.query(
+      `SELECT u.*, t.company_name FROM users u LEFT JOIN tenants t ON u.tenant_id = t.id WHERE u.id = $1`,
+      [req.user.id]
+    );
+    const user = rows[0];
+    if (!user) return res.status(404).json({ error: 'User not found.' });
+
+    // If currentPassword is provided, verify it
+    if (currentPassword) {
+      const { valid: currentValid } = await verifyPassword(user.password, currentPassword);
+      if (!currentValid) {
+        return res.status(400).json({ error: 'Current temporary password is incorrect.' });
+      }
+    }
+
+    // Validate new password strength
+    const policyResult = validatePasswordStrength(newPassword, {
+      username: user.username,
+      email: user.email,
+      fullName: user.full_name,
+      companyName: user.company_name,
+    });
+    if (!policyResult.valid) {
+      return res.status(400).json({ error: policyResult.error });
+    }
+
+    // Prevent reusing current password
+    const { valid: isSamePassword } = await verifyPassword(user.password, newPassword);
+    if (isSamePassword) {
+      return res.status(400).json({ error: 'New password cannot be the same as your temporary password.' });
+    }
+
+    const newHash = await hashPassword(newPassword);
+    await db.query(
+      `UPDATE users 
+       SET password = $1, 
+           must_change_password = FALSE, 
+           failed_login_attempts = 0, 
+           consecutive_failed_logins = 0, 
+           locked_until = NULL, 
+           updated_at = CURRENT_TIMESTAMP 
+       WHERE id = $2`,
+      [newHash, user.id]
+    );
+
+    await logAudit(req, {
+      action: 'user.first_login_password_set',
+      targetType: 'user',
+      targetId: user.id
+    });
+
+    const scopeNames = await fetchScopeNames(user.department_id, user.category_id);
+    const updatedUser = {
+      id: user.id,
+      username: user.username,
+      fullName: user.full_name,
+      email: user.email,
+      role: user.role,
+      departmentId: user.department_id ?? null,
+      categoryId: user.category_id ?? null,
+      departmentName: scopeNames.departmentName,
+      categoryName: scopeNames.categoryName,
+      avatarColor: user.avatar_color,
+      mustChangePassword: false,
+    };
+
+    const newAccessToken = issueSession({ ...user, must_change_password: false });
+    return res.json({
+      message: 'Permanent password set successfully.',
+      token: newAccessToken,
+      user: updatedUser
+    });
+  } catch (err) {
+    console.error('[first-login-password error]', err);
+    res.status(500).json({ error: 'Failed to set permanent password.' });
   }
 });
 

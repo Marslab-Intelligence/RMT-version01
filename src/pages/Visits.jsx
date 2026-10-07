@@ -640,7 +640,7 @@ function CSTVisitModule({ token, user }) {
         <div className="card p-6 border-t-2 border-brand-500">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-lg font-bold text-surface-900 dark:text-white flex items-center gap-2">
-              <MapPin className="w-5 h-5 text-brand-500" /> Client Visit Tracking
+              <MapPin className="w-5 h-5 text-brand-500" /> {user?.role === 'super_admin' ? 'Field Operations' : 'Field Visits'}
             </h2>
             <div className="flex items-center gap-2">
               <span className={`flex items-center gap-1 text-xs px-2 py-0.5 rounded-full font-semibold ${

@@ -29,7 +29,6 @@ import { authenticateMasterAdmin } from './platformMiddleware.js';
 import { logPlatformAudit } from './platformAuth.js';
 
 const router = Router();
-router.use(authenticateMasterAdmin);
 
 // ── Synthetic data pools ──────────────────────────────────────────────────────
 const DEMO_CLIENTS = [
@@ -52,10 +51,10 @@ const DEMO_DEPARTMENTS = [
 ];
 
 const DEMO_CATEGORIES = [
-  { name: 'Microsoft 365', dept: 0 },
-  { name: 'Google Workspace', dept: 0 },
-  { name: 'Endpoint Security', dept: 1 },
-  { name: 'Email Security', dept: 1 },
+  { name: 'Microsoft 365', slug: 'microsoft-365', dept: 0 },
+  { name: 'Google Workspace', slug: 'google-workspace', dept: 0 },
+  { name: 'Endpoint Security', slug: 'endpoint-security', dept: 1 },
+  { name: 'Email Security', slug: 'email-security', dept: 1 },
 ];
 
 function randomBetween(min, max) {
@@ -84,9 +83,12 @@ function randomPassword(len = 16) {
   return pw;
 }
 
-// ── POST /api/platform/demo/create ───────────────────────────────────────────
-router.post('/create', async (req, res) => {
-  const label = req.body.label || `Demo-${Date.now()}`;
+/**
+ * Creates a sandbox tenant with synthetic data. `admin` may be null (auto-provisioning by the
+ * demo instance itself). Throws on failure after rolling back.
+ */
+export async function createDemoWorkspace(label, admin = null, ctx = {}) {
+  label = label || `Demo-${Date.now()}`;
   const demoSlug = `demo-${crypto.randomBytes(4).toString('hex')}`;
   const client = await db.connect();
 
@@ -153,10 +155,10 @@ router.post('/create', async (req, res) => {
     const catIds = [];
     for (const cat of DEMO_CATEGORIES) {
       const { rows: catRows } = await client.query(
-        `INSERT INTO marslab_schema.categories (name, department_id, tenant_id, is_active)
-         VALUES ($1, $2, $3, TRUE)
+        `INSERT INTO marslab_schema.categories (name, slug, department_id, tenant_id, is_active)
+         VALUES ($1, $2, $3, $4, TRUE)
          RETURNING id`,
-        [cat.name, deptIds[cat.dept], tenant.id]
+        [cat.name, cat.slug, deptIds[cat.dept], tenant.id]
       );
       catIds.push(catRows[0].id);
     }
@@ -166,110 +168,172 @@ router.post('/create', async (req, res) => {
       { role: 'ceo',        username: 'demo_ceo',        name: 'Demo CEO',        dept: null,       cat: null },
       { role: 'super_admin',username: 'demo_admin',      name: 'Demo Admin',      dept: null,       cat: null },
       { role: 'dept_admin', username: 'demo_dept_admin', name: 'Demo Dept Admin', dept: deptIds[0], cat: null },
-      { role: 'user',       username: 'demo_user',       name: 'Demo User',       dept: deptIds[0], cat: catIds[0] },
+      { role: 'user',       username: 'demo_user',       name: 'Demo User',       dept: deptIds[0], cat: null },
+      { role: 'infra_manager', username: 'demo_infra',    name: 'Demo Infra Manager', dept: null,    cat: null },
     ];
 
     const credentials = [];
-    const AVATAR_COLORS = ['#6366f1', '#8b5cf6', '#ec4899', '#f59e0b'];
+    const AVATAR_COLORS = ['#6366f1', '#8b5cf6', '#ec4899', '#f59e0b', '#0ea5e9'];
 
     for (let i = 0; i < roles.length; i++) {
       const { role, username, name, dept, cat } = roles[i];
       const pw = randomPassword(16);
       const hash = await bcrypt.hash(pw, 10);
 
-      await client.query(
+      const { rows: [newUser] } = await client.query(
         `INSERT INTO marslab_schema.users
            (username, email, password, full_name, role, avatar_color, is_active, tenant_id, department_id, category_id)
-         VALUES ($1, $2, $3, $4, $5, $6, TRUE, $7, $8, $9)`,
+         VALUES ($1, $2, $3, $4, $5, $6, TRUE, $7, $8, $9)
+         RETURNING id`,
         [
-          username,
-          `${username}@demo.rmt.local`,
+          `${username}_${demoSlug.slice(5)}`,
+          `${username}.${demoSlug.slice(5)}@demo.rmt.local`,
           hash, name, role,
           AVATAR_COLORS[i],
           tenant.id, dept, cat,
         ]
       );
 
-      credentials.push({ role, username, email: `${username}@demo.rmt.local`, password: pw });
+      // The Infra Manager sees every demo department (read-only)
+      if (role === 'infra_manager') {
+        for (const d of deptIds) {
+          await client.query(
+            `INSERT INTO marslab_schema.infra_manager_departments (tenant_id, user_id, department_id) VALUES ($1, $2, $3)`,
+            [tenant.id, newUser.id, d]);
+        }
+      }
+
+      credentials.push({ role, name, username: `${username}_${demoSlug.slice(5)}`, email: `${username}.${demoSlug.slice(5)}@demo.rmt.local`, password: pw });
     }
 
-    // ── 6. Seed ~20 synthetic renewals ────────────────────────────────────
+    // ── 6. Seed ~48 synthetic renewals covering every status / invoice / payment state ──
     let renewalSeq = 1;
-    const demoRenewals = [
-      // Active
-      ...Array.from({ length: 6 }, (_, i) => ({
-        client: DEMO_CLIENTS[i % DEMO_CLIENTS.length],
-        service: DEMO_SERVICES[i % DEMO_SERVICES.length],
-        vendor: DEMO_VENDORS[i % DEMO_VENDORS.length],
-        daysFromNow: randomBetween(10, 90),
-        value: randomBetween(5000, 80000),
-        status: 'Active',
-        dept: deptIds[i % 2],
-        cat: catIds[i % 4],
-      })),
-      // Pending
-      ...Array.from({ length: 4 }, (_, i) => ({
-        client: DEMO_CLIENTS[(i + 6) % DEMO_CLIENTS.length],
-        service: DEMO_SERVICES[(i + 6) % DEMO_SERVICES.length],
-        vendor: DEMO_VENDORS[(i + 2) % DEMO_VENDORS.length],
-        daysFromNow: randomBetween(1, 9),
-        value: randomBetween(3000, 40000),
-        status: 'Pending Renewal',
-        dept: deptIds[i % 2],
-        cat: catIds[(i + 2) % 4],
-      })),
-      // Expired
-      ...Array.from({ length: 3 }, (_, i) => ({
-        client: DEMO_CLIENTS[(i + 9) % DEMO_CLIENTS.length],
-        service: DEMO_SERVICES[(i + 9) % DEMO_SERVICES.length],
-        vendor: DEMO_VENDORS[(i + 3) % DEMO_VENDORS.length],
-        daysFromNow: -(randomBetween(5, 30)),
-        value: randomBetween(2000, 20000),
-        status: 'Expired',
-        dept: deptIds[i % 2],
-        cat: catIds[i % 4],
-      })),
+    const PRODUCTS = ['Business Standard', 'Business Premium', 'Enterprise E3', 'Endpoint Protection', 'Email Gateway', 'Backup Pro', 'Collaboration Suite', 'CRM Professional'];
+    const ENTITIES = ['MIPL', 'SIDCORPTECH', 'SPIOT'];
+    const PLANS = ['yearly_plan', 'monthly_plan', 'quarterly_plan'];
+    const FOLLOW_UPS = ['', 'Called client', 'Quote shared', 'Awaiting PO', 'Completed'];
+    const demoRenewals = [];
+    // [status, count, day range, confirmation]
+    const BUCKETS = [
+      ['Active',          18, [31, 180],  'pending'],
+      ['Pending Renewal', 12, [1, 30],    'pending'],
+      ['Pending Renewal',  4, [1, 15],    'renewed'],
+      ['Expired',          8, [-90, -3],  'pending'],
+      ['Expired',          4, [-120, -30], 'lost'],
+      ['Active',           2, [0, 0],     'pending'],
     ];
+    let n = 0;
+    for (const [status, count, [lo, hi], confirmation] of BUCKETS) {
+      for (let i = 0; i < count; i++, n++) {
+        const value = randomBetween(4000, 150000);
+        const invoiced = status === 'Expired' ? n % 3 !== 0 : n % 2 === 0;
+        const paid = invoiced && (confirmation === 'renewed' || n % 3 === 0);
+        demoRenewals.push({
+          client: DEMO_CLIENTS[n % DEMO_CLIENTS.length],
+          service: DEMO_SERVICES[n % DEMO_SERVICES.length],
+          vendor: DEMO_VENDORS[n % DEMO_VENDORS.length],
+          product: PRODUCTS[n % PRODUCTS.length],
+          entity: ENTITIES[n % ENTITIES.length],
+          plan: PLANS[n % PLANS.length],
+          followUp: FOLLOW_UPS[n % FOLLOW_UPS.length],
+          daysFromNow: randomBetween(lo, hi),
+          value, status, confirmation, invoiced, paid,
+          dept: deptIds[n % 2],
+          cat: catIds[n % 4],
+        });
+      }
+    }
 
-    for (const r of demoRenewals) {
+    for (let i = 0; i < demoRenewals.length; i++) {
+      const r = demoRenewals[i];
       const uniqueId = `DEMO-${String(renewalSeq++).padStart(4, '0')}`;
-      const renewalDate = r.daysFromNow >= 0
-        ? futureDateDays(r.daysFromNow)
-        : pastDateDays(-r.daysFromNow);
+      const renewalDate = r.daysFromNow >= 0 ? futureDateDays(r.daysFromNow) : pastDateDays(-r.daysFromNow);
       const qty = randomBetween(1, 25);
       const purchaseCost = Math.round(r.value * 0.75 / qty);
       const salesCost = Math.round(r.value / qty);
+      const slug = r.client.toLowerCase().replace(/[^a-z0-9]+/g, '');
 
       await client.query(
         `INSERT INTO marslab_schema.renewals
-           (unique_id, client_name, service, renewal_date, value, owner, client_email,
-            status, renewal_confirmation, locked, created_by,
+           (unique_id, client_name, service, renewal_date, value, owner, client_email, sales_email,
+            contact_number, reference_id, status, renewal_confirmation, locked, created_by,
             quantity, purchase_cost, total_purchase_cost, sales_cost, total_sales_cost, profit,
-            vendor, tenant_id, department_id, category_id,
+            vendor, product, entity, plan_period, follow_up_status,
+            invoice_status, invoice_number, invoice_value, payment_status, payment_amount,
+            tenant_id, department_id, category_id,
             day_30_sent, day_20_sent, day_15_sent, day_10_sent, day_5_sent, day_3_sent, day_0_sent,
             sales_15_sent, sales_5_sent, sales_3_sent)
-         VALUES ($1,$2,$3,$4,$5,'Demo User',$6,$7,'pending',1,
-           (SELECT id FROM marslab_schema.users WHERE tenant_id=$8 AND role='user' LIMIT 1),
-           $9,$10,$11,$12,$13,$14,$15,$8,$16,$17,
+         VALUES ($1,$2,$3,$4,$5,'Demo User',$6,'demo_user@demo.rmt.local',
+           $7,$8,$9,$10,1,
+           (SELECT id FROM marslab_schema.users WHERE tenant_id=$11 AND role='user' LIMIT 1),
+           $12,$13,$14,$15,$16,$17,
+           $18,$19,$20,$21,$22,
+           $23,$24,$25,$26,$27,
+           $11,$28,$29,
            'No','No','No','No','No','No','No','No','No','No')`,
         [
           uniqueId, r.client, r.service, renewalDate, r.value,
-          `client${renewalSeq}@demo.rmt.local`,
-          r.status,
-          tenant.id,
-          qty, purchaseCost, qty * purchaseCost,
-          salesCost, qty * salesCost, qty * (salesCost - purchaseCost),
-          r.vendor, r.dept, r.cat,
+          `accounts@${slug}.demo.rmt.local`,
+          `+91 98${randomBetween(10000000, 99999999)}`, `PO-${randomBetween(10000, 99999)}`,
+          r.status, r.confirmation, tenant.id,
+          qty, purchaseCost, qty * purchaseCost, salesCost, qty * salesCost, qty * (salesCost - purchaseCost),
+          r.vendor, r.product, r.entity, r.plan, r.followUp,
+          r.invoiced ? 'Sent' : 'Not',
+          r.invoiced ? `INV-${renewalSeq + 1000}` : null,
+          r.invoiced ? r.value : null,
+          r.paid ? 'Yes' : 'No',
+          r.paid ? r.value : null,
+          r.dept, r.cat,
         ]
       );
     }
+
+    // Client contact details (what the Infra Manager sees when opening a client)
+    const CONTACTS = ['Anita Rao', 'Vikram Shah', 'Meera Iyer', 'Rohan Das', 'Priya Nair', 'Arjun Mehta', 'Kavya Reddy', 'Sanjay Kulkarni'];
+    const STREETS = ['12 Residency Road, Bengaluru 560025', '48 Marine Drive, Mumbai 400020', '7 Anna Salai, Chennai 600002', '221 Park Street, Kolkata 700016', '5 Banjara Hills, Hyderabad 500034', '90 Connaught Place, New Delhi 110001'];
+    const { rows: seeded } = await client.query(`SELECT id, client_name FROM marslab_schema.renewals WHERE tenant_id = $1`, [tenant.id]);
+    const clientIdx = new Map();
+    for (const r of seeded) {
+      if (!clientIdx.has(r.client_name)) clientIdx.set(r.client_name, clientIdx.size);
+      const k = clientIdx.get(r.client_name);
+      await client.query(
+        `UPDATE marslab_schema.renewals SET contact_person = $1, client_address = $2 WHERE id = $3`,
+        [CONTACTS[k % CONTACTS.length], STREETS[k % STREETS.length], r.id]);
+    }
+
+    // Activity log so the timeline / dashboard feeds aren't empty
+    const { rows: demoUserRows } = await client.query(
+      `SELECT id, full_name FROM marslab_schema.users WHERE tenant_id = $1`, [tenant.id]
+    );
+    const ACTIONS = [
+      ['login', 'user', 'logged in.'],
+      ['create', 'renewal', 'created a renewal.'],
+      ['update', 'renewal', 'updated follow-up status.'],
+      ['invoice', 'renewal', 'sent an invoice to the client.'],
+      ['payment', 'renewal', 'recorded a payment.'],
+    ];
+    for (let i = 0; i < 25; i++) {
+      const u = demoUserRows[i % demoUserRows.length];
+      const [action, entity, text] = ACTIONS[i % ACTIONS.length];
+      await client.query(
+        `INSERT INTO marslab_schema.activity_logs (tenant_id, user_id, action, entity_type, details, created_at)
+         VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP - ($6 || ' hours')::interval)`,
+        [tenant.id, u.id, action, entity, `${u.full_name} ${text}`, String(i * 3)]
+      );
+    }
+
+    // Keep the ID counter ahead of the seeded DEMO-#### ids so new renewals don't collide
+    await client.query(
+      `UPDATE marslab_schema.tenant_counters SET last_val = $2 WHERE tenant_id = $1 AND counter_type = 'renewal'`,
+      [tenant.id, demoRenewals.length]
+    );
 
     // Update usage counter
     await client.query(
       `UPDATE marslab_schema.tenant_usage
        SET active_renewals = $2, total_users = $3, total_departments = $4
        WHERE tenant_id = $1`,
-      [tenant.id, demoRenewals.length, roles.length, DEMO_DEPARTMENTS.length]
+      [tenant.id, demoRenewals.length, roles.filter(r => r.role !== 'infra_manager').length, DEMO_DEPARTMENTS.length]
     );
 
     // ── 7. Record demo workspace ───────────────────────────────────────────
@@ -278,19 +342,20 @@ router.post('/create', async (req, res) => {
          (tenant_id, created_by, label, credentials)
        VALUES ($1, $2, $3, $4)
        RETURNING id, expires_at`,
-      [tenant.id, req.masterAdmin.id, label, JSON.stringify(credentials)]
+      [tenant.id, admin?.id || null, label, JSON.stringify(credentials)]
     );
 
     await client.query('COMMIT');
 
-    await logPlatformAudit(req.masterAdmin.id, req.masterAdmin.email, 'demo.created', {
-      targetType: 'demo', targetId: demoRows[0].id,
-      after: { slug: demoSlug, label },
-      ip: req.ip, userAgent: req.headers['user-agent'],
-    });
+    if (admin) {
+      await logPlatformAudit(admin.id, admin.email, 'demo.created', {
+        targetType: 'demo', targetId: demoRows[0].id,
+        after: { slug: demoSlug, label },
+        ip: ctx.ip, userAgent: ctx.userAgent,
+      });
+    }
 
-    return res.status(201).json({
-      message: 'Demo workspace created.',
+    return {
       demo: {
         id: demoRows[0].id,
         tenantId: tenant.id,
@@ -299,24 +364,173 @@ router.post('/create', async (req, res) => {
         expiresAt: demoRows[0].expires_at,
         label,
       },
-      // Credentials shown ONCE — not stored in plain text after this response
       credentials,
-      warning: 'Demo workspaces cannot send emails and auto-delete after 24 hours. Credentials are shown once only.',
-    });
+    };
   } catch (err) {
     await client.query('ROLLBACK');
-    console.error('[demo/create]', err);
-    return res.status(500).json({ error: 'Failed to create demo workspace.' });
+    throw err;
   } finally {
     client.release();
+  }
+}
+
+const IS_DEMO_INSTANCE = process.env.DEMO_INSTANCE === 'true';
+const DEMO_URL = (process.env.DEMO_URL || 'http://localhost:3002').replace(/\/$/, '');
+const DEMO_KEY = process.env.DEMO_ADMIN_KEY || '';
+
+import { spawn } from 'node:child_process';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+let demoProcess = null;
+
+async function tryStartDemoProcess() {
+  if (IS_DEMO_INSTANCE) return false;
+  try {
+    const scriptPath = path.resolve(__dirname, '../../scripts/start-demo.mjs');
+    console.log('[demo] Launching isolated demo server on port 3002:', scriptPath);
+    demoProcess = spawn(process.execPath, [scriptPath], {
+      detached: true,
+      stdio: 'ignore',
+      env: process.env,
+    });
+    demoProcess.unref();
+
+    // Poll until port 3002 responds (up to 8 seconds)
+    for (let i = 0; i < 16; i++) {
+      await new Promise(r => setTimeout(r, 500));
+      try {
+        const ping = await fetch(`${DEMO_URL}/api/auth/demo-accounts`, {
+          signal: AbortSignal.timeout(1000)
+        });
+        if (ping.ok || ping.status === 404 || ping.status === 403) {
+          console.log('[demo] Demo server on port 3002 is ready.');
+          return true;
+        }
+      } catch {}
+    }
+  } catch (err) {
+    console.error('[demo] Failed to auto-launch demo process:', err.message);
+  }
+  return false;
+}
+
+// ── Demo-environment proxy (production app) ──────────────────────────────────
+// Sandboxes live in the separate demo instance (own port + database). The production app only
+// reads/refreshes that environment over HTTP and never creates demo tenants itself.
+async function demoEnvFetch(path, init = {}) {
+  const doFetch = async () => {
+    const r = await fetch(`${DEMO_URL}${path}`, {
+      ...init,
+      headers: { 'Content-Type': 'application/json', 'x-demo-key': DEMO_KEY, ...(init.headers || {}) },
+      signal: AbortSignal.timeout(20000),
+    });
+    const data = await r.json().catch(() => ({}));
+    return { ok: r.ok, status: r.status, data };
+  };
+
+  try {
+    return await doFetch();
+  } catch (err) {
+    console.warn(`[demoEnvFetch] Initial fetch failed to ${DEMO_URL}${path}: ${err.message}. Attempting to launch demo instance...`);
+    const started = await tryStartDemoProcess();
+    if (started) {
+      try {
+        return await doFetch();
+      } catch (retryErr) {
+        console.error(`[demoEnvFetch] Retry after startup failed: ${retryErr.message}`);
+      }
+    }
+    return {
+      ok: false,
+      status: 503,
+      data: { error: 'Demo sandbox server is initializing. Please wait a moment and click Refresh again.' }
+    };
+  }
+}
+
+function envToRows(data) {
+  if (!data?.accounts?.length) return [];
+  return [{
+    id: 'demo-environment',
+    label: data.workspace,
+    company_name: data.workspace,
+    slug: DEMO_URL.replace(/^https?:\/\//, ''),
+    url: DEMO_URL,
+    created_at: data.createdAt || null,
+    expires_at: data.expiresAt,
+    is_active: true,
+    credentials: data.accounts,
+  }];
+}
+
+// ── POST /api/platform/demo/reset — demo instance only, called by the production app ──
+router.post('/reset', async (req, res) => {
+  if (!IS_DEMO_INSTANCE || !DEMO_KEY || req.headers['x-demo-key'] !== DEMO_KEY) {
+    return res.status(403).json({ error: 'Not allowed.' });
+  }
+  try {
+    await db.query(
+      `UPDATE platform.demo_workspaces SET deleted_at = CURRENT_TIMESTAMP WHERE deleted_at IS NULL`
+    );
+    const { demo } = await createDemoWorkspace(req.body?.label || `Demo ${new Date().toISOString().slice(0, 10)}`);
+    return res.json({ ok: true, workspace: demo.companyName, expiresAt: demo.expiresAt });
+  } catch (err) {
+    console.error('[demo/reset]', err);
+    return res.status(500).json({ error: 'Failed to reset the demo environment.' });
+  }
+});
+
+/** Ensures the demo instance always has one live sandbox. Called at startup and hourly. */
+export async function ensureLiveDemoWorkspace() {
+  const { rows } = await db.query(
+    `SELECT 1 FROM platform.demo_workspaces dw
+     JOIN marslab_schema.tenants t ON t.id = dw.tenant_id
+     WHERE dw.deleted_at IS NULL AND dw.expires_at > CURRENT_TIMESTAMP + INTERVAL '1 hour' AND t.status <> 'cancelled'
+     LIMIT 1`
+  );
+  if (rows.length === 0) {
+    const { demo } = await createDemoWorkspace(`Demo ${new Date().toISOString().slice(0, 10)}`);
+    console.log(`🧪 Demo environment provisioned: ${demo.companyName} (expires ${demo.expiresAt})`);
+  }
+}
+
+router.use(authenticateMasterAdmin);
+
+// ── POST /api/platform/demo/create ───────────────────────────────────────────
+router.post('/create', async (req, res) => {
+  try {
+    if (!IS_DEMO_INSTANCE) {
+      const r = await demoEnvFetch('/api/platform/demo/reset', { method: 'POST', body: JSON.stringify({ label: req.body?.label }) });
+      if (!r.ok) return res.status(502).json({ error: r.data?.error || 'Demo environment is not reachable. Start it with: npm run start:demo' });
+      await logPlatformAudit(req.masterAdmin.id, req.masterAdmin.email, 'demo.reset', {
+        targetType: 'demo', targetId: 'demo-environment', ip: req.ip, userAgent: req.headers['user-agent'],
+      });
+      return res.status(201).json({ message: 'Demo environment refreshed.', demo: { companyName: r.data.workspace, expiresAt: r.data.expiresAt } });
+    }
+    const out = await createDemoWorkspace(req.body?.label, req.masterAdmin, { ip: req.ip, userAgent: req.headers['user-agent'] });
+    return res.status(201).json({
+      message: 'Demo workspace created.',
+      ...out,
+      warning: 'Demo workspaces cannot send emails and auto-delete after 24 hours.',
+    });
+  } catch (err) {
+    console.error('[demo/create]', err);
+    return res.status(500).json({ error: 'Failed to create demo workspace.' });
   }
 });
 
 // ── GET /api/platform/demo ────────────────────────────────────────────────────
 router.get('/', async (req, res) => {
   try {
+    if (!IS_DEMO_INSTANCE) {
+      const r = await demoEnvFetch('/api/auth/demo-accounts').catch(() => null);
+      return res.json(r?.ok ? envToRows(r.data) : []);
+    }
     const { rows } = await db.query(
-      `SELECT dw.id, dw.label, dw.created_at, dw.expires_at, dw.deleted_at,
+      `SELECT dw.id, dw.label, dw.created_at, dw.expires_at, dw.deleted_at, dw.credentials,
               t.slug, t.company_name,
               CASE WHEN dw.expires_at > CURRENT_TIMESTAMP AND dw.deleted_at IS NULL
                    THEN true ELSE false END AS is_active,
@@ -337,6 +551,10 @@ router.get('/', async (req, res) => {
 // ── DELETE /api/platform/demo/:demoId ─────────────────────────────────────────
 router.delete('/:demoId', async (req, res) => {
   const { demoId } = req.params;
+  if (!IS_DEMO_INSTANCE) {
+    const r = await demoEnvFetch('/api/platform/demo/reset', { method: 'POST', body: '{}' }).catch(() => null);
+    return r?.ok ? res.json({ message: 'Demo environment reset with fresh data.' }) : res.status(502).json({ error: 'Demo environment is not reachable.' });
+  }
 
   try {
     const { rows } = await db.query(

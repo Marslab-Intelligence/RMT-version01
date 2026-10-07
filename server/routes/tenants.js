@@ -128,7 +128,7 @@ router.get('/checklist', authenticateToken, async (req, res) => {
       db.query(`SELECT COUNT(*)::int as count FROM users WHERE role = 'ceo' AND is_active = TRUE AND tenant_id = $1`, [tenantId]),
       db.query(`SELECT COUNT(*)::int as count FROM users WHERE role = 'super_admin' AND is_active = TRUE AND tenant_id = $1`, [tenantId]),
       db.query(`SELECT COUNT(*)::int as count FROM users WHERE role = 'dept_admin' AND is_active = TRUE AND tenant_id = $1`, [tenantId]),
-      db.query(`SELECT COUNT(*)::int as count FROM users WHERE role = 'user' AND is_active = TRUE AND department_id IS NOT NULL AND category_id IS NOT NULL AND tenant_id = $1`, [tenantId]),
+      db.query(`SELECT COUNT(*)::int as count FROM users WHERE role = 'user' AND is_active = TRUE AND department_id IS NOT NULL AND tenant_id = $1`, [tenantId]),
       db.query(`SELECT COUNT(*)::int as count FROM departments WHERE is_active = TRUE AND tenant_id = $1`, [tenantId]),
       db.query(`SELECT COUNT(*)::int as count FROM categories WHERE is_active = TRUE AND tenant_id = $1`, [tenantId]),
     ]);

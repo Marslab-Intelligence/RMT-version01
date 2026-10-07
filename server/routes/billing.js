@@ -36,6 +36,7 @@ import {
 } from '../services/billingService.js';
 import { renderInvoiceHtml } from '../services/invoiceService.js';
 import { defaultPaymentProvider } from '../billing/paymentProvider.js';
+import { transitionSubscription } from '../middleware/subscriptionGate.js';
 
 const router = express.Router();
 
@@ -277,11 +278,296 @@ router.post('/subscribe', authenticateToken, authorize(CAPABILITIES.MANAGE_TENAN
   }
 });
 
+// ── POST /api/billing/request-change ──────────────────────────────────────
+router.post('/request-change', authenticateToken, authorize(CAPABILITIES.MANAGE_TENANT_SETTINGS), async (req, res) => {
+  try {
+    const tenantId = req.user?.tenantId || req.tenant?.id;
+    const { planName, billingCycle = 'monthly', reason = '' } = req.body;
+
+    if (!planName) {
+      return res.status(400).json({ error: 'Target plan name is required.' });
+    }
+
+    // 1. Fetch current subscription and plan
+    const { rows: subRows } = await db.query(
+      `SELECT ts.*, p.id AS current_plan_id, p.name AS current_plan_name, p.sort_order AS current_sort_order,
+              p.display_name AS current_display_name
+       FROM platform.tenant_subscriptions ts
+       JOIN platform.plans p ON p.id = ts.plan_id
+       WHERE ts.tenant_id = $1`,
+      [tenantId]
+    );
+
+    if (subRows.length === 0) {
+      return res.status(404).json({ error: 'Tenant subscription not found.' });
+    }
+    const currentSub = subRows[0];
+
+    // 2. Fetch target plan
+    const { rows: targetRows } = await db.query(
+      `SELECT * FROM platform.plans WHERE name = $1 AND is_active = TRUE`,
+      [planName]
+    );
+    if (targetRows.length === 0) {
+      return res.status(400).json({ error: 'Target plan not found or is inactive.' });
+    }
+    const targetPlan = targetRows[0];
+
+    if (targetPlan.id === currentSub.current_plan_id && (!billingCycle || billingCycle === currentSub.billing_cycle)) {
+      return res.status(400).json({ error: 'You are already on this plan with this billing cycle.' });
+    }
+
+    // Check if there is already a pending request
+    const { rows: existingPending } = await db.query(
+      `SELECT id, status FROM platform.plan_change_requests
+       WHERE tenant_id = $1 AND status = 'pending'`,
+      [tenantId]
+    );
+    if (existingPending.length > 0) {
+      return res.status(400).json({
+        error: 'You already have a plan change request pending review in the Master Console. Please wait for approval or cancel it first.',
+        pendingRequestId: existingPending[0].id,
+      });
+    }
+
+    // 3. Determine if upgrade or downgrade
+    const isDowngrade = targetPlan.sort_order < currentSub.current_sort_order;
+    const requestType = isDowngrade ? 'downgrade' : 'upgrade';
+
+    // 4. If downgrade, verify usage limits
+    if (isDowngrade) {
+      const eligibility = await checkDowngradeEligibility(tenantId, targetPlan);
+      if (!eligibility.allowed) {
+        return res.status(400).json({
+          code: 'USAGE_EXCEEDS_PLAN_LIMIT',
+          error: eligibility.violations[0].message,
+          violations: eligibility.violations,
+        });
+      }
+    }
+
+    // 5. Calculate effective date: after current plan completes (current_period_end)
+    const effectiveDate = currentSub.current_period_end || new Date(Date.now() + 30 * 86400000);
+    const effectiveDateStr = new Date(effectiveDate).toLocaleDateString('en-IN', {
+      day: 'numeric', month: 'short', year: 'numeric'
+    });
+
+    // 6. Insert into platform.plan_change_requests
+    const { rows: newReqRows } = await db.query(
+      `INSERT INTO platform.plan_change_requests (
+         tenant_id, requested_by_user_id, requested_by_name, requested_by_email,
+         request_type, current_plan_id, target_plan_id, billing_cycle,
+         status, reason, effective_date
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending', $9, $10)
+       RETURNING *`,
+      [
+        tenantId,
+        req.user.id,
+        req.user.fullName || req.user.full_name || 'Admin',
+        req.user.email,
+        requestType,
+        currentSub.current_plan_id,
+        targetPlan.id,
+        billingCycle,
+        reason || null,
+        effectiveDate,
+      ]
+    );
+    const request = newReqRows[0];
+
+    // Link active request on subscription
+    await db.query(
+      `UPDATE platform.tenant_subscriptions
+       SET active_request_id = $2, updated_at = CURRENT_TIMESTAMP
+       WHERE tenant_id = $1`,
+      [tenantId, request.id]
+    );
+
+    // Record subscription event
+    await db.query(
+      `INSERT INTO platform.subscription_events (
+         tenant_id, sub_id, event_type, old_status, new_status, actor_id, actor_type, note, payload
+       ) VALUES ($1, $2, 'plan_change_requested', $3, $3, $4, 'user', $5, $6)`,
+      [
+        tenantId,
+        currentSub.id,
+        currentSub.status,
+        req.user.id,
+        `Raised concern in Master Console: Request to ${requestType} to ${targetPlan.display_name} (${billingCycle}). Will start on ${effectiveDateStr} after current plan completes once approved.`,
+        JSON.stringify({
+          requestId: request.id,
+          requestType,
+          currentPlan: currentSub.current_plan_name,
+          targetPlan: targetPlan.name,
+          billingCycle,
+          effectiveDate,
+        })
+      ]
+    );
+
+    return res.json({
+      success: true,
+      message: `Plan ${requestType} request submitted to Master Console. Once approved by the Master Administrator, your new plan will start after your current plan completes on ${effectiveDateStr}.`,
+      request: {
+        ...request,
+        target_plan_display_name: targetPlan.display_name,
+        target_plan_name: targetPlan.name,
+      },
+      effectiveDate,
+    });
+  } catch (err) {
+    console.error('[POST /billing/request-change]', err);
+    return res.status(500).json({ error: err.message || 'Failed to submit plan change request.' });
+  }
+});
+
+// ── GET /api/billing/plan-change-request ──────────────────────────────────
+router.get('/plan-change-request', authenticateToken, authorize(CAPABILITIES.MANAGE_TENANT_SETTINGS), async (req, res) => {
+  try {
+    const tenantId = req.user?.tenantId || req.tenant?.id;
+
+    const { rows } = await db.query(
+      `SELECT r.*,
+              cp.name AS current_plan_name, cp.display_name AS current_plan_display_name,
+              tp.name AS target_plan_name, tp.display_name AS target_plan_display_name,
+              tp.price_monthly AS target_price_monthly, tp.price_yearly AS target_price_yearly
+       FROM platform.plan_change_requests r
+       JOIN platform.plans cp ON cp.id = r.current_plan_id
+       JOIN platform.plans tp ON tp.id = r.target_plan_id
+       WHERE r.tenant_id = $1 AND r.status IN ('pending', 'approved')
+       ORDER BY r.created_at DESC
+       LIMIT 1`,
+      [tenantId]
+    );
+
+    return res.json({ request: rows[0] || null });
+  } catch (err) {
+    console.error('[GET /billing/plan-change-request]', err);
+    return res.status(500).json({ error: 'Failed to fetch plan change request.' });
+  }
+});
+
+// ── POST /api/billing/cancel-plan-request ─────────────────────────────────
+router.post('/cancel-plan-request', authenticateToken, authorize(CAPABILITIES.MANAGE_TENANT_SETTINGS), async (req, res) => {
+  try {
+    const tenantId = req.user?.tenantId || req.tenant?.id;
+
+    const { rows } = await db.query(
+      `SELECT r.*, tp.display_name AS target_plan_display_name
+       FROM platform.plan_change_requests r
+       JOIN platform.plans tp ON tp.id = r.target_plan_id
+       WHERE r.tenant_id = $1 AND r.status = 'pending'
+       ORDER BY r.created_at DESC
+       LIMIT 1`,
+      [tenantId]
+    );
+
+    if (rows.length === 0) {
+      return res.status(404).json({ error: 'No pending plan change request to cancel.' });
+    }
+
+    const request = rows[0];
+
+    await db.query(
+      `UPDATE platform.plan_change_requests
+       SET status = 'cancelled', updated_at = CURRENT_TIMESTAMP
+       WHERE id = $1`,
+      [request.id]
+    );
+
+    await db.query(
+      `UPDATE platform.tenant_subscriptions
+       SET active_request_id = NULL, updated_at = CURRENT_TIMESTAMP
+       WHERE tenant_id = $1`,
+      [tenantId]
+    );
+
+    await db.query(
+      `INSERT INTO platform.subscription_events (
+         tenant_id, event_type, actor_id, actor_type, note
+       ) VALUES ($1, 'plan_change_cancelled', $2, 'user', 'User cancelled pending plan change request')`,
+      [tenantId, req.user.id]
+    );
+
+    return res.json({ success: true, message: 'Plan change request cancelled.' });
+  } catch (err) {
+    console.error('[POST /billing/cancel-plan-request]', err);
+    return res.status(500).json({ error: 'Failed to cancel plan change request.' });
+  }
+});
+
 // ── POST /api/billing/upgrade ─────────────────────────────────────────────
 router.post('/upgrade', authenticateToken, authorize(CAPABILITIES.MANAGE_TENANT_SETTINGS), async (req, res) => {
   try {
     const tenantId = req.user?.tenantId || req.tenant?.id;
-    const { planName, providerPaymentId } = req.body;
+    const { planName, billingCycle = 'monthly', reason = '', providerPaymentId, direct } = req.body;
+
+    if (!direct) {
+      // Route through Master Console plan change request
+      const { rows: planRows } = await db.query(
+        `SELECT id, name FROM platform.plans WHERE name = $1 AND is_active = TRUE`,
+        [planName]
+      );
+      if (planRows.length === 0) return res.status(400).json({ error: 'Plan not found.' });
+
+      // Forward to request-change logic
+      req.body.billingCycle = billingCycle;
+      req.body.reason = reason;
+      const subUrl = '/api/billing/request-change';
+      // Execute the request change query inline
+      const { rows: subRows } = await db.query(
+        `SELECT ts.*, p.id AS current_plan_id, p.name AS current_plan_name, p.sort_order AS current_sort_order,
+                p.display_name AS current_display_name
+         FROM platform.tenant_subscriptions ts
+         JOIN platform.plans p ON p.id = ts.plan_id
+         WHERE ts.tenant_id = $1`,
+        [tenantId]
+      );
+      if (subRows.length === 0) return res.status(404).json({ error: 'Tenant subscription not found.' });
+      const currentSub = subRows[0];
+
+      const { rows: targetRows } = await db.query(
+        `SELECT * FROM platform.plans WHERE name = $1 AND is_active = TRUE`,
+        [planName]
+      );
+      const targetPlan = targetRows[0];
+
+      const effectiveDate = currentSub.current_period_end || new Date(Date.now() + 30 * 86400000);
+      const effectiveDateStr = new Date(effectiveDate).toLocaleDateString('en-IN', {
+        day: 'numeric', month: 'short', year: 'numeric'
+      });
+
+      const { rows: newReqRows } = await db.query(
+        `INSERT INTO platform.plan_change_requests (
+           tenant_id, requested_by_user_id, requested_by_name, requested_by_email,
+           request_type, current_plan_id, target_plan_id, billing_cycle,
+           status, reason, effective_date
+         ) VALUES ($1, $2, $3, $4, 'upgrade', $5, $6, $7, 'pending', $8, $9)
+         RETURNING *`,
+        [
+          tenantId,
+          req.user.id,
+          req.user.fullName || req.user.full_name || 'Admin',
+          req.user.email,
+          currentSub.current_plan_id,
+          targetPlan.id,
+          billingCycle,
+          reason || null,
+          effectiveDate,
+        ]
+      );
+
+      await db.query(
+        `UPDATE platform.tenant_subscriptions SET active_request_id = $2 WHERE tenant_id = $1`,
+        [tenantId, newReqRows[0].id]
+      );
+
+      return res.json({
+        success: true,
+        message: `Plan upgrade request to ${targetPlan.display_name} submitted to Master Console. Once approved, it will start after your current plan completes on ${effectiveDateStr}.`,
+        request: newReqRows[0],
+      });
+    }
 
     const { rows: planRows } = await db.query(
       `SELECT id, name FROM platform.plans WHERE name = $1 AND is_active = TRUE`,
@@ -308,15 +594,75 @@ router.post('/upgrade', authenticateToken, authorize(CAPABILITIES.MANAGE_TENANT_
 router.post('/downgrade', authenticateToken, authorize(CAPABILITIES.MANAGE_TENANT_SETTINGS), async (req, res) => {
   try {
     const tenantId = req.user?.tenantId || req.tenant?.id;
-    const { planName } = req.body;
+    const { planName, billingCycle = 'monthly', reason = '', direct } = req.body;
 
     const { rows: planRows } = await db.query(
       `SELECT * FROM platform.plans WHERE name = $1 AND is_active = TRUE`,
       [planName]
     );
     if (planRows.length === 0) return res.status(400).json({ error: 'Plan not found.' });
+    const targetPlan = planRows[0];
 
-    const result = await scheduleDowngrade(tenantId, planRows[0].id, {
+    // Verify usage eligibility
+    const eligibility = await checkDowngradeEligibility(tenantId, targetPlan);
+    if (!eligibility.allowed) {
+      return res.status(400).json({
+        code: 'USAGE_EXCEEDS_PLAN_LIMIT',
+        error: eligibility.violations[0].message,
+        violations: eligibility.violations,
+      });
+    }
+
+    if (!direct) {
+      // Route through Master Console plan change request
+      const { rows: subRows } = await db.query(
+        `SELECT ts.*, p.id AS current_plan_id, p.name AS current_plan_name
+         FROM platform.tenant_subscriptions ts
+         JOIN platform.plans p ON p.id = ts.plan_id
+         WHERE ts.tenant_id = $1`,
+        [tenantId]
+      );
+      if (subRows.length === 0) return res.status(404).json({ error: 'Tenant subscription not found.' });
+      const currentSub = subRows[0];
+
+      const effectiveDate = currentSub.current_period_end || new Date(Date.now() + 30 * 86400000);
+      const effectiveDateStr = new Date(effectiveDate).toLocaleDateString('en-IN', {
+        day: 'numeric', month: 'short', year: 'numeric'
+      });
+
+      const { rows: newReqRows } = await db.query(
+        `INSERT INTO platform.plan_change_requests (
+           tenant_id, requested_by_user_id, requested_by_name, requested_by_email,
+           request_type, current_plan_id, target_plan_id, billing_cycle,
+           status, reason, effective_date
+         ) VALUES ($1, $2, $3, $4, 'downgrade', $5, $6, $7, 'pending', $8, $9)
+         RETURNING *`,
+        [
+          tenantId,
+          req.user.id,
+          req.user.fullName || req.user.full_name || 'Admin',
+          req.user.email,
+          currentSub.current_plan_id,
+          targetPlan.id,
+          billingCycle,
+          reason || null,
+          effectiveDate,
+        ]
+      );
+
+      await db.query(
+        `UPDATE platform.tenant_subscriptions SET active_request_id = $2 WHERE tenant_id = $1`,
+        [tenantId, newReqRows[0].id]
+      );
+
+      return res.json({
+        success: true,
+        message: `Plan downgrade request to ${targetPlan.display_name} submitted to Master Console. Once approved, it will start after your current plan completes on ${effectiveDateStr}.`,
+        request: newReqRows[0],
+      });
+    }
+
+    const result = await scheduleDowngrade(tenantId, targetPlan.id, {
       actorId: req.user.id,
     });
 
@@ -371,6 +717,82 @@ router.post('/subscription/toggle-auto-renew', authenticateToken, authorize(CAPA
   } catch (err) {
     console.error('[POST /billing/subscription/toggle-auto-renew]', err);
     return res.status(500).json({ error: 'Failed to update auto-renew.' });
+  }
+});
+
+// ── POST /api/billing/cancel-subscription ─────────────────────────────────
+router.post('/cancel-subscription', authenticateToken, authorize(CAPABILITIES.MANAGE_TENANT_SETTINGS), async (req, res) => {
+  try {
+    const tenantId = req.user?.tenantId || req.tenant?.id;
+    const { reason = 'Client requested cancellation', immediate = false } = req.body || {};
+
+    const { rows: demoRows } = await db.query(
+      'SELECT 1 FROM platform.demo_workspaces WHERE tenant_id = $1 AND deleted_at IS NULL', [tenantId]
+    );
+    if (demoRows.length > 0) {
+      return res.status(403).json({ error: 'Demo sandboxes cannot be cancelled. They expire automatically after 24 hours.' });
+    }
+
+    const { rows: subRows } = await db.query(
+      `SELECT ts.*, p.name as plan_name, p.display_name as plan_display_name
+       FROM platform.tenant_subscriptions ts
+       JOIN platform.plans p ON p.id = ts.plan_id
+       WHERE ts.tenant_id = $1`,
+      [tenantId]
+    );
+
+    if (subRows.length === 0) {
+      return res.status(404).json({ error: 'Subscription not found.' });
+    }
+
+    const sub = subRows[0];
+
+    if (immediate) {
+      // Immediate cancellation & stop
+      await transitionSubscription(tenantId, 'cancelled', {
+        actorId: req.user.id,
+        actorType: 'tenant_user',
+        note: reason,
+      });
+
+      await db.query(
+        `UPDATE platform.tenant_subscriptions
+         SET auto_renew = false, cancelled_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+         WHERE tenant_id = $1`,
+        [tenantId]
+      );
+
+      return res.json({
+        success: true,
+        message: 'Your subscription plan has been cancelled and stopped.',
+        status: 'cancelled',
+      });
+    } else {
+      // Stop plan at period end by disabling auto-renew
+      await db.query(
+        `UPDATE platform.tenant_subscriptions
+         SET auto_renew = false, updated_at = CURRENT_TIMESTAMP
+         WHERE tenant_id = $1`,
+        [tenantId]
+      );
+
+      await db.query(
+        `INSERT INTO platform.subscription_events (
+           tenant_id, sub_id, event_type, new_status, actor_id, actor_type, note
+         ) VALUES ($1, $2, 'cancel_scheduled_at_period_end', $3, $4, 'tenant_user', $5)`,
+        [tenantId, sub.id, sub.status, req.user.id, reason]
+      );
+
+      return res.json({
+        success: true,
+        message: 'Auto-renew has been stopped. Your plan will end at the conclusion of your current billing cycle.',
+        status: sub.status,
+        auto_renew: false,
+      });
+    }
+  } catch (err) {
+    console.error('[POST /billing/cancel-subscription]', err);
+    return res.status(500).json({ error: 'Failed to cancel subscription.' });
   }
 });
 

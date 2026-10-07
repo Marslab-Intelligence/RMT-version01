@@ -45,6 +45,7 @@ function RenewalTableRow({
   isSelected,
   isAdmin,
   isSales,
+  timelineSteps,
   onToggleSelect,
   onNavigate,
   onToggleStopEmail,
@@ -317,12 +318,21 @@ function RenewalTableRow({
           ) : (
             <div className="flex items-center justify-center gap-1 w-full flex-nowrap">
               <div className="flex justify-center gap-0.5 flex-nowrap">
-                {['30', '20', '15', '10', '5', '3'].map(day => {
-                  const sent = row[`day_${day}_sent`] === 'Yes';
+                {(Array.isArray(timelineSteps) && timelineSteps.length > 0 ? timelineSteps : [
+                  { days_before: 30, label: '30 Days Before (Advance Notice)' },
+                  { days_before: 15, label: '15 Days Before (Midway Reminder)' },
+                  { days_before: 7, label: '7 Days Before (Urgent Reminder)' },
+                  { days_before: 3, label: '3 Days Before (Final Call)' },
+                  { days_before: 0, label: 'Due Date / Expiration Day' },
+                ]).slice(0, 5).map((step, sIdx) => {
+                  const day = Number(step.days_before);
+                  const dayStr = String(day);
+                  const sent = row[`day_${dayStr}_sent`] === 'Yes' ||
+                    (row.days_left !== null && row.days_left !== undefined && Number(row.days_left) < day);
                   return (
                     <div
-                      key={day}
-                      title={`${day} Day Reminder: ${sent ? 'Sent' : 'Pending'}`}
+                      key={step.uid || step.id || `${day}_${sIdx}`}
+                      title={`${step.label || (day === 0 ? 'Due Date / Expiration' : `${day} Day Reminder`)}: ${sent ? 'Sent' : 'Pending'}`}
                       className={`w-3 h-3 rounded-full flex items-center justify-center text-[7px] font-bold ${sent ? 'bg-green-500 text-white' : 'bg-surface-200 dark:bg-surface-700 text-surface-400'}`}
                     >
                       {sent && <MailCheck className="w-2 h-2" />}
@@ -333,7 +343,7 @@ function RenewalTableRow({
               {(isAdmin || isSales) && (
                 <button
                   onClick={(e) => { e.stopPropagation(); onToggleStopEmail(row.id, row.stop_email); }}
-                  className="p-0.5 hover:bg-amber-100 dark:hover:bg-amber-900/40 rounded text-surface-400 hover:text-amber-600 dark:hover:text-amber-400 transition-colors"
+                  className="p-0.5 hover:bg-amber-100 dark:hover:bg-amber-900/40 rounded text-surface-400 hover:text-amber-600 dark:hover:text-amber-400 transition-colors cursor-pointer"
                   title="Click to stop automated emails for this client"
                 >
                   <MailX className="w-3 h-3" />

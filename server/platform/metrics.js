@@ -37,6 +37,7 @@ router.get('/', async (req, res) => {
         COUNT(*)                                               AS total_tenants
       FROM platform.tenant_subscriptions ts
       JOIN platform.plans p ON p.id = ts.plan_id
+      WHERE NOT EXISTS (SELECT 1 FROM platform.demo_workspaces dw WHERE dw.tenant_id = ts.tenant_id)
     `);
 
     const mrr = parseFloat(mrrRows[0].mrr || 0);
@@ -87,7 +88,8 @@ router.get('/', async (req, res) => {
       FROM platform.tenant_subscriptions ts
       JOIN marslab_schema.tenants t ON t.id = ts.tenant_id
       JOIN platform.plans p ON p.id = ts.plan_id
-      WHERE ts.status = 'active'
+      WHERE NOT EXISTS (SELECT 1 FROM platform.demo_workspaces dw WHERE dw.tenant_id = ts.tenant_id)
+        AND ts.status = 'active'
         AND ts.current_period_end IS NOT NULL
         AND ts.current_period_end >= CURRENT_TIMESTAMP
         AND ts.current_period_end <= CURRENT_TIMESTAMP + INTERVAL '30 days'
@@ -103,7 +105,8 @@ router.get('/', async (req, res) => {
         EXTRACT(EPOCH FROM (ts.trial_ends_at - CURRENT_TIMESTAMP)) / 86400 AS days_remaining
       FROM platform.tenant_subscriptions ts
       JOIN marslab_schema.tenants t ON t.id = ts.tenant_id
-      WHERE ts.status = 'trialing'
+      WHERE NOT EXISTS (SELECT 1 FROM platform.demo_workspaces dw WHERE dw.tenant_id = ts.tenant_id)
+        AND ts.status = 'trialing'
         AND ts.trial_ends_at <= CURRENT_TIMESTAMP + INTERVAL '2 days'
       ORDER BY ts.trial_ends_at ASC
     `);
@@ -114,7 +117,8 @@ router.get('/', async (req, res) => {
       FROM platform.tenant_subscriptions ts
       JOIN platform.plans p ON p.id = ts.plan_id
       WHERE ts.status IN ('active', 'trialing')
-      GROUP BY p.name, p.display_name
+        AND NOT EXISTS (SELECT 1 FROM platform.demo_workspaces dw WHERE dw.tenant_id = ts.tenant_id)
+      GROUP BY p.name, p.display_name, p.sort_order
       ORDER BY p.sort_order
     `);
 
@@ -127,6 +131,7 @@ router.get('/', async (req, res) => {
       FROM marslab_schema.tenant_usage tu
       JOIN platform.tenant_subscriptions ts ON ts.tenant_id = tu.tenant_id
       WHERE ts.status IN ('active', 'trialing')
+        AND NOT EXISTS (SELECT 1 FROM platform.demo_workspaces dw WHERE dw.tenant_id = ts.tenant_id)
     `);
 
     return res.json({

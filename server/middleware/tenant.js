@@ -1,3 +1,4 @@
+import jwt from 'jsonwebtoken';
 import db from '../db.js';
 import { runWithTenantContext } from '../context/tenantContext.js';
 
@@ -34,7 +35,22 @@ export function extractTenantIdentifier(req) {
     return { type: 'slug', value: headerSlug.trim().toLowerCase() };
   }
 
-  // 2. Hostname Subdomain (e.g. acme.rmt.app, acme.localhost:3001)
+  // 2. Authorization Bearer token (JWT payload tenantId or master_admin role)
+  const authHeader = req.headers['authorization'];
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    try {
+      const token = authHeader.split(' ')[1];
+      const decoded = jwt.decode(token);
+      if (decoded?.role === 'master_admin' || decoded?.role === 'master') {
+        return { type: 'master', value: null };
+      }
+      if (decoded?.tenantId) {
+        return { type: 'id', value: decoded.tenantId };
+      }
+    } catch (_) {}
+  }
+
+  // 3. Hostname Subdomain (e.g. acme.rmt.app, acme.localhost:3001)
   const host = req.headers['x-forwarded-host'] || req.headers.host || '';
   const hostWithoutPort = host.split(':')[0].toLowerCase();
 
@@ -57,28 +73,59 @@ export function extractTenantIdentifier(req) {
 }
 
 export async function resolveTenant(req, res, next) {
-  // Bypass health check endpoints
-  if (req.path === '/health' || req.path === '/api/health') {
+  // Bypass health check endpoints, platform master control plane, and auth endpoints
+  if (
+    req.path === '/health' ||
+    req.path === '/api/health' ||
+    req.originalUrl?.startsWith('/api/platform') ||
+    req.originalUrl?.startsWith('/api/auth')
+  ) {
     return next();
   }
 
   const { type, value } = extractTenantIdentifier(req);
+
+  // Master Admin tokens do not belong to a single tenant and bypass RLS
+  if (type === 'master') {
+    return next();
+  }
+
   const cacheKey = `${type}:${value}`;
   let tenant = getCachedTenant(cacheKey);
 
   if (!tenant) {
     try {
-      const query = type === 'id'
-        ? 'SELECT * FROM tenants WHERE id = $1'
-        : 'SELECT * FROM tenants WHERE slug = $1';
-      const { rows } = await db.query(query, [value]);
+      let query;
+      let params;
+      if (type === 'id') {
+        query = 'SELECT * FROM tenants WHERE id = $1';
+        params = [value];
+      } else {
+        query = 'SELECT * FROM tenants WHERE slug = $1';
+        params = [value];
+      }
+      let { rows } = await db.query(query, params);
+
+      // If requested by default fallback 'marslab' and not found, check if ANY active or trialing tenant exists
+      if (rows.length === 0 && type === 'slug' && value === 'marslab') {
+        const fallbackRes = await db.query("SELECT * FROM tenants WHERE status IN ('active', 'trial') ORDER BY created_at ASC LIMIT 1");
+        if (fallbackRes.rows.length > 0) {
+          rows = fallbackRes.rows;
+        }
+      }
 
       if (rows.length === 0) {
+        // If 0 tenants exist in database, allow request without tenant context rather than blocking 404
+        const anyTenantRes = await db.query('SELECT count(*)::int as count FROM tenants');
+        if (anyTenantRes.rows[0]?.count === 0) {
+          req.tenant = null;
+          return next();
+        }
         return res.status(404).json({ error: `Tenant '${value}' not found.` });
       }
+
       tenant = rows[0];
       setCachedTenant(cacheKey, tenant);
-      // Also cache by opposite key
       setCachedTenant(`id:${tenant.id}`, tenant);
       setCachedTenant(`slug:${tenant.slug}`, tenant);
     } catch (err) {
@@ -87,7 +134,12 @@ export async function resolveTenant(req, res, next) {
     }
   }
 
-  if (tenant.status !== 'active') {
+  if (process.env.DEMO_INSTANCE === 'true' || tenant.id?.startsWith('demo-') || tenant.slug?.startsWith('demo-')) {
+    // In demo environments or for demo sandboxes, never lock users out
+    if (tenant.status === 'suspended' || tenant.status === 'cancelled') {
+      tenant.status = 'active';
+    }
+  } else if (tenant.status === 'suspended' || tenant.status === 'cancelled') {
     return res.status(403).json({ error: `Tenant account is ${tenant.status}.` });
   }
 

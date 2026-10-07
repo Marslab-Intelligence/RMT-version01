@@ -3,6 +3,8 @@ import { useAuth } from '../context/AuthContext';
 import { Save, User, Shield, Bell, Settings as SettingsIcon, KeyRound, CheckCircle2, AlertTriangle, Zap } from 'lucide-react';
 import toast from 'react-hot-toast';
 import StatusBadge from '../components/common/StatusBadge';
+import MfaSettingsCard from '../components/auth/MfaSettingsCard';
+import MfaPolicyCard from '../components/auth/MfaPolicyCard';
 
 export default function Settings() {
   const { user, token } = useAuth();
@@ -119,6 +121,9 @@ export default function Settings() {
         <div className="md:col-span-3 space-y-6">
           {activeTab === 'profile' && (
             <>
+              <MfaSettingsCard token={token} />
+              {user?.role === 'super_admin' && <MfaPolicyCard token={token} />}
+
               {/* Profile Card */}
               <div className="card p-6 border-slate-200/80 dark:border-white/10 shadow-xl">
                 <div className="flex items-center justify-between pb-4 mb-6 border-b border-slate-200/60 dark:border-white/10">

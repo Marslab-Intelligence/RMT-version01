@@ -143,7 +143,7 @@ export default function UserDashboard() {
       <PageHeader
         title={`Welcome back, ${user?.fullName || 'Specialist'}`}
         subtitle="Here is your personal renewal queue, accounts requiring follow-up, and upcoming deadlines today"
-        badge={user?.categoryName ? `Service: ${user.categoryName}` : 'My Workspace'}
+        badge={user?.departmentName ? `Department: ${user.departmentName}` : 'My Workspace'}
         badgeColor="emerald"
         actions={
           <div className="flex items-center gap-2">

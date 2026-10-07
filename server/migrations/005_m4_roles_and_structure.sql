@@ -10,7 +10,7 @@ UPDATE marslab_schema.users SET role = 'user' WHERE role = 'sales';
 ALTER TABLE marslab_schema.users DROP CONSTRAINT IF EXISTS chk_user_valid_role;
 ALTER TABLE marslab_schema.users
   ADD CONSTRAINT chk_user_valid_role
-  CHECK (role IN ('ceo', 'super_admin', 'dept_admin', 'user'));
+  CHECK (role IN ('ceo', 'super_admin', 'dept_admin', 'user', 'infra_manager'));
 
 -- 2. Add Service defaults & margin columns to categories (Section 4.2)
 ALTER TABLE marslab_schema.categories

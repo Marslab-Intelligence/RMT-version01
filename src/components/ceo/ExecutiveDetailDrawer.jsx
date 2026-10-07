@@ -124,7 +124,7 @@ export default function ExecutiveDetailDrawer() {
               </button>
             ) : (
               <div className="flex items-center gap-1 text-[11px] text-surface-400 font-medium">
-                <span>Executive Overview</span>
+                <span>Executive Dashboard</span>
                 <ChevronRight className="w-3 h-3 text-surface-400" />
                 <span className="capitalize">{type}</span>
               </div>

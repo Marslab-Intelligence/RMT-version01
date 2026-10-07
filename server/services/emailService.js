@@ -5,7 +5,6 @@ import fs from 'fs';
 import { fileURLToPath } from 'url';
 import db from '../db.js';
 import { getTenantId } from '../context/tenantContext.js';
-import { decryptSecret } from '../utils/crypto.js';
 
 dotenv.config();
 
@@ -54,92 +53,50 @@ const getLogoPath = (filename) => {
 };
 
 /**
- * Resolves the tenant's email sender configuration and display branding (Section 8.11, D-14).
- * Eliminates hard-coded 'renewals@sidcorptech.net' fallback.
+ * Resolves the sender for a tenant (Section 8.11, D-14).
+ *
+ * Every mail goes out through the platform SMTP. The From address is the tenant's *verified*
+ * outbound address (proven by an emailed OTP); a pending/unverified address is never used.
+ * Tenants without a verified address fall back to the platform default sender.
  */
 export async function getTenantSenderConfig(targetTenantId = null) {
-  const tenantId = targetTenantId || getTenantId();
-  if (!tenantId) {
-    const defaultSender = process.env.SMTP_FROM || '"Renewal Management" <renewals@marslab.in>';
-    return {
-      senderString: defaultSender,
-      senderName: 'Renewal Management',
-      senderEmail: process.env.SMTP_FROM_EMAIL || 'renewals@marslab.in',
-      replyTo: null,
-      customTransporter: null,
-    };
-  }
+  const platformEmail = process.env.SMTP_FROM_EMAIL || 'renewals@marslab.in';
+  const platformFallback = {
+    senderString: process.env.SMTP_FROM || `"Renewal Management" <${platformEmail}>`,
+    senderName: 'Renewal Management',
+    senderEmail: platformEmail,
+    senderVerified: false,
+    replyTo: null,
+    replyToMode: 'owner',
+  };
 
-  // 1. Check for custom verified SMTP configuration
+  const tenantId = targetTenantId || getTenantId();
+  if (!tenantId) return platformFallback;
+
   try {
     const { rows: configs } = await db.query(
-      `SELECT * FROM tenant_email_configs WHERE tenant_id = $1`,
+      `SELECT sender_name, sender_email, sender_verified_at, reply_to_mode FROM tenant_email_configs WHERE tenant_id = $1`,
       [tenantId]
     );
-
-    const { rows: [tenant] } = await db.query(
-      `SELECT company_name FROM tenants WHERE id = $1`,
-      [tenantId]
-    );
-
+    const { rows: [tenant] } = await db.query(`SELECT company_name FROM tenants WHERE id = $1`, [tenantId]);
     const companyName = tenant?.company_name || 'Renewal Management';
+    const cfg = configs[0];
 
-    if (configs.length > 0) {
-      const cfg = configs[0];
-      const senderName = cfg.sender_name || `${companyName} Renewals`;
-      const senderEmail = cfg.sender_email || process.env.SMTP_FROM_EMAIL || 'renewals@marslab.in';
-      const senderString = `"${senderName}" <${senderEmail}>`;
+    const senderName = cfg?.sender_name || `${companyName} Renewals`;
+    const verified = Boolean(cfg?.sender_email && cfg?.sender_verified_at);
+    const senderEmail = verified ? cfg.sender_email : platformEmail;
 
-      let customTransporter = null;
-      if (cfg.is_verified && cfg.smtp_host && cfg.smtp_user && cfg.smtp_pass_encrypted) {
-        try {
-          const pass = decryptSecret(cfg.smtp_pass_encrypted);
-          customTransporter = nodemailer.createTransport({
-            host: cfg.smtp_host,
-            port: cfg.smtp_port || 587,
-            secure: cfg.smtp_secure || false,
-            auth: {
-              user: cfg.smtp_user,
-              pass,
-            },
-            tls: {
-              rejectUnauthorized: process.env.SMTP_REJECT_UNAUTHORIZED === 'true',
-              minVersion: 'TLSv1.2',
-            },
-          });
-        } catch (decErr) {
-          console.error(`Failed to decrypt SMTP credentials for tenant ${tenantId}:`, decErr.message);
-        }
-      }
-
-      return {
-        senderString,
-        senderName,
-        senderEmail,
-        replyToMode: cfg.reply_to_mode || 'owner',
-        customTransporter,
-      };
-    }
-
-    // Default tenant branding without custom SMTP
-    const defaultSenderEmail = process.env.SMTP_FROM_EMAIL || 'renewals@marslab.in';
-    const senderName = `${companyName} Renewals`;
     return {
-      senderString: `"${senderName}" <${defaultSenderEmail}>`,
+      senderString: `"${senderName.replace(/"/g, '')}" <${senderEmail}>`,
       senderName,
-      senderEmail: defaultSenderEmail,
+      senderEmail,
+      senderVerified: verified,
       replyTo: null,
-      customTransporter: null,
+      replyToMode: cfg?.reply_to_mode || 'owner',
     };
   } catch (err) {
     console.error('Error fetching tenant sender config:', err.message);
-    return {
-      senderString: process.env.SMTP_FROM || '"Renewal Management" <renewals@marslab.in>',
-      senderName: 'Renewal Management',
-      senderEmail: process.env.SMTP_FROM_EMAIL || 'renewals@marslab.in',
-      replyTo: null,
-      customTransporter: null,
-    };
+    return platformFallback;
   }
 }
 
@@ -149,7 +106,7 @@ export async function getTenantSenderConfig(targetTenantId = null) {
 export async function sendEmailDirect({ to, cc, subject, html, from, replyTo, tenantId = null }) {
   const senderConfig = await getTenantSenderConfig(tenantId);
   const fromAddress = from || senderConfig.senderString;
-  const activeTransporter = senderConfig.customTransporter || systemTransporter;
+  const activeTransporter = systemTransporter;
 
   if (!EMAIL_ENABLED || !activeTransporter) {
     console.log(`📧 [EMAIL SIMULATION] From: ${fromAddress} | To: ${to}${cc ? ` | CC: ${cc}` : ''}${replyTo ? ` | Reply-To: ${replyTo}` : ''} | Subject: ${subject}`);

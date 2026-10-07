@@ -198,7 +198,8 @@ export async function recalculateUsage(tenantId) {
        $1::uuid,
        (SELECT COUNT(*) FROM marslab_schema.renewals    WHERE tenant_id = $1),
        (SELECT COUNT(*) FROM marslab_schema.users        WHERE tenant_id = $1 AND is_active = TRUE),
-       (SELECT COUNT(*) FROM marslab_schema.departments  WHERE tenant_id = $1 AND is_active = TRUE)
+       (SELECT COUNT(*) FROM marslab_schema.departments  WHERE tenant_id = $1 AND is_active = TRUE),
+       CURRENT_TIMESTAMP
      ON CONFLICT (tenant_id) DO UPDATE SET
        active_renewals   = EXCLUDED.active_renewals,
        total_users       = EXCLUDED.total_users,

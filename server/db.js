@@ -487,7 +487,7 @@ export const initDb = async () => {
     await pool.query(`
       UPDATE users SET role = 'sales' WHERE role = 'finance';
       ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
-      ALTER TABLE users ADD CONSTRAINT users_role_check CHECK(role IN ('sales', 'admin', 'super_admin', 'dept_admin', 'user', 'ceo'));
+      ALTER TABLE users ADD CONSTRAINT users_role_check CHECK(role IN ('sales', 'admin', 'super_admin', 'dept_admin', 'user', 'ceo', 'infra_manager'));
 
       UPDATE email_logs SET recipient_type = 'sales' WHERE recipient_type = 'finance';
       ALTER TABLE email_logs DROP CONSTRAINT IF EXISTS email_logs_recipient_type_check;
@@ -523,7 +523,7 @@ export const initDb = async () => {
     await pool.query(`
       ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
       ALTER TABLE users ADD CONSTRAINT users_role_check
-        CHECK(role IN ('sales', 'admin', 'super_admin', 'dept_admin', 'user', 'ceo'));
+        CHECK(role IN ('sales', 'admin', 'super_admin', 'dept_admin', 'user', 'ceo', 'infra_manager'));
     `);
 
     await pool.query(`
@@ -544,6 +544,8 @@ export const initDb = async () => {
       ALTER TABLE users ADD COLUMN IF NOT EXISTS invitation_expires_at TIMESTAMPTZ;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS failed_login_attempts INT DEFAULT 0;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS locked_until TIMESTAMPTZ;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS last_failed_login_at TIMESTAMPTZ;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN DEFAULT FALSE;
       CREATE INDEX IF NOT EXISTS idx_users_invitation_token_hash ON users(invitation_token_hash) WHERE invitation_token_hash IS NOT NULL;
 
       -- M1 Foundations (D-18 Scheduler Advisory Locks & Duplicate Suppression)
@@ -569,11 +571,9 @@ export const initDb = async () => {
       CREATE INDEX IF NOT EXISTS idx_reminder_dispatch_renewal_cycle ON reminder_dispatch_log(renewal_id, cycle_key);
     `);
 
-    // Seed the two starting departments and their starting categories.
-    // Idempotent via slug uniqueness — safe to run every boot. created_by is
-    // NULL for these (system-seeded, not created through the UI by a real
-    // super_admin click) — the column stays nullable for exactly this case.
-    await pool.query(`
+    // Starter departments are no longer auto-seeded on every boot (they would
+    // reappear after being deleted). Opt in with SEED_DEFAULT_DEPARTMENTS=true.
+    if (process.env.SEED_DEFAULT_DEPARTMENTS === 'true') await pool.query(`
       INSERT INTO departments (name, slug) VALUES
         ('Software Renewals', 'software-renewals'),
         ('Hardware Renewals', 'hardware-renewals')
@@ -607,7 +607,7 @@ export const initDb = async () => {
 
       -- Any remaining 'admin' rows default into dept_admin of Software —
       -- a starting point, reassignable via the Departments UI.
-      UPDATE users SET role = 'dept_admin', department_id = (SELECT id FROM departments WHERE slug = 'software-renewals')
+      UPDATE users SET role = 'dept_admin', department_id = (SELECT id FROM departments WHERE slug = 'software-renewals' ORDER BY id ASC LIMIT 1)
       WHERE role = 'admin';
     `);
 
@@ -619,7 +619,7 @@ export const initDb = async () => {
       WITH software_categories AS (
         SELECT id, ROW_NUMBER() OVER (ORDER BY id) as rn
         FROM categories
-        WHERE department_id = (SELECT id FROM departments WHERE slug = 'software-renewals')
+        WHERE department_id = (SELECT id FROM departments WHERE slug = 'software-renewals' ORDER BY id ASC LIMIT 1)
       ),
       sales_users AS (
         SELECT id, ROW_NUMBER() OVER (ORDER BY created_at) as rn
@@ -627,7 +627,7 @@ export const initDb = async () => {
       )
       UPDATE users u
       SET role = 'user',
-          department_id = (SELECT id FROM departments WHERE slug = 'software-renewals'),
+          department_id = (SELECT id FROM departments WHERE slug = 'software-renewals' ORDER BY id ASC LIMIT 1),
           category_id = sc.id
       FROM sales_users su
       JOIN software_categories sc ON sc.rn = ((su.rn - 1) % GREATEST((SELECT COUNT(*) FROM software_categories), 1)) + 1
@@ -638,7 +638,7 @@ export const initDb = async () => {
     // constraint — done last on purpose (see comment above).
     await pool.query(`
       ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
-      ALTER TABLE users ADD CONSTRAINT users_role_check CHECK(role IN ('super_admin', 'dept_admin', 'user', 'ceo'));
+      ALTER TABLE users ADD CONSTRAINT users_role_check CHECK(role IN ('super_admin', 'dept_admin', 'user', 'ceo', 'infra_manager'));
     `);
 
     // Seed CEO demo user only when SEED_DEMO_USERS is explicitly true and NOT in production (D-21)
@@ -714,22 +714,35 @@ export const initDb = async () => {
       );
 
       ALTER TABLE quotations ADD COLUMN IF NOT EXISTS department_id INTEGER REFERENCES departments(id);
+      ALTER TABLE quotations ADD COLUMN IF NOT EXISTS tenant_id UUID REFERENCES tenants(id);
+      ALTER TABLE quotations ADD COLUMN IF NOT EXISTS is_new_client BOOLEAN DEFAULT FALSE;
+      ALTER TABLE quotations ADD COLUMN IF NOT EXISTS contact_person VARCHAR(255) DEFAULT '';
+      ALTER TABLE quotations ADD COLUMN IF NOT EXISTS contact_number VARCHAR(100) DEFAULT '';
+      ALTER TABLE quotations ADD COLUMN IF NOT EXISTS client_gstin VARCHAR(50) DEFAULT '';
+      ALTER TABLE quotations ADD COLUMN IF NOT EXISTS billing_address TEXT DEFAULT '';
       CREATE INDEX IF NOT EXISTS idx_quotations_client ON quotations(LOWER(client_name));
       CREATE INDEX IF NOT EXISTS idx_quotations_status ON quotations(status);
       CREATE INDEX IF NOT EXISTS idx_quotations_token ON quotations(response_token);
       CREATE INDEX IF NOT EXISTS idx_quotations_dept ON quotations(department_id);
       CREATE INDEX IF NOT EXISTS idx_quotations_created_by ON quotations(created_by);
       CREATE INDEX IF NOT EXISTS idx_quotations_created_at ON quotations(created_at);
-
-      INSERT INTO automation_settings (key, value)
-      VALUES ('email_automation', 'start')
-      ON CONFLICT (tenant_id, key) DO NOTHING;
     `);
+
+    // Seed default automation settings only if an active tenant exists
+    const { rows: tenantCheckRows } = await pool.query('SELECT id FROM tenants LIMIT 1');
+    if (tenantCheckRows.length > 0) {
+      await pool.query(`
+        INSERT INTO automation_settings (tenant_id, key, value)
+        VALUES ($1, 'email_automation', 'start')
+        ON CONFLICT (tenant_id, key) DO NOTHING
+      `, [tenantCheckRows[0].id]);
+    }
 
     // Seed product pricing catalog directly from client renewal records if empty or sync missing entries
     await pool.query(`
-      INSERT INTO product_pricing (vendor, product_name, service_category, list_price, erp_price, purchase_cost, sales_cost, coupon_discount_percent, description)
+      INSERT INTO product_pricing (tenant_id, vendor, product_name, service_category, list_price, erp_price, purchase_cost, sales_cost, coupon_discount_percent, description)
       SELECT 
+        r.tenant_id,
         r.vendor,
         r.product AS product_name,
         COALESCE(NULLIF(r.service, ''), 'Software & Services') AS service_category,
@@ -743,9 +756,9 @@ export const initDb = async () => {
       WHERE r.vendor IS NOT NULL AND r.vendor != '' AND r.product IS NOT NULL AND r.product != ''
         AND NOT EXISTS (
           SELECT 1 FROM product_pricing p 
-          WHERE LOWER(p.vendor) = LOWER(r.vendor) AND LOWER(p.product_name) = LOWER(r.product)
+          WHERE p.tenant_id = r.tenant_id AND LOWER(p.vendor) = LOWER(r.vendor) AND LOWER(p.product_name) = LOWER(r.product)
         )
-      GROUP BY r.vendor, r.product, r.service;
+      GROUP BY r.tenant_id, r.vendor, r.product, r.service;
 
       UPDATE product_pricing p
       SET 

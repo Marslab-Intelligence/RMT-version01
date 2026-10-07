@@ -20,6 +20,8 @@ import { Router } from 'express';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import db from '../db.js';
+import { authenticateMasterAdmin } from './platformMiddleware.js';
+import { startEnrolment, confirmEnrolment, resetMfa, regenerateBackupCodes } from '../services/mfaService.js';
 
 const router = Router();
 
@@ -31,6 +33,15 @@ const LOCKOUT_DURATION_MINUTES = 30;
 
 function hashToken(token) {
   return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+async function hashPassword(plain) {
+  try {
+    const argon2 = await import('argon2');
+    return argon2.hash(plain, { type: argon2.argon2id });
+  } catch {
+    return bcrypt.hash(plain, 12);
+  }
 }
 
 async function verifyPassword(plain, hash) {
@@ -229,18 +240,13 @@ router.post('/totp/verify', async (req, res) => {
 
     const admin = adminRows[0];
 
-    // Verify TOTP code
+    // Verify the authenticator code (shared implementation: clock tolerance, replay protection, lockout)
     let totpOk = false;
     try {
-      const { totp } = await import('otplib');
-      // Decrypt secret (AES-256-GCM if it starts with 'enc:')
-      let secret = admin.totp_secret;
-      if (secret && secret.startsWith('enc:')) {
-        const { decrypt } = await import('../utils/crypto.js');
-        secret = decrypt(secret.slice(4));
-      }
-      totp.options = { window: 1 }; // ±1 step (30s)
-      totpOk = totp.check(code, secret);
+      const { verifyCode } = await import('../services/mfaService.js');
+      const result = await verifyCode('master', admin.id, code);
+      if (result.locked) return res.status(429).json({ error: result.error });
+      totpOk = result.valid;
     } catch (totpErr) {
       console.error('[totp verify]', totpErr.message);
       return res.status(500).json({ error: 'TOTP verification failed.' });
@@ -318,20 +324,346 @@ router.post('/logout', async (req, res) => {
   }
 });
 
-// ── GET /api/platform/auth/me ─────────────────────────────────────────────────
-router.get('/me', async (req, res) => {
-  if (!req.masterAdmin) return res.status(401).json({ error: 'Unauthorized.' });
+// ── GET /api/platform/auth/me (Current Master Admin Profile) ─────────────────
+router.get('/me', authenticateMasterAdmin, async (req, res) => {
   const a = req.masterAdmin;
-  return res.json({
-    id: a.id,
-    email: a.email,
-    username: a.username,
-    fullName: a.full_name,
-    totpEnabled: a.totp_enabled,
-    lastLoginAt: a.last_login_at,
-    lastLoginIp: a.last_login_ip,
-    ipAllowlistEnabled: a.ip_allowlist && a.ip_allowlist.length > 0,
-  });
+  try {
+    const { rows } = await db.query(
+      `SELECT id, email, username, full_name, avatar_url, phone, totp_enabled, totp_verified_at,
+              last_login_at, last_login_ip, ip_allowlist, created_at, updated_at
+       FROM platform.master_admins WHERE id = $1`,
+      [a.id]
+    );
+    if (rows.length === 0) return res.status(404).json({ error: 'Master admin not found.' });
+    const admin = rows[0];
+
+    return res.json({
+      id: admin.id,
+      email: admin.email,
+      username: admin.username,
+      fullName: admin.full_name,
+      avatarUrl: admin.avatar_url,
+      phone: admin.phone,
+      totpEnabled: admin.totp_enabled,
+      totpVerifiedAt: admin.totp_verified_at,
+      lastLoginAt: admin.last_login_at,
+      lastLoginIp: admin.last_login_ip,
+      ipAllowlistEnabled: admin.ip_allowlist && admin.ip_allowlist.length > 0,
+      createdAt: admin.created_at,
+    });
+  } catch (err) {
+    console.error('[platform/auth/me]', err);
+    return res.status(500).json({ error: 'Failed to retrieve profile.' });
+  }
+});
+
+// ── GET /api/platform/auth/settings (Full Master Settings & Sessions) ────────
+router.get('/settings', authenticateMasterAdmin, async (req, res) => {
+  const a = req.masterAdmin;
+  try {
+    const { rows } = await db.query(
+      `SELECT id, email, username, full_name, avatar_url, phone, totp_enabled, totp_verified_at,
+              last_login_at, last_login_ip, ip_allowlist, created_at, updated_at
+       FROM platform.master_admins WHERE id = $1`,
+      [a.id]
+    );
+    if (rows.length === 0) return res.status(404).json({ error: 'Master admin not found.' });
+    const admin = rows[0];
+
+    const { rows: sessions } = await db.query(
+      `SELECT id, ip_address, user_agent, last_used_at, expires_at, created_at,
+              (id = $2) AS is_current
+       FROM platform.master_admin_sessions
+       WHERE admin_id = $1 AND revoked = FALSE AND expires_at > CURRENT_TIMESTAMP
+       ORDER BY last_used_at DESC LIMIT 10`,
+      [admin.id, req.platformSessionId || null]
+    );
+
+    return res.json({
+      admin: {
+        id: admin.id,
+        email: admin.email,
+        username: admin.username,
+        fullName: admin.full_name,
+        avatarUrl: admin.avatar_url,
+        phone: admin.phone,
+        totpEnabled: admin.totp_enabled,
+        totpVerifiedAt: admin.totp_verified_at,
+        lastLoginAt: admin.last_login_at,
+        lastLoginIp: admin.last_login_ip,
+        ipAllowlist: admin.ip_allowlist || [],
+        createdAt: admin.created_at,
+      },
+      sessions: sessions.map(s => ({
+        id: s.id,
+        ip: s.ip_address,
+        userAgent: s.user_agent,
+        lastUsedAt: s.last_used_at,
+        expiresAt: s.expires_at,
+        createdAt: s.created_at,
+        isCurrent: Boolean(s.is_current),
+      })),
+    });
+  } catch (err) {
+    console.error('[platform/auth/settings]', err);
+    return res.status(500).json({ error: 'Failed to retrieve settings.' });
+  }
+});
+
+// ── PUT /api/platform/auth/profile (Update Name, Photo, Phone) ────────────────
+router.put('/profile', authenticateMasterAdmin, async (req, res) => {
+  const admin = req.masterAdmin;
+  const { fullName, avatarUrl, phone } = req.body || {};
+
+  if (!fullName || typeof fullName !== 'string' || fullName.trim().length < 2) {
+    return res.status(400).json({ error: 'Full name is required and must be at least 2 characters.' });
+  }
+
+  const cleanName = fullName.trim();
+  const cleanPhone = phone ? String(phone).trim() : null;
+  const cleanAvatar = avatarUrl !== undefined ? (avatarUrl ? String(avatarUrl).trim() : null) : undefined;
+
+  try {
+    const { rows } = await db.query(
+      `UPDATE platform.master_admins
+       SET full_name = $2,
+           avatar_url = COALESCE($3, avatar_url),
+           phone = $4,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = $1
+       RETURNING id, email, username, full_name, avatar_url, phone, totp_enabled`,
+      [admin.id, cleanName, cleanAvatar, cleanPhone]
+    );
+
+    await logAudit(admin.id, admin.email, 'master_admin.profile_updated', {
+      after: { fullName: cleanName, phone: cleanPhone, hasAvatar: Boolean(rows[0].avatar_url) },
+      ip: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
+
+    return res.json({
+      success: true,
+      message: 'Master Administrator profile updated successfully.',
+      admin: {
+        id: rows[0].id,
+        email: rows[0].email,
+        username: rows[0].username,
+        fullName: rows[0].full_name,
+        avatarUrl: rows[0].avatar_url,
+        phone: rows[0].phone,
+        totpEnabled: rows[0].totp_enabled,
+      },
+    });
+  } catch (err) {
+    console.error('[platform/auth/profile]', err);
+    return res.status(500).json({ error: 'Failed to update profile.' });
+  }
+});
+
+// ── POST /api/platform/auth/change-password (Change Master Admin Password) ────
+router.post('/change-password', authenticateMasterAdmin, async (req, res) => {
+  const admin = req.masterAdmin;
+  const { currentPassword, newPassword } = req.body || {};
+
+  if (!currentPassword || !newPassword) {
+    return res.status(400).json({ error: 'Current password and new password are required.' });
+  }
+
+  if (typeof newPassword !== 'string' || newPassword.length < 12) {
+    return res.status(400).json({ error: 'New password must be at least 12 characters long.' });
+  }
+
+  if (newPassword.toLowerCase() === admin.email.toLowerCase() || newPassword.toLowerCase() === admin.username.toLowerCase()) {
+    return res.status(400).json({ error: 'Password cannot contain or match your email or username.' });
+  }
+
+  try {
+    const { rows } = await db.query(
+      `SELECT password_hash FROM platform.master_admins WHERE id = $1`,
+      [admin.id]
+    );
+    if (rows.length === 0) return res.status(404).json({ error: 'Master admin not found.' });
+
+    const passwordOk = await verifyPassword(currentPassword, rows[0].password_hash);
+    if (!passwordOk) {
+      return res.status(400).json({ error: 'Current password is incorrect.' });
+    }
+
+    const samePassword = await verifyPassword(newPassword, rows[0].password_hash);
+    if (samePassword) {
+      return res.status(400).json({ error: 'New password must be different from current password.' });
+    }
+
+    const newHash = await hashPassword(newPassword);
+    await db.query(
+      `UPDATE platform.master_admins
+       SET password_hash = $2, failed_logins = 0, locked_until = NULL, updated_at = CURRENT_TIMESTAMP
+       WHERE id = $1`,
+      [admin.id, newHash]
+    );
+
+    // Revoke all other sessions for security
+    await db.query(
+      `UPDATE platform.master_admin_sessions
+       SET revoked = TRUE, revoked_at = CURRENT_TIMESTAMP
+       WHERE admin_id = $1 AND ($2::uuid IS NULL OR id != $2::uuid)`,
+      [admin.id, req.platformSessionId || null]
+    );
+
+    await logAudit(admin.id, admin.email, 'master_admin.password_changed', {
+      ip: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
+
+    return res.json({ success: true, message: 'Password updated successfully. Other sessions have been revoked.' });
+  } catch (err) {
+    console.error('[platform/auth/change-password]', err);
+    return res.status(500).json({ error: 'Failed to update password.' });
+  }
+});
+
+// ── POST /api/platform/auth/mfa/setup (Generate QR code & Secret) ─────────────
+router.post('/mfa/setup', authenticateMasterAdmin, async (req, res) => {
+  const admin = req.masterAdmin;
+  try {
+    const result = await startEnrolment('master', admin.id, {
+      email: admin.email,
+      issuer: 'MarsLab Platform',
+      fresh: true,
+    });
+    return res.json({
+      qrCodeUrl: result.qrCodeUrl,
+      manualKey: result.manualKey,
+      issuer: result.issuer,
+    });
+  } catch (err) {
+    console.error('[platform/auth/mfa/setup]', err);
+    return res.status(500).json({ error: err.message || 'Failed to start MFA setup.' });
+  }
+});
+
+// ── POST /api/platform/auth/mfa/confirm (Confirm Code & Activate MFA) ─────────
+router.post('/mfa/confirm', authenticateMasterAdmin, async (req, res) => {
+  const admin = req.masterAdmin;
+  const { code } = req.body || {};
+  if (!code) return res.status(400).json({ error: 'Authenticator 6-digit code is required.' });
+
+  try {
+    const result = await confirmEnrolment('master', admin.id, code);
+    if (!result.ok) {
+      return res.status(400).json({ error: result.error || 'Invalid code.' });
+    }
+
+    await logAudit(admin.id, admin.email, 'master_admin.mfa_enrolled', {
+      ip: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
+
+    return res.json({
+      success: true,
+      backupCodes: result.backupCodes || [],
+      message: 'Two-Factor Authentication successfully enabled.',
+    });
+  } catch (err) {
+    console.error('[platform/auth/mfa/confirm]', err);
+    return res.status(500).json({ error: 'Failed to verify MFA code.' });
+  }
+});
+
+// ── POST /api/platform/auth/mfa/disable (Disable MFA with password check) ─────
+router.post('/mfa/disable', authenticateMasterAdmin, async (req, res) => {
+  const admin = req.masterAdmin;
+  const { password } = req.body || {};
+  if (!password) return res.status(400).json({ error: 'Current password is required to disable Two-Factor Authentication.' });
+
+  try {
+    const { rows } = await db.query(
+      `SELECT password_hash FROM platform.master_admins WHERE id = $1`,
+      [admin.id]
+    );
+    if (rows.length === 0) return res.status(404).json({ error: 'Master admin not found.' });
+
+    const passwordOk = await verifyPassword(password, rows[0].password_hash);
+    if (!passwordOk) {
+      return res.status(400).json({ error: 'Incorrect password.' });
+    }
+
+    await resetMfa('master', admin.id);
+
+    await logAudit(admin.id, admin.email, 'master_admin.mfa_disabled', {
+      ip: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
+
+    return res.json({
+      success: true,
+      message: 'Two-Factor Authentication has been disabled.',
+    });
+  } catch (err) {
+    console.error('[platform/auth/mfa/disable]', err);
+    return res.status(500).json({ error: 'Failed to disable MFA.' });
+  }
+});
+
+// ── POST /api/platform/auth/mfa/backup-codes/regenerate ────────────────────────
+router.post('/mfa/backup-codes/regenerate', authenticateMasterAdmin, async (req, res) => {
+  const admin = req.masterAdmin;
+  const { password } = req.body || {};
+  if (!password) return res.status(400).json({ error: 'Current password is required to regenerate backup codes.' });
+
+  try {
+    const { rows } = await db.query(
+      `SELECT password_hash, totp_enabled FROM platform.master_admins WHERE id = $1`,
+      [admin.id]
+    );
+    if (rows.length === 0) return res.status(404).json({ error: 'Master admin not found.' });
+    if (!rows[0].totp_enabled) return res.status(400).json({ error: 'Two-Factor Authentication is not enabled.' });
+
+    const passwordOk = await verifyPassword(password, rows[0].password_hash);
+    if (!passwordOk) {
+      return res.status(400).json({ error: 'Incorrect password.' });
+    }
+
+    const backupCodes = await regenerateBackupCodes('master', admin.id);
+
+    await logAudit(admin.id, admin.email, 'master_admin.backup_codes_regenerated', {
+      ip: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
+
+    return res.json({
+      success: true,
+      backupCodes,
+      message: 'New backup codes generated.',
+    });
+  } catch (err) {
+    console.error('[platform/auth/mfa/backup-codes/regenerate]', err);
+    return res.status(500).json({ error: 'Failed to regenerate backup codes.' });
+  }
+});
+
+// ── POST /api/platform/auth/sessions/revoke-others ────────────────────────────
+router.post('/sessions/revoke-others', authenticateMasterAdmin, async (req, res) => {
+  const admin = req.masterAdmin;
+  const currentSessionId = req.platformSessionId;
+  try {
+    await db.query(
+      `UPDATE platform.master_admin_sessions
+       SET revoked = TRUE, revoked_at = CURRENT_TIMESTAMP
+       WHERE admin_id = $1 AND ($2::uuid IS NULL OR id != $2::uuid) AND revoked = FALSE`,
+      [admin.id, currentSessionId || null]
+    );
+
+    await logAudit(admin.id, admin.email, 'master_admin.sessions_revoked', {
+      ip: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
+
+    return res.json({ success: true, message: 'All other active sessions have been terminated.' });
+  } catch (err) {
+    console.error('[platform/auth/sessions/revoke-others]', err);
+    return res.status(500).json({ error: 'Failed to revoke sessions.' });
+  }
 });
 
 export { logAudit as logPlatformAudit };

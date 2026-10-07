@@ -24,37 +24,66 @@ let deptAdminUser;
 let testSoftwareDeptId;
 let testHardwareDeptId;
 let testAwsCatId;
+let testTenantId;
 
 before(async () => {
   await ensureTestDb();
 
+  let { rows: [t] } = await db.query("SELECT id FROM tenants WHERE slug IN ('marslab', 'marslabtech') LIMIT 1");
+  if (!t) {
+    const { rows: [fallback] } = await db.query("SELECT id FROM tenants WHERE status = 'active' ORDER BY created_at ASC LIMIT 1");
+    t = fallback;
+  }
+  testTenantId = t.id;
+
+  const { rows: [enterprisePlan] } = await db.query("SELECT id FROM platform.plans WHERE name = 'enterprise' LIMIT 1");
+  if (enterprisePlan) {
+    await db.query(`
+      INSERT INTO platform.tenant_subscriptions (tenant_id, plan_id, status, billing_cycle, current_period_start, current_period_end)
+      VALUES ($1, $2, 'active', 'yearly', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP + INTERVAL '1 year')
+      ON CONFLICT (tenant_id) DO UPDATE SET plan_id = $2, status = 'active'
+    `, [testTenantId, enterprisePlan.id]);
+  }
+
   // Fetch or create test departments and categories
-  const { rows: [swDept] } = await db.query("SELECT id FROM departments WHERE slug = 'software-renewals'");
-  const { rows: [hwDept] } = await db.query("SELECT id FROM departments WHERE slug = 'hardware-renewals'");
+  let { rows: [swDept] } = await db.query("SELECT id FROM departments WHERE slug = 'software-renewals' AND tenant_id = $1", [testTenantId]);
+  if (!swDept) {
+    const res = await db.query("INSERT INTO departments (name, slug, tenant_id) VALUES ('Software Renewals', 'software-renewals', $1) RETURNING id", [testTenantId]);
+    swDept = res.rows[0];
+  }
+  let { rows: [hwDept] } = await db.query("SELECT id FROM departments WHERE slug = 'hardware-renewals' AND tenant_id = $1", [testTenantId]);
+  if (!hwDept) {
+    const res = await db.query("INSERT INTO departments (name, slug, tenant_id) VALUES ('Hardware Renewals', 'hardware-renewals', $1) RETURNING id", [testTenantId]);
+    hwDept = res.rows[0];
+  }
   testSoftwareDeptId = swDept.id;
   testHardwareDeptId = hwDept.id;
 
-  const { rows: [awsCat] } = await db.query("SELECT id FROM categories WHERE slug = 'aws' AND department_id = $1", [testSoftwareDeptId]);
+  let { rows: [awsCat] } = await db.query("SELECT id FROM categories WHERE slug = 'aws' AND department_id = $1", [testSoftwareDeptId]);
+  if (!awsCat) {
+    const res = await db.query("INSERT INTO categories (name, slug, department_id, tenant_id) VALUES ('AWS', 'aws', $1, $2) RETURNING id", [testSoftwareDeptId, testTenantId]);
+    awsCat = res.rows[0];
+  }
   testAwsCatId = awsCat.id;
 
   // Ensure test super_admin user
   const superPasswordHash = await bcrypt.hash('SuperAdminPass123!', 10);
   await db.query(`
-    INSERT INTO users (username, email, password, full_name, role, is_active)
-    VALUES ('m0_super_admin', 'm0_super@test.local', $1, 'M0 Super Admin', 'super_admin', TRUE)
+    INSERT INTO users (username, email, password, full_name, role, is_active, tenant_id)
+    VALUES ('m0_super_admin', 'm0_super@test.local', $1, 'M0 Super Admin', 'super_admin', TRUE, $2)
     ON CONFLICT (tenant_id, email) DO UPDATE SET role = 'super_admin', password = $1, is_active = TRUE
-  `, [superPasswordHash]);
-  const { rows: [sa] } = await db.query("SELECT * FROM users WHERE email = 'm0_super@test.local'");
+  `, [superPasswordHash, testTenantId]);
+  const { rows: [sa] } = await db.query("SELECT * FROM users WHERE email = 'm0_super@test.local' AND tenant_id = $1", [testTenantId]);
   superAdminUser = sa;
 
   // Ensure test dept_admin user
   const deptAdminPasswordHash = await bcrypt.hash('DeptAdminPass123!', 10);
   await db.query(`
-    INSERT INTO users (username, email, password, full_name, role, is_active, department_id)
-    VALUES ('m0_dept_admin', 'm0_dept_admin@test.local', $1, 'M0 Dept Admin', 'dept_admin', TRUE, $2)
+    INSERT INTO users (username, email, password, full_name, role, is_active, department_id, tenant_id)
+    VALUES ('m0_dept_admin', 'm0_dept_admin@test.local', $1, 'M0 Dept Admin', 'dept_admin', TRUE, $2, $3)
     ON CONFLICT (tenant_id, email) DO UPDATE SET role = 'dept_admin', password = $1, is_active = TRUE, department_id = $2
-  `, [deptAdminPasswordHash, testSoftwareDeptId]);
-  const { rows: [da] } = await db.query("SELECT * FROM users WHERE email = 'm0_dept_admin@test.local'");
+  `, [deptAdminPasswordHash, testSoftwareDeptId, testTenantId]);
+  const { rows: [da] } = await db.query("SELECT * FROM users WHERE email = 'm0_dept_admin@test.local' AND tenant_id = $1", [testTenantId]);
   deptAdminUser = da;
 
   // Generate tokens for testing admin routes
@@ -235,10 +264,10 @@ test('D-04: Scheduler does NOT overwrite renewal_confirmation', async () => {
   const { rows: [r] } = await db.query(`
     INSERT INTO renewals (
       unique_id, client_name, service, renewal_date, value, owner, client_email,
-      contact_number, invoice_number, status, renewal_confirmation, department_id, category_id
-    ) VALUES ($1, 'Sched Test Client', 'AWS', $2, 5000, 'Owner', 'sched.test@example.com', '1234567890', 'INV-001', 'Active', 'quote_sent', $3, $4)
+      contact_number, invoice_number, status, renewal_confirmation, department_id, category_id, tenant_id
+    ) VALUES ($1, 'Sched Test Client', 'AWS', $2, 5000, 'Owner', 'sched.test@example.com', '1234567890', 'INV-001', 'Active', 'quote_sent', $3, $4, $5)
     RETURNING id
-  `, [uniqueId, futureDateStr, testSoftwareDeptId, testAwsCatId]);
+  `, [uniqueId, futureDateStr, testSoftwareDeptId, testAwsCatId, testTenantId]);
 
   // Import scheduler processRenewals function
   const { processRenewals } = await import('../server/services/scheduler.js');
@@ -267,10 +296,10 @@ test('D-06: Account lockout triggers after 5 failed login attempts', async () =>
   const realPassword = 'TargetPassword123!';
   const passHash = await bcrypt.hash(realPassword, 10);
   await db.query(`
-    INSERT INTO users (username, email, password, full_name, role, is_active)
-    VALUES ('lockout_target', $1, $2, 'Lockout Target', 'user', TRUE)
+    INSERT INTO users (username, email, password, full_name, role, is_active, tenant_id)
+    VALUES ('lockout_target', $1, $2, 'Lockout Target', 'user', TRUE, $3)
     ON CONFLICT (tenant_id, email) DO UPDATE SET password = $2, failed_login_attempts = 0, locked_until = NULL, is_active = TRUE
-  `, [lockoutUserEmail, passHash]);
+  `, [lockoutUserEmail, passHash, testTenantId]);
 
   // Send 5 wrong password attempts
   for (let i = 1; i <= 5; i++) {

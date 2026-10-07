@@ -643,6 +643,12 @@ export default function RenewalsList() {
     return !serviceParam || serviceParam === 'all' ? [] : serviceParam.split(',').filter(Boolean);
   }, [serviceParam]);
 
+  const vendorParam = searchParams.get('vendor') || '';
+  const vendorFilter = useMemo(() => {
+    return !vendorParam || vendorParam === 'all' ? [] : vendorParam.split(',').filter(Boolean);
+  }, [vendorParam]);
+  const [vendorOptions, setVendorOptions] = useState([]);
+
   const [openFilterCol, setOpenFilterCol] = useState(null); // which column dropdown is open
   const [filterPos, setFilterPos] = useState({ top: 0, left: 0 });
   const filterRef = useRef(null);
@@ -696,6 +702,18 @@ export default function RenewalsList() {
     updateFilter('serviceName', typeof val === 'function' ? val(serviceFilter) : val);
   }, [updateFilter, serviceFilter]);
 
+  const setVendorFilter = useCallback((val) => {
+    updateFilter('vendor', typeof val === 'function' ? val(vendorFilter) : val);
+  }, [updateFilter, vendorFilter]);
+
+  useEffect(() => {
+    if (!token) return;
+    fetch('/api/renewals/vendors', { headers: { Authorization: `Bearer ${token}` } })
+      .then(r => (r.ok ? r.json() : []))
+      .then(list => setVendorOptions(Array.isArray(list) ? list.map(v => ({ value: v, label: v })) : []))
+      .catch(() => {});
+  }, [token, renewals.length]);
+
   const setStatusFilter = useCallback((val) => {
     updateFilter('status', typeof val === 'function' ? val(statusFilter) : val);
   }, [updateFilter, statusFilter]);
@@ -724,7 +742,7 @@ export default function RenewalsList() {
   const clearAllFilters = useCallback(() => {
     setSearchParams(prev => {
       const next = new URLSearchParams(prev);
-      const filterKeys = ['search', 'status', 'dateRange', 'valueRange', 'statusCol', 'renewalConfirmation', 'invoiceStatus', 'paymentStatus', 'clientName', 'serviceName'];
+      const filterKeys = ['search', 'status', 'dateRange', 'valueRange', 'statusCol', 'renewalConfirmation', 'invoiceStatus', 'paymentStatus', 'clientName', 'serviceName', 'vendor'];
       filterKeys.forEach(k => next.delete(k));
       return next;
     }, { replace: true });
@@ -767,6 +785,57 @@ export default function RenewalsList() {
   const [showBulkStatusModal, setShowBulkStatusModal] = useState(false);
   const [bulkStatusValue, setBulkStatusValue] = useState('');
   const [bulkConfirmationValue, setBulkConfirmationValue] = useState('');
+
+  // Dynamic reminder timeline configured by Super Admin (strictly max 5 milestones)
+  const [timelineSteps, setTimelineSteps] = useState([
+    { days_before: 30, label: '30 Days Before' },
+    { days_before: 15, label: '15 Days Before' },
+    { days_before: 7, label: '7 Days Before' },
+    { days_before: 3, label: '3 Days Before' },
+    { days_before: 0, label: 'Due Date' },
+  ]);
+
+  useEffect(() => {
+    if (!token) return;
+    const fetchActiveTimeline = async () => {
+      try {
+        const res = await fetch('/api/automation/timelines', {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (res.ok) {
+          const data = await res.json();
+          const tenantTimeline = (data.timelines || []).find((t) => t.scope_type === 'tenant' && t.is_active !== false) || data.timelines?.[0];
+          const rawSteps = (tenantTimeline && Array.isArray(tenantTimeline.steps) && tenantTimeline.steps.length > 0)
+            ? tenantTimeline.steps
+            : (data.default_steps || []);
+          if (Array.isArray(rawSteps) && rawSteps.length > 0) {
+            const sorted = [...rawSteps]
+              .sort((a, b) => (Number(b.days_before) || 0) - (Number(a.days_before) || 0))
+              .slice(0, 5);
+            setTimelineSteps(sorted);
+          }
+        }
+      } catch (err) {
+        console.warn('Failed to load active reminder timeline for renewals table', err);
+      }
+    };
+
+    fetchActiveTimeline();
+
+    const handleTimelineUpdated = (e) => {
+      if (e.detail && Array.isArray(e.detail)) {
+        const sorted = [...e.detail]
+          .sort((a, b) => (Number(b.days_before) || 0) - (Number(a.days_before) || 0))
+          .slice(0, 5);
+        setTimelineSteps(sorted);
+      } else {
+        fetchActiveTimeline();
+      }
+    };
+
+    window.addEventListener('timeline-updated', handleTimelineUpdated);
+    return () => window.removeEventListener('timeline-updated', handleTimelineUpdated);
+  }, [token]);
 
   // Column Sorting State
   const [sortCol, setSortCol] = useState('renewal_date');
@@ -1183,6 +1252,7 @@ export default function RenewalsList() {
     try {
       const qSent = searchParams.get('quotesSent') || '';
       const pFollow = searchParams.get('pendingFollowup') || '';
+      const vendParam = Array.isArray(vendorFilter) && vendorFilter.length > 0 ? vendorFilter.join(',') : 'all';
       const servParam = Array.isArray(serviceFilter) && serviceFilter.length > 0 ? serviceFilter.join(',') : 'all';
       const statusColParam = Array.isArray(statusColFilter) && statusColFilter.length > 0 ? statusColFilter.join(',') : (statusFilter !== 'all' ? statusFilter : 'all');
       const dateParam = Array.isArray(dateRangeFilter) && dateRangeFilter.length > 0 ? dateRangeFilter.join(',') : 'all';
@@ -1192,7 +1262,7 @@ export default function RenewalsList() {
       const payParam = Array.isArray(paymentFilter) && paymentFilter.length > 0 ? paymentFilter.join(',') : 'all';
       const clientParam = Array.isArray(clientFilter) ? (clientFilter.length > 0 ? clientFilter.join(',') : '') : (clientFilter || '');
 
-      const res = await fetch(`/api/renewals?page=${page}&limit=${RENEWALS_FETCH_LIMIT}&search=${encodeURIComponent(search)}&status=${encodeURIComponent(statusColParam)}&dateRange=${encodeURIComponent(dateParam)}&valueRange=${encodeURIComponent(valParam)}&renewalConfirmation=${encodeURIComponent(renParam)}&clientName=${encodeURIComponent(clientParam)}&serviceName=${encodeURIComponent(servParam)}&invoiceStatus=${encodeURIComponent(invParam)}&paymentStatus=${encodeURIComponent(payParam)}&quotesSent=${qSent}&pendingFollowup=${pFollow}`, {
+      const res = await fetch(`/api/renewals?page=${page}&limit=${RENEWALS_FETCH_LIMIT}&search=${encodeURIComponent(search)}&status=${encodeURIComponent(statusColParam)}&dateRange=${encodeURIComponent(dateParam)}&valueRange=${encodeURIComponent(valParam)}&renewalConfirmation=${encodeURIComponent(renParam)}&clientName=${encodeURIComponent(clientParam)}&serviceName=${encodeURIComponent(servParam)}&vendor=${encodeURIComponent(vendParam)}&invoiceStatus=${encodeURIComponent(invParam)}&paymentStatus=${encodeURIComponent(payParam)}&quotesSent=${qSent}&pendingFollowup=${pFollow}`, {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (res.ok) {
@@ -1252,7 +1322,7 @@ export default function RenewalsList() {
       fetchRenewals();
     }, 300);
     return () => clearTimeout(delayDebounceFn);
-  }, [page, search, statusFilter, dateRangeFilter, valueFilter, statusColFilter, renewedFilter, invoiceFilter, paymentFilter, clientFilter, serviceFilter, token]);
+  }, [page, search, statusFilter, dateRangeFilter, valueFilter, statusColFilter, renewedFilter, invoiceFilter, paymentFilter, clientFilter, serviceFilter, vendorFilter, token]);
 
   // Close filter dropdown when clicking outside
   useEffect(() => {
@@ -1492,13 +1562,9 @@ export default function RenewalsList() {
           record.total_sales_cost    = record.quantity * record.sales_cost;
           record.profit              = record.total_sales_cost - record.total_purchase_cost;
           record.plan_duration = parseInt(record.plan_duration) || 1;
-          // Validate entity
+          // Normalize entity
           if (record.entity) {
             record.entity = record.entity.trim().toUpperCase();
-          }
-          const validEntities = ['MIPL', 'SIDCORPTECH', 'SPIOT'];
-          if (record.entity && !validEntities.includes(record.entity)) {
-            throw new Error(`Row ${i + 1}: Invalid entity "${record.entity}". Must be one of: MIPL, SIDCORPTECH, SPIOT.`);
           }
           // Validate plan period
           const validPlans = ['monthly_plan', 'quarterly_plan', 'halfly_plan', 'yearly_plan'];
@@ -2353,7 +2419,7 @@ export default function RenewalsList() {
       </div>
 
       {/* Active Filter Chips Bar */}
-      {(search || statusFilter !== 'all' || clientFilter.length > 0 || serviceFilter.length > 0 || dateRangeFilter.length > 0 || valueFilter.length > 0 || statusColFilter.length > 0 || renewedFilter.length > 0 || invoiceFilter.length > 0 || paymentFilter.length > 0) && (
+      {(search || statusFilter !== 'all' || clientFilter.length > 0 || serviceFilter.length > 0 || vendorFilter.length > 0 || dateRangeFilter.length > 0 || valueFilter.length > 0 || statusColFilter.length > 0 || renewedFilter.length > 0 || invoiceFilter.length > 0 || paymentFilter.length > 0) && (
         <div className="flex items-center justify-between gap-2 px-3.5 py-2 bg-brand-50/80 dark:bg-brand-950/40 border border-brand-200/80 dark:border-brand-800/50 rounded-xl mb-3 animate-in fade-in duration-150 shadow-sm">
           <div className="flex items-center gap-2 flex-wrap text-xs">
             <span className="font-bold text-brand-800 dark:text-brand-300 flex items-center gap-1">
@@ -2381,6 +2447,12 @@ export default function RenewalsList() {
               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white dark:bg-surface-800 text-surface-800 dark:text-surface-200 border border-surface-200 dark:border-surface-700 text-[11px] shadow-sm font-medium">
                 Services ({serviceFilter.length})
                 <button type="button" onClick={() => setServiceFilter([])} className="hover:text-rose-500 transition-colors"><X className="w-3 h-3" /></button>
+              </span>
+            )}
+            {vendorFilter.length > 0 && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white dark:bg-surface-800 text-surface-800 dark:text-surface-200 border border-surface-200 dark:border-surface-700 text-[11px] shadow-sm font-medium">
+                Vendors ({vendorFilter.length})
+                <button type="button" onClick={() => setVendorFilter([])} className="hover:text-rose-500 transition-colors"><X className="w-3 h-3" /></button>
               </span>
             )}
             {dateRangeFilter.length > 0 && (
@@ -2709,6 +2781,19 @@ export default function RenewalsList() {
                         <span>Vendor</span>
                         {sortCol === 'vendor' ? (sortDir === 'asc' ? <ArrowUp className="w-3 h-3 text-brand-600" /> : <ArrowDown className="w-3 h-3 text-brand-600" />) : null}
                       </button>
+                      <FilterDropdown 
+                        col="vendor" 
+                        value={vendorFilter} 
+                        onChange={setVendorFilter} 
+                        options={vendorOptions} 
+                        isOpen={openFilterCol === 'vendor'} 
+                        onToggle={(e) => toggleFilter('vendor', e)} 
+                        filterPos={filterPos} 
+                        filterRef={filterRef} 
+                        onClose={() => setOpenFilterCol(null)} 
+                        setPage={setPage} 
+                        title="Vendors"
+                      />
                     </div>
                     <div onMouseDown={(e) => handleResizeMouseDown('vendor', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
                   </th>
@@ -3100,6 +3185,7 @@ export default function RenewalsList() {
                     isSelected={selectedIds.includes(row.id)}
                     isAdmin={isAdmin}
                     isSales={isSales}
+                    timelineSteps={timelineSteps}
                     onToggleSelect={handleToggleSelectRow}
                     onNavigate={handleNavigateToRenewal}
                     onToggleStopEmail={handleToggleStopEmail}

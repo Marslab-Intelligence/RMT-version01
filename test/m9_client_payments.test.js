@@ -31,7 +31,10 @@ let testRenewalId = null;
 
 describe('Milestone M9: Client Payments & Portal Suite', () => {
   before(async () => {
-    const tenantRes = await db.query(`SELECT id FROM marslab_schema.tenants WHERE slug = 'marslab' LIMIT 1`);
+    let tenantRes = await db.query(`SELECT id FROM marslab_schema.tenants WHERE slug IN ('marslab', 'marslabtech') LIMIT 1`);
+    if (!tenantRes.rows[0]) {
+      tenantRes = await db.query(`SELECT id FROM marslab_schema.tenants WHERE status = 'active' ORDER BY created_at ASC LIMIT 1`);
+    }
     TEST_TENANT = tenantRes.rows[0].id;
 
     // Ensure test renewal exists in marslab_schema

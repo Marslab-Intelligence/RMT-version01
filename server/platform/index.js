@@ -31,6 +31,7 @@ import tenantRoutes   from './onboarding.js';
 import customerRoutes from './customers.js';
 import metricsRoutes  from './metrics.js';
 import demoRoutes     from './demo.js';
+import planRequestRoutes from './planRequests.js';
 import { authenticateMasterAdmin } from './platformMiddleware.js';
 
 const router = Router();
@@ -44,6 +45,7 @@ router.use('/tenants', tenantRoutes);
 router.use('/customers', customerRoutes);
 router.use('/metrics', metricsRoutes);
 router.use('/demo', demoRoutes);
+router.use('/plan-requests', planRequestRoutes);
 
 // 404 for unknown platform routes
 router.use((req, res) => {

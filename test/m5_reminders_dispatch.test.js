@@ -150,7 +150,7 @@ test('M5-Timelines: Resolves steps in order (Category -> Department -> Tenant De
   // 1. Without custom timelines, returns default ladder
   const defaultResolution = await resolveTimelineForRenewal(testRenewal);
   assert.equal(defaultResolution.source, 'default');
-  assert.equal(defaultResolution.steps.length, 9);
+  assert.equal(defaultResolution.steps.length, 5);
   assert.equal(defaultResolution.steps[0].id, 'client_30');
 
   // 2. Add Department timeline and verify it overrides default

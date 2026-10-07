@@ -3,7 +3,6 @@ import { sendEmail, getTenantSenderConfig } from './emailService.js';
 import { sendCliqNotification } from './cliqService.js';
 import {
   clientReminderEmail,
-  salesReminderEmail,
   renewalExpiredAdminEmail,
   noticeWindowAlertEmail,
   dailyDigestEmail
@@ -14,7 +13,8 @@ import { resolveTimelineForRenewal } from './timelineService.js';
 import { claimDispatch, markDispatched } from './dispatchLogService.js';
 import { getUnsubscribeUrl } from '../utils/optOutToken.js';
 import { transitionSubscription } from '../middleware/subscriptionGate.js';
-import { recalculateUsage } from './planService.js';
+import { recalculateUsage, invalidatePlanCache } from './planService.js';
+import { resolveEmailTemplate, expiryPhraseFor, CLIENT_TEMPLATE_KEY, INTERNAL_TEMPLATE_KEY } from './templateManager.js';
 
 export function getDaysLeft(renewalDate, timezone = 'Asia/Kolkata') {
   if (!renewalDate) return 9999;
@@ -71,19 +71,26 @@ async function getRenewalRecipients(renewal, client = db) {
     );
     if (ownerUser.length > 0) ownerEmail = ownerUser[0].email;
   }
-  if (!ownerEmail && renewal.category_id) {
-    const { rows: catUsers } = await client.query(
-      `SELECT email FROM users WHERE is_active = true AND category_id = $1 LIMIT 1`,
-      [renewal.category_id]
+
+  // The department of the renewal is who gets copied/alerted (there is no sales rep role).
+  let departmentEmails = '';
+  if (renewal.department_id) {
+    const { rows: deptUsers } = await client.query(
+      `SELECT email FROM users WHERE is_active = true AND department_id = $1 AND role IN ('dept_admin', 'user')`,
+      [renewal.department_id]
     );
-    if (catUsers.length > 0) ownerEmail = catUsers[0].email;
+    departmentEmails = deptUsers.map(u => u.email).filter(Boolean).join(',');
   }
 
   return {
     adminEmails: adminEmails || '',
     ownerEmail: ownerEmail || adminEmails || '',
+    departmentEmails,
   };
 }
+
+// Timelines saved before the "Sales Rep" recipient was retired use 'owner'/'sales'; both now mean the department.
+const wantsDepartment = (step) => (step.recipients || []).some(r => ['department', 'owner', 'sales'].includes(r));
 
 async function processRenewalsForTenant(tenant) {
   console.log(`\n⏰ [${new Date().toISOString()}] Running renewal scheduler for tenant: ${tenant.company_name || tenant.slug} (${tenant.id})...`);
@@ -133,6 +140,16 @@ async function processRenewalsForTenant(tenant) {
 
     const tenantSenderConfig = await getTenantSenderConfig(tenant.id);
     const timezone = tenant.timezone || 'Asia/Kolkata';
+
+    // Super Admin can pick the time of day reminders go out. Before that time (in the tenant's
+    // timezone) client/owner reminders wait; a one-per-day claim guards against duplicates after it.
+    const { rows: sendTimeRows } = await client.query(`SELECT value FROM automation_settings WHERE key = 'send_time'`);
+    const sendTime = sendTimeRows[0]?.value || null;
+    const nowLocal = new Intl.DateTimeFormat('en-GB', { timeZone: timezone, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
+    const sendWindowOpen = !sendTime || nowLocal >= sendTime;
+    if (!sendWindowOpen) {
+      console.log(`   ⏳ Reminder send time for ${tenant.slug} is ${sendTime} (${timezone}); it is ${nowLocal}. Holding client/owner reminders.`);
+    }
 
     // D-04: The scheduler must NEVER overwrite human-set renewal_confirmation or status to 'Renewed'
     const { rows: renewals } = await client.query(`
@@ -185,12 +202,12 @@ async function processRenewalsForTenant(tenant) {
             const emailResult = await sendEmail({
               from: tenantSenderConfig.senderString,
               to: recipients.adminEmails || tenantSenderConfig.senderEmail,
-              cc: recipients.ownerEmail,
+              cc: recipients.departmentEmails || undefined,
               subject: expiredTemplate.subject,
               html: expiredTemplate.html,
               tenantId: tenant.id,
             });
-            console.log(`   📧 Expiry alert → Admin(s): ${recipients.adminEmails} | Owner: ${recipients.ownerEmail} (${emailResult.success ? '✅' : '❌ ' + emailResult.error})`);
+            console.log(`   📧 Expiry alert → Admin(s): ${recipients.adminEmails} | Department: ${recipients.departmentEmails} (${emailResult.success ? '✅' : '❌ ' + emailResult.error})`);
 
             await client.query(`
               INSERT INTO email_logs (renewal_id, client_name, service, recipient_email, recipient_type, email_type, subject, status, error_message)
@@ -226,7 +243,7 @@ async function processRenewalsForTenant(tenant) {
       // SECTION 3: AUTOMATED CLIENT EMAIL REMINDERS
       // D-05: NO internal staff CC on client reminder emails
       // ==========================================
-      const clientStep = timelineSteps.find(s => s.days_before === daysLeft && s.recipients.includes('client'));
+      const clientStep = sendWindowOpen ? timelineSteps.find(s => s.days_before === daysLeft && s.recipients.includes('client')) : null;
       if (clientStep) {
         if (renewal.stop_email) {
           console.log(`   🚫 Email stopped for client: ${renewal.client_name} (${renewal.service}). Skipping client reminder.`);
@@ -247,20 +264,60 @@ async function processRenewalsForTenant(tenant) {
             console.log(`   ⏭️ Reminder ${stepId} already claimed/dispatched for renewal ${renewal.id}. Skipping duplicate.`);
           } else {
             const unsubscribeUrl = getUnsubscribeUrl(renewal);
-            const template = clientReminderEmail({
+            const stepTemplateKey = (clientStep.template && clientStep.template !== 'client_mail')
+              ? clientStep.template
+              : (Number(clientStep.days_before) === 0 ? 'renewal_stage_0d' : `renewal_stage_${clientStep.days_before}d`);
+
+            const customTpl = (await resolveEmailTemplate(stepTemplateKey, {
+              clientName: renewal.client_name,
+              serviceName: renewal.service,
+              productName: renewal.product || '',
+              description: renewal.description || '',
+              renewalDate: emailData.renewalDate,
+              daysRemaining: String(daysLeft),
+              expiryPhrase: expiryPhraseFor(daysLeft),
+              amount: renewal.renewal_cost ? `₹${Number(renewal.renewal_cost).toLocaleString('en-IN')}` : '',
+              companyName: tenant.company_name,
+              assignedUser: renewal.owner_name || tenant.company_name,
+              assignedEmail: recipients.ownerEmail || '',
+              paymentLink: unsubscribeUrl || '',
+            }, tenant.id)) || (await resolveEmailTemplate(CLIENT_TEMPLATE_KEY, {
+              clientName: renewal.client_name,
+              serviceName: renewal.service,
+              productName: renewal.product || '',
+              description: renewal.description || '',
+              renewalDate: emailData.renewalDate,
+              daysRemaining: String(daysLeft),
+              expiryPhrase: expiryPhraseFor(daysLeft),
+              amount: renewal.renewal_cost ? `₹${Number(renewal.renewal_cost).toLocaleString('en-IN')}` : '',
+              companyName: tenant.company_name,
+              assignedUser: renewal.owner_name || tenant.company_name,
+              assignedEmail: recipients.ownerEmail || '',
+              paymentLink: unsubscribeUrl || '',
+            }, tenant.id));
+
+            const fallbackTpl = clientReminderEmail({
               ...emailData,
               companyName: tenant.company_name,
               unsubscribeUrl,
             });
 
-            // D-05: Send to Client Email with NO internal staff CC
+            const templateSubject = customTpl?.subject || fallbackTpl.subject;
+            const templateHtml = customTpl?.html || fallbackTpl.html;
+            const ccList = [
+              ...(customTpl?.ccEmails || []),
+              ...(wantsDepartment(clientStep) ? recipients.departmentEmails.split(',') : []),
+            ].map(e => e.trim()).filter(Boolean);
+            const templateCc = ccList.length > 0 ? [...new Set(ccList)].join(',') : undefined;
+
             const replyTo = recipients.ownerEmail || tenantSenderConfig.senderEmail;
             const clientResult = await sendEmail({
               from: tenantSenderConfig.senderString,
               to: renewal.client_email,
+              cc: templateCc,
               replyTo,
-              subject: template.subject,
-              html: template.html,
+              subject: templateSubject,
+              html: templateHtml,
               tenantId: tenant.id,
             });
 
@@ -274,7 +331,7 @@ async function processRenewalsForTenant(tenant) {
               VALUES ($1, $2, $3, $4, 'client', $5, $6, $7, $8)
             `, [
               renewal.id, renewal.client_name, renewal.service, renewal.client_email, `${clientStep.days_before}_day_reminder`,
-              template.subject, clientResult.success ? 'sent' : 'failed',
+              templateSubject, clientResult.success ? 'sent' : 'failed',
               clientResult.error || null
             ]);
 
@@ -301,78 +358,27 @@ async function processRenewalsForTenant(tenant) {
         }
       }
 
-      // 4. Process Sales/Owner Reminder Steps matching daysLeft
-      const salesStep = timelineSteps.find(s => s.days_before === daysLeft && (s.recipients.includes('owner') || s.recipients.includes('sales')));
-      if (salesStep) {
-        const stepId = salesStep.id || `sales_special_${salesStep.days_before}`;
-
-        const { claimed, logId } = await claimDispatch({
-          renewalId: renewal.id,
-          cycleKey,
-          stepId,
-          channel: 'email',
-          recipient: recipients.ownerEmail,
-          tenantId: tenant.id,
-        }, client);
-
-        if (!claimed) {
-          console.log(`   ⏭️ Sales reminder ${stepId} already claimed/dispatched for renewal ${renewal.id}. Skipping duplicate.`);
-        } else {
-          const salesTemplate = salesReminderEmail(emailData);
-
-          const salesResult = await sendEmail({
-            from: tenantSenderConfig.senderString,
-            to: recipients.ownerEmail || tenantSenderConfig.senderEmail,
-            cc: recipients.adminEmails,
-            subject: salesTemplate.subject,
-            html: salesTemplate.html,
-            tenantId: tenant.id,
-          });
-
-          await markDispatched(logId, {
-            status: salesResult.success ? 'sent' : 'failed',
-            errorMessage: salesResult.error || null,
-          }, client);
-
-          await client.query(`
-            INSERT INTO email_logs (renewal_id, client_name, service, recipient_email, recipient_type, email_type, subject, status, error_message)
-            VALUES ($1, $2, $3, $4, 'sales', $5, $6, $7, $8)
-          `, [
-            renewal.id, renewal.client_name, renewal.service, recipients.ownerEmail, `sales_special_${salesStep.days_before}_day`,
-            salesTemplate.subject, salesResult.success ? 'sent' : 'failed',
-            salesResult.error || null
-          ]);
-
-          await client.query(`
-            INSERT INTO notifications (role, title, message, type)
-            VALUES ('sales', 'Follow-Up Required', $1, 'warning')
-          `, [`Please meet ${renewal.client_name} regarding ${renewal.service} renewal (${salesStep.days_before} days left).`]);
-
-          await sendCliqNotification(
-            `⚡ *CST Action Required* (${salesStep.days_before} Days Left)\n*Client ID:* ${renewal.unique_id}\n*Client:* ${renewal.client_name}\n*Service:* ${renewal.service}\n*Action:* Please meet the client regarding upcoming renewal.\n*Email Sent To:* ${recipients.ownerEmail}`,
-            true
-          );
-
-          console.log(`   ⚡ SALES SPECIAL ${salesStep.days_before}-day → ${recipients.ownerEmail} (CC: ${recipients.adminEmails}) (${salesResult.success ? '✅' : '❌'})`);
-        }
-      }
-
-      // 5. Notice-Window Alerts (Section 8.2)
+      // 4. Notice-Window Alerts (Section 8.2) — sent to the renewal's department
       // Alerts at 14, 7, 1 days before notice_deadline
       const { daysUntilNotice, noticeDeadlineStr } = getDaysUntilNotice(renewal.renewal_date, renewal.notice_days, timezone);
       if ([14, 7, 1].includes(daysUntilNotice)) {
         const stepId = `notice_${daysUntilNotice}`;
+        const noticeTo = recipients.departmentEmails || recipients.adminEmails || tenantSenderConfig.senderEmail;
+        const noticeToSet = new Set(noticeTo.split(',').map(e => e.trim().toLowerCase()));
+        const noticeCc = recipients.departmentEmails
+          ? recipients.adminEmails.split(',').filter(e => e && !noticeToSet.has(e.trim().toLowerCase())).join(',') || undefined
+          : undefined;
         const { claimed, logId } = await claimDispatch({
           renewalId: renewal.id,
           cycleKey,
           stepId,
           channel: 'email',
-          recipient: recipients.ownerEmail,
+          recipient: noticeTo,
           tenantId: tenant.id,
         }, client);
 
         if (claimed) {
-          const noticeTemplate = noticeWindowAlertEmail({
+          const noticeFallback = noticeWindowAlertEmail({
             clientName: renewal.client_name,
             service: renewal.service,
             renewalDate: formatDate(renewal.renewal_date),
@@ -383,10 +389,27 @@ async function processRenewalsForTenant(tenant) {
             companyName: tenant.company_name,
           });
 
+          const internalTpl = await resolveEmailTemplate(INTERNAL_TEMPLATE_KEY, {
+            clientName: renewal.client_name,
+            serviceName: renewal.service,
+            productName: renewal.product || '',
+            renewalDate: formatDate(renewal.renewal_date),
+            noticeDeadline: formatDate(noticeDeadlineStr),
+            daysUntilNotice: String(daysUntilNotice),
+            daysRemaining: String(daysLeft),
+            amount: renewal.renewal_cost ? `₹${Number(renewal.renewal_cost).toLocaleString('en-IN')}` : '',
+            companyName: tenant.company_name,
+          }, tenant.id);
+          const noticeTemplate = {
+            subject: internalTpl?.subject || noticeFallback.subject,
+            html: internalTpl?.html || noticeFallback.html,
+          };
+          const noticeCcList = [noticeCc, ...(internalTpl?.ccEmails || [])].filter(Boolean).join(',') || undefined;
+
           const noticeResult = await sendEmail({
             from: tenantSenderConfig.senderString,
-            to: recipients.ownerEmail || tenantSenderConfig.senderEmail,
-            cc: recipients.adminEmails,
+            to: noticeTo,
+            cc: noticeCcList,
             subject: noticeTemplate.subject,
             html: noticeTemplate.html,
             tenantId: tenant.id,
@@ -407,7 +430,7 @@ async function processRenewalsForTenant(tenant) {
             true
           );
 
-          console.log(`   ⚡ NOTICE ALERT ${daysUntilNotice}-day → ${recipients.ownerEmail} (${noticeResult.success ? '✅' : '❌'})`);
+          console.log(`   ⚡ NOTICE ALERT ${daysUntilNotice}-day → ${noticeTo} (${noticeResult.success ? '✅' : '❌'})`);
         }
       }
     }
@@ -511,7 +534,7 @@ export async function generateDryRunPreview(tenantId) {
       dueToday.push({
         ...renewalItem,
         action: matchingStep ? `${matchingStep.days_before}-day reminder` : `notice-window alert (${daysUntilNotice}d left)`,
-        recipients: matchingStep?.recipients || ['owner', 'dept_admin'],
+        recipients: matchingStep ? matchingStep.recipients.map(r => (['owner', 'sales'].includes(r) ? 'department' : r)) : ['department'],
       });
     }
 
@@ -773,9 +796,107 @@ async function subscriptionStateMachineRun() {
       });
     }
 
-    console.log(`✅ Subscription state machine check complete. Trials expired: ${expiredTrials.length}`);
+    // 4. Apply approved scheduled plan upgrades/downgrades whose current plan period has completed
+    const appliedPlans = await applyScheduledPlanChanges();
+
+    console.log(`✅ Subscription state machine check complete. Trials expired: ${expiredTrials.length}, Scheduled plans applied: ${appliedPlans}`);
   } catch (err) {
     console.error('[subscriptionStateMachineRun]', err.message);
+  }
+}
+
+/**
+ * applyScheduledPlanChanges — Activates approved scheduled plan upgrades/downgrades
+ * when the tenant's current plan period completes (current_period_end <= CURRENT_TIMESTAMP
+ * or downgrade_effective_at <= CURRENT_TIMESTAMP).
+ */
+export async function applyScheduledPlanChanges() {
+  try {
+    const { rows: readySubscriptions } = await db.query(`
+      SELECT ts.*, t.slug, t.company_name,
+             p.name AS current_plan_name, p.display_name AS current_plan_display_name,
+             sp.name AS scheduled_plan_name, sp.display_name AS scheduled_plan_display_name,
+             sp.price_monthly AS scheduled_price_monthly, sp.price_yearly AS scheduled_price_yearly
+      FROM platform.tenant_subscriptions ts
+      JOIN marslab_schema.tenants t ON t.id = ts.tenant_id
+      JOIN platform.plans p ON p.id = ts.plan_id
+      JOIN platform.plans sp ON sp.id = ts.scheduled_plan_id
+      WHERE ts.scheduled_plan_id IS NOT NULL
+        AND (
+          (ts.current_period_end IS NOT NULL AND ts.current_period_end <= CURRENT_TIMESTAMP)
+          OR (ts.downgrade_effective_at IS NOT NULL AND ts.downgrade_effective_at <= CURRENT_TIMESTAMP)
+        )
+    `);
+
+    if (readySubscriptions.length === 0) return 0;
+
+    console.log(`\n🚀 [${new Date().toISOString()}] Applying ${readySubscriptions.length} scheduled plan change(s) whose current plan completed...`);
+
+    let appliedCount = 0;
+    for (const sub of readySubscriptions) {
+      const client = await db.connect();
+      try {
+        await client.query('BEGIN');
+
+        const newCycle = sub.scheduled_billing_cycle || sub.billing_cycle || 'monthly';
+        const start = new Date();
+        const end = new Date(start.getTime() + (newCycle === 'yearly' ? 365 : 30) * 86400000);
+
+        await client.query(`
+          UPDATE platform.tenant_subscriptions
+          SET plan_id = scheduled_plan_id,
+              billing_cycle = $2,
+              status = 'active',
+              current_period_start = $3,
+              current_period_end = $4,
+              scheduled_plan_id = NULL,
+              scheduled_billing_cycle = NULL,
+              downgrade_effective_at = NULL,
+              active_request_id = NULL,
+              updated_at = CURRENT_TIMESTAMP
+          WHERE id = $1
+        `, [sub.id, newCycle, start, end]);
+
+        // Mark corresponding approved plan change requests as applied
+        await client.query(`
+          UPDATE platform.plan_change_requests
+          SET status = 'applied', updated_at = CURRENT_TIMESTAMP
+          WHERE tenant_id = $1 AND status = 'approved' AND target_plan_id = $2
+        `, [sub.tenant_id, sub.scheduled_plan_id]);
+
+        // Record audit event
+        await client.query(`
+          INSERT INTO platform.subscription_events (
+            tenant_id, sub_id, event_type, old_status, new_status, actor_type, note, payload
+          ) VALUES ($1, $2, 'plan_changed', 'active', 'active', 'system', $3, $4)
+        `, [
+          sub.tenant_id,
+          sub.id,
+          `New plan (${sub.scheduled_plan_display_name}) started automatically after previous plan (${sub.current_plan_display_name}) completed.`,
+          JSON.stringify({
+            previousPlan: sub.current_plan_name,
+            newPlan: sub.scheduled_plan_name,
+            billingCycle: newCycle,
+            periodStart: start,
+            periodEnd: end,
+          })
+        ]);
+
+        await client.query('COMMIT');
+        invalidatePlanCache(sub.tenant_id);
+        appliedCount++;
+        console.log(`   ✅ Tenant ${sub.slug} successfully transitioned to ${sub.scheduled_plan_name} plan.`);
+      } catch (err) {
+        await client.query('ROLLBACK');
+        console.error(`   ❌ Failed to apply scheduled plan for tenant ${sub.slug}:`, err.message);
+      } finally {
+        client.release();
+      }
+    }
+    return appliedCount;
+  } catch (err) {
+    console.error('[applyScheduledPlanChanges]', err.message);
+    return 0;
   }
 }
 
@@ -945,9 +1066,13 @@ export function startScheduler() {
       console.error('Error running initial agent daily sweep:', err);
     }
 
+    const runFinanceSync = () => import('./finance/sync.js').then((m) => m.syncAllTenants()).catch((e) => console.error('[finance sync]', e.message));
+    runFinanceSync();
     setInterval(() => {
       processRenewals();
       sendDailyCliqSummary();
+      runFinanceSync();
+      applyScheduledPlanChanges();
     }, FIFTEEN_MIN_MS);
 
     // Run subscription state machine once per day (24h interval)

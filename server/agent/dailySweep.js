@@ -110,11 +110,12 @@ async function runDailySweepInternal() {
       // Queue in agent_episodes for Human Approval Inbox
       await db.query(`
         INSERT INTO agent_episodes (
-          renewal_id, action, context_snapshot, proposed_action, model_version, confidence, human_verdict, idempotency_key
-        ) VALUES ($1, $2, $3, $4, $5, 0.95, 'pending', $6)
+          renewal_id, tenant_id, action, context_snapshot, proposed_action, model_version, confidence, human_verdict, idempotency_key
+        ) VALUES ($1, COALESCE($2, '7d410b03-d88f-4ec3-95fd-e2763c6a7b59'::uuid), $3, $4, $5, $6, 0.95, 'pending', $7)
         ON CONFLICT (idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
       `, [
         r.id,
+        r.tenant_id,
         `outreach_draft_day_${targetLadderDay}`,
         JSON.stringify({ risk, daysLeft: days, clientEmail: r.client_email, uniqueId: r.unique_id }),
         JSON.stringify({

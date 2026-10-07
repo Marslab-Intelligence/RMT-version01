@@ -1,0 +1,440 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RMT User Manual — MarsLab</title><meta name="description" content="Complete user manual for MarsLab Renewal Management Tool, with screenshots and videos.">
+<link rel="icon" href="logo.svg"><link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f7f4fa;--card:#fff;--ink:#1d1230;--mut:#6b6280;--line:#e6dfee;--brand:#7a2a86;--brand2:#a855b5;--soft:#f3e9f6;--ok:#0f766e;--warn:#b45309}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#120c1c;--card:#1b1328;--ink:#f1eaf8;--mut:#a79bbd;--line:#2f2342;--soft:#2a1c3a}}
+:root[data-theme=dark]{--bg:#120c1c;--card:#1b1328;--ink:#f1eaf8;--mut:#a79bbd;--line:#2f2342;--soft:#2a1c3a}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 Outfit,Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header.bar{position:sticky;top:0;z-index:30;display:flex;gap:12px;align-items:center;padding:10px 20px;background:color-mix(in srgb,var(--card) 92%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+header.bar b{font-size:17px}header.bar .sp{flex:1}
+header.bar input{width:min(360px,40vw);padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font:inherit;font-size:14px}
+button.btn{padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:600 13px inherit;cursor:pointer}
+button.btn.pri{background:var(--brand);color:#fff;border-color:var(--brand)}
+#menu{display:none}
+.layout{display:grid;grid-template-columns:290px minmax(0,1fr);max-width:1500px;margin:0 auto}
+aside.toc{position:sticky;top:57px;align-self:start;height:calc(100vh - 57px);overflow:auto;padding:18px 14px 40px 20px;border-right:1px solid var(--line)}
+.navgrp{margin-bottom:14px}.navhead{display:block;font-weight:700;color:var(--ink);text-decoration:none;padding:5px 8px;border-left:3px solid var(--c,var(--brand));margin-bottom:2px}
+.navitem{display:block;color:var(--mut);text-decoration:none;font-size:14px;padding:3px 8px 3px 14px;border-radius:6px}
+.navitem:hover,.navitem.on{background:var(--soft);color:var(--ink)}
+main{padding:34px clamp(18px,4vw,56px) 80px;min-width:0}
+.logo{height:54px;width:auto;display:block}.hero{padding:10px 0 30px;border-bottom:1px solid var(--line);margin-bottom:30px}
+.hero h1{font-size:clamp(32px,5vw,50px);line-height:1.1;margin:.2em 0}.lead{font-size:19px;color:var(--mut);max-width:760px}
+.roles{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px;margin:26px 0}
+.role-card{display:flex;flex-direction:column;gap:2px;padding:16px;border-radius:16px;background:var(--card);border:1px solid var(--line);border-top:4px solid var(--c);text-decoration:none;color:var(--ink);transition:.15s}
+.role-card:hover{transform:translateY(-3px);box-shadow:0 10px 30px -12px var(--c)}.role-card b{font-size:18px}.role-card span{font-size:12px;font-weight:700;color:var(--c);text-transform:uppercase;letter-spacing:.06em}.role-card em{font-style:normal;color:var(--mut);font-size:14px;margin-top:6px}
+.how{color:var(--mut);font-size:14px}kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:0 6px;background:var(--card)}
+.part{margin-bottom:60px}.part>h2{font-size:30px;margin:0 0 6px;padding-top:10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}.part>h2 small{font-size:12px;font-weight:700;color:var(--c,var(--brand));text-transform:uppercase;letter-spacing:.07em;border:1px solid currentColor;border-radius:99px;padding:2px 10px}
+.dot{width:14px;height:14px;border-radius:50%;background:var(--c)}.part-blurb{color:var(--mut);margin-top:0}
+.topic{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:22px clamp(16px,3vw,32px);margin:18px 0}
+.topic h3{margin:0 0 12px;font-size:24px}.topic h3 small{display:inline-grid;place-items:center;min-width:28px;height:28px;margin-right:10px;border-radius:50%;background:var(--soft);color:var(--brand);font-size:14px;vertical-align:middle}
+.topic h4{margin:22px 0 6px;font-size:16px;color:var(--c,var(--brand))}
+figure{margin:16px 0}.shot img{width:100%;height:auto;border-radius:12px;border:1px solid var(--line);box-shadow:0 8px 28px -16px rgba(60,20,80,.5);display:block}
+figcaption{font-size:13px;color:var(--mut);margin-top:6px;text-align:center}
+.video video{width:100%;max-width:880px;border-radius:12px;border:1px solid var(--line);background:#000;display:block;margin:auto}
+.vgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px}
+ol.steps{counter-reset:s;list-style:none;padding:0}ol.steps li{counter-increment:s;position:relative;padding:8px 0 8px 44px;margin:0}
+ol.steps li:before{content:counter(s);position:absolute;left:0;top:6px;width:30px;height:30px;border-radius:50%;background:var(--brand);color:#fff;font-weight:700;display:grid;place-items:center;font-size:14px}
+ul{padding-left:22px}li{margin:4px 0}
+code{background:var(--soft);padding:1px 6px;border-radius:5px;font-size:.9em}
+table.kv{border-collapse:collapse;width:100%;font-size:15px}table.kv th,table.kv td{border-top:1px solid var(--line);padding:9px 10px;text-align:left;vertical-align:top}table.kv th{width:30%;color:var(--brand)}table.kv tr:first-child th,table.kv tr:first-child td{border-top:0}
+.callout{border-radius:12px;padding:11px 14px;margin:14px 0;font-size:15px}.callout.tip{background:#e8f6f1;border:1px solid #bfe6d8;color:#0b4f46}.callout.warn{background:#fdf1e3;border:1px solid #f1d2a8;color:#7a3f06}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .callout.tip{background:#0f2a26;border-color:#1c5a50;color:#a9e6d8}:root:not([data-theme=light]) .callout.warn{background:#2e1f0e;border-color:#6b4519;color:#f2cf9f}}
+details{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 16px;margin:10px 0}summary{cursor:pointer;font-weight:600}details p{margin:.6em 0 0;color:var(--mut)}
+mark.hit{background:#ffe38a;color:#000;border-radius:3px}
+@media (max-width:980px){.layout{grid-template-columns:1fr}aside.toc{position:fixed;inset:57px 0 0 0;height:auto;z-index:25;background:var(--bg);transform:translateX(-100%);transition:.2s}aside.toc.open{transform:none}#menu{display:inline-block}}
+@media print{header.bar,aside.toc,.hero .how{display:none}.layout{display:block}main{padding:0}.topic{break-inside:avoid;border:0;box-shadow:none;padding:6px 0}.part{break-before:page}.video,.vgrid{display:none}body{background:#fff;color:#000;font-size:12pt}.shot img{max-height:420px;object-fit:contain}}
+</style></head><body>
+<header class="bar"><button class="btn" id="menu">☰ Contents</button><b>RMT User Manual</b><span class="sp"></span><input id="q" type="search" placeholder="Search the manual…  ( / )" aria-label="Search"><button class="btn" id="theme">Light / Dark</button><button class="btn pri" id="print">Print / Save as PDF</button></header>
+<div class="layout"><aside class="toc"><div class="navgrp"><a class="navhead" href="#part-start" >Getting started</a><a class="navitem" href="#what-is-rmt">What is RMT?</a><a class="navitem" href="#sign-in">Signing in</a><a class="navitem" href="#two-step">Two-step verification (authenticator app)</a><a class="navitem" href="#layout">Finding your way around</a><a class="navitem" href="#roles">Which role can do what</a><a class="navitem" href="#glossary">Words used in RMT</a></div><div class="navgrp"><a class="navhead" href="#role-super_admin" style="--c:#7a2a86">Super Admin</a><a class="navitem" href="#sa-dashboard">Command Center</a><a class="navitem" href="#sa-renewals">Renewals</a><a class="navitem" href="#sa-quotations">Quotations</a><a class="navitem" href="#sa-pricing">Vendor Pricing</a><a class="navitem" href="#sa-billing">Subscriptions &amp; Billing</a><a class="navitem" href="#sa-users">Users &amp; Access</a><a class="navitem" href="#sa-departments">Departments</a><a class="navitem" href="#sa-audit">Audit &amp; Compliance</a><a class="navitem" href="#sa-recovery">Recovery Center</a><a class="navitem" href="#sa-email">Email Center</a><a class="navitem" href="#sa-channels">Channel Integrations</a><a class="navitem" href="#sa-notifications">Notifications</a><a class="navitem" href="#sa-analytics">Analytics</a><a class="navitem" href="#sa-team">Team Performance</a><a class="navitem" href="#sa-field">Field Operations</a><a class="navitem" href="#sa-settings">Settings</a></div><div class="navgrp"><a class="navhead" href="#role-dept_admin" style="--c:#2563eb">Department Admin</a><a class="navitem" href="#da-dashboard">Operations Hub</a><a class="navitem" href="#da-renewals">Renewal Queue</a><a class="navitem" href="#da-quotations">Quotations</a><a class="navitem" href="#da-team">Team Management</a><a class="navitem" href="#da-services">Service Management</a><a class="navitem" href="#da-performance">Performance</a><a class="navitem" href="#da-visits">Field Visits</a><a class="navitem" href="#da-insights">Department Insights</a><a class="navitem" href="#da-email">Email Center</a><a class="navitem" href="#da-notifications">Alerts &amp; Notifications</a></div><div class="navgrp"><a class="navhead" href="#role-user" style="--c:#0f766e">Team User</a><a class="navitem" href="#u-dashboard">My Dashboard</a><a class="navitem" href="#u-renewals">My Renewals</a><a class="navitem" href="#u-quotations">Quotations</a><a class="navitem" href="#u-pricing">Vendor Pricing</a><a class="navitem" href="#u-visits">Field Visits</a><a class="navitem" href="#u-notifications">Notifications</a></div><div class="navgrp"><a class="navhead" href="#role-ceo" style="--c:#b45309">CEO / Executive</a><a class="navitem" href="#ceo-dashboard">Executive Dashboard</a><a class="navitem" href="#ceo-performance">Company Performance</a><a class="navitem" href="#ceo-departments">Departments</a><a class="navitem" href="#ceo-products">Products &amp; Services</a><a class="navitem" href="#ceo-vendors">Vendors</a><a class="navitem" href="#ceo-renewals">Renewals</a><a class="navitem" href="#ceo-forecast">Forecast &amp; Outlook</a><a class="navitem" href="#ceo-attention">Risk &amp; Attention</a><a class="navitem" href="#ceo-reports">Reports</a></div><div class="navgrp"><a class="navhead" href="#role-infra_manager" style="--c:#4338ca">Infra Manager</a><a class="navitem" href="#im-dashboard">Dashboard</a><a class="navitem" href="#im-renewals">Renewals</a></div><div class="navgrp"><a class="navhead" href="#part-flows" >How do I…?</a><a class="navitem" href="#wf-renewal-cycle">A renewal from start to finish</a><a class="navitem" href="#wf-import">Import many renewals at once (CSV)</a><a class="navitem" href="#wf-stop-emails">Pause reminders for one client</a><a class="navitem" href="#wf-restore">Restore a deleted renewal</a><a class="navitem" href="#wf-payment">See who has paid</a></div><div class="navgrp"><a class="navhead" href="#part-videos" >Video library</a></div><div class="navgrp"><a class="navhead" href="#part-faq" >Questions &amp; answers</a></div></aside><main><section class="hero" id="top">
+  <img class="logo" src="logo.svg" alt="MarsLab RMT">
+  <h1>RMT User Manual</h1>
+  <p class="lead">Renewal Management Tool by MarsLab: a complete, step-by-step guide to every page, with screenshots and videos from a practice workspace.</p>
+  <div class="roles"><a class="role-card" href="#role-super_admin" style="--c:#7a2a86"><b>Super Admin</b><span>Organisation owner</span><em>Full control of your RMT workspace: renewals, quotations, people, departments, billing, email and integrations.</em></a><a class="role-card" href="#role-dept_admin" style="--c:#2563eb"><b>Department Admin</b><span>Runs one department</span><em>Manages the renewals, services and team of their own department.</em></a><a class="role-card" href="#role-user" style="--c:#0f766e"><b>Team User</b><span>Day-to-day specialist</span><em>Works on the renewals assigned to them: follow-ups, quotations and field visits.</em></a><a class="role-card" href="#role-ceo" style="--c:#b45309"><b>CEO / Executive</b><span>Read-only</span><em>A read-only executive cockpit: company health, forecasts, risks and reports.</em></a><a class="role-card" href="#role-infra_manager" style="--c:#4338ca"><b>Infra Manager</b><span>Read-only</span><em>A focused, read-only view of renewal facts for the departments shared with them.</em></a></div>
+  <p class="how">Choose your role above, or use the contents on the left. Press <kbd>/</kbd> to search. Use the <b>Print / Save as PDF</b> button for a paper copy.</p>
+</section><div class="part" id="part-start"><h2>Getting started</h2><section class="topic" id="what-is-rmt">
+  <h3><small>1</small>What is RMT?</h3>
+  
+  <p>RMT (Renewal Management Tool) by MarsLab keeps every client contract, licence and subscription renewal in one place. It reminds your clients automatically by email, helps you send professional quotations, tracks payments, and shows managers where the business stands.</p>
+<ul><li><strong>One list of every renewal</strong> with client, service, vendor, value, date and status.</li><li><strong>Automatic reminders</strong> to clients (and a copy to your own team) before each renewal date.</li><li><strong>Quotations</strong> you can build, send by email and track until the client agrees.</li><li><strong>Dashboards and reports</strong> for managers and executives.</li><li><strong>Integrations</strong>: WhatsApp, Microsoft Teams, Zoho Cliq and your finance application (Zoho Books, QuickBooks, Xero, ERPNext, Tally, SAP and others).</li></ul>
+<div class="callout tip"><b>Tip</b> This manual uses a practice ("sandbox") workspace with sample data, so every screenshot and video shows exactly what you will see, without touching real client records.</div>
+  
+</section><section class="topic" id="sign-in">
+  <h3><small>2</small>Signing in</h3>
+  <figure class="shot"><a href="img/login.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/login.jpg" alt="Signing in page"></a><figcaption>Signing in page</figcaption></figure>
+  <p>Open your RMT web address. You will see the sign-in page.</p>
+<h4>Sign in with your password</h4>
+<ol class="steps"><li>Type your <strong>email address or username</strong>.</li><li>Type your <strong>password</strong> (use the eye icon to check what you typed).</li><li>Click <strong>Sign in</strong>.</li></ol>
+<h4>Sign in with an authenticator code (no password)</h4>
+<p>If you have set up an authenticator app (see "Two-step verification" below), click <strong>Sign in with authenticator code</strong>, type your email or username and the 6-digit code shown in the app.</p>
+<h4>Your first sign-in</h4>
+<p>When an administrator creates your account, you receive a temporary password. After you sign in with it, RMT asks you to choose your own permanent password. Choose something only you know.</p>
+<h4>Forgot your password?</h4>
+<ol class="steps"><li>On the sign-in page click <strong>Forgot password?</strong>.</li><li>Follow the link sent to your email, <strong>or</strong> reset it using your authenticator code if you have set one up.</li><li>Choose a new password and sign in.</li></ol>
+<div class="callout tip"><b>Tip</b> RMT remembers a device after a successful verification (for one year by default), so you will not be asked for the code on every visit from the same computer.</div>
+  
+</section><section class="topic" id="two-step">
+  <h3><small>3</small>Two-step verification (authenticator app)</h3>
+  <figure class="shot"><a href="img/super_admin-settings.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/super_admin-settings.jpg" alt="Two-step verification (authenticator app) page"></a><figcaption>Two-step verification (authenticator app) page</figcaption></figure>
+  <p>Two-step verification adds a 6-digit code from your phone to your password, so a stolen password alone cannot open your account. Your Super Admin decides which roles must use it (the Super Admin always must).</p>
+<h4>Set it up once (about one minute)</h4>
+<ol class="steps"><li>Install an authenticator app on your phone: Google Authenticator, Microsoft Authenticator or Authy.</li><li>In RMT open <strong>Settings → Profile &amp; Security</strong>.</li><li>Under <strong>Two-step verification</strong> click <strong>Set up authenticator</strong>.</li><li>In the app choose <strong>Add account → Scan QR code</strong> and scan the QR code shown by RMT.</li><li>Type the 6-digit code the app shows to confirm.</li><li>Save the <strong>backup codes</strong> RMT shows you somewhere safe. Each can be used once if you lose your phone.</li></ol>
+<h4>Lost your phone?</h4>
+<p>Use one of your backup codes at sign-in, or ask your Super Admin to reset your two-step verification. You will then scan a new QR code.</p>
+  
+</section><section class="topic" id="layout">
+  <h3><small>4</small>Finding your way around</h3>
+  
+  <ul><li><strong>Left sidebar</strong>: every page you are allowed to open. The pin icon at the top keeps it open; unpinned, it collapses to icons. Your name, the light/dark switch and <strong>Log out</strong> are at the bottom.</li><li><strong>Bell icon</strong> (top right): quick view of notifications and tasks.</li><li><strong>AI Agent</strong> button (bottom right): your assistant for questions about your renewals.</li><li><strong>Search and filters</strong> sit at the top of each list. Click the small funnel icon on a column heading to filter that column.</li><li><strong>Light / dark mode</strong>: the moon icon next to your name.</li></ul>
+<div class="callout tip"><b>Tip</b> Pages you cannot see in your sidebar are simply not part of your role. See the role comparison below.</div>
+  
+</section><section class="topic" id="roles">
+  <h3><small>5</small>Which role can do what</h3>
+  
+  <table class="kv"><tbody><tr><th>Super Admin</th><td>Everything: all departments, users, billing, email settings, integrations, pricing and audit. One per organisation.</td></tr><tr><th>Department Admin</th><td>Manages their own department's renewals, services, team members and reminders. Can view costs and margins. Cannot change billing, templates or integrations.</td></tr><tr><th>Team User</th><td>Works on assigned renewals, creates quotations, logs field visits. Sees costs only if the Super Admin allows it.</td></tr><tr><th>CEO</th><td>Read-only access to executive dashboards and reports across all departments. Cannot change anything.</td></tr><tr><th>Infra Manager</th><td>Read-only list of renewal facts for the departments the Super Admin ticked. No money figures, no editing. One per organisation.</td></tr></tbody></table>
+  
+</section><section class="topic" id="glossary">
+  <h3><small>6</small>Words used in RMT</h3>
+  
+  <table class="kv"><tbody><tr><th>RMT-ID / Unique ID</th><td>The reference RMT gives every renewal, for example DEMO-0042.</td></tr><tr><th>Pending Renewal / Yet to renew</th><td>The renewal date is ahead (or passed) and the client has not renewed yet.</td></tr><tr><th>Renewed</th><td>The client has renewed. A new cycle is tracked from the next renewal date.</td></tr><tr><th>Expired</th><td>The renewal date passed without renewal.</td></tr><tr><th>Cancelled</th><td>The client chose not to renew.</td></tr><tr><th>Quotation No.</th><td>The number of the quotation sent for this renewal, for example QT-2026-0007. A revised quote ends in -R2, -R3…</td></tr><tr><th>Invoice value / Balance</th><td>Amount invoiced for the renewal and what is still unpaid. These come from your finance application when it is connected.</td></tr><tr><th>Payment status</th><td>Unpaid, Partially paid, Paid or Overdue.</td></tr><tr><th>Department</th><td>A group of services and people, for example "Cloud Services".</td></tr><tr><th>Entity</th><td>The legal entity or company the contract is with.</td></tr></tbody></table>
+  
+</section></div><div class="part" id="role-super_admin" style="--c:#7a2a86"><h2><span class="dot"></span>Super Admin <small>Organisation owner</small></h2><p class="part-blurb">Full control of your RMT workspace: renewals, quotations, people, departments, billing, email and integrations.</p><section class="topic" id="sa-dashboard">
+  <h3>Command Center</h3>
+  <figure class="shot"><a href="img/super_admin-dashboard.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/super_admin-dashboard.jpg" alt="Command Center page"></a><figcaption>Command Center page</figcaption></figure>
+  <p>Your home page. It answers "how is the business doing right now?" at a glance.</p>
+<table class="kv"><tbody><tr><th>Organization Users</th><td>How many people have accounts and how they split by role.</td></tr><tr><th>Platform Contracts</th><td>Total contract value, how many are active and how many are overdue.</td></tr><tr><th>Audit Intelligence</th><td>Recent activity logged in the system. Click it to open Audit &amp; Compliance.</td></tr><tr><th>Quarantine Trash</th><td>Records waiting in the Recovery Center.</td></tr><tr><th>Department Profit &amp; Loss</th><td>Revenue, cost, profit and margin for each department, with overdue counts.</td></tr><tr><th>Role &amp; Access Governance</th><td>Everyone with an account, their role and department.</td></tr><tr><th>Administrative Shortcuts</th><td>One-click jumps: add a user, inspect activity, open Vendor Pricing.</td></tr></tbody></table>
+<p>Use <strong>Refresh</strong> to reload the figures and <strong>Manage Users</strong> to go straight to Users &amp; Access.</p>
+<figure class="video"><video controls preload="metadata" poster="" src="video/tour.mp4"></video><figcaption>▶ Video: sign in and tour the pages</figcaption></figure>
+  
+</section><section class="topic" id="sa-renewals">
+  <h3>Renewals</h3>
+  <figure class="shot"><a href="img/super_admin-renewals.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/super_admin-renewals.jpg" alt="Renewals page"></a><figcaption>Renewals page</figcaption></figure>
+  <p>The heart of RMT: every contract that needs renewing. One row per renewal.</p>
+<h4>Finding things</h4>
+<ul><li><strong>Search box</strong>: type a client name or reference.</li><li><strong>All Services / All Statuses</strong> drop-downs: narrow the list.</li><li><strong>Funnel icons</strong> on Client, Service, Renewal Date, Value, Status and other headings: tick the values you want to see.</li><li><strong>Columns</strong>: choose which columns are shown (Vendor, Entity, Purchase cost, Sales cost, Estimated profit, Contact person, Phone, Invoice No. and more) and <strong>Reset to default</strong>.</li><li><strong>Normal View / Compact View</strong>: switch row height.</li></ul>
+<h4>Adding, importing, exporting</h4>
+<ul><li><strong>Add Renewal</strong>: create one renewal (see below).</li><li><strong>Import</strong>: upload a CSV file of renewals.</li><li><strong>Export All</strong>: download the current list as CSV. Select rows with the checkboxes to export or move just those to the Recovery Center.</li></ul>
+<h4>On each row</h4>
+<ul><li><strong>Client name</strong>: click to see the client's details.</li><li><strong>+ Quote</strong>: start a quotation for that client. Once a quotation exists its number is shown; click it to view or revise the quote.</li><li><strong>Edit</strong> (pencil): change the record.</li><li><strong>Renew</strong>: record that the client renewed, enter the new renewal date, optional new value and service, and add follow-up remarks.</li><li><strong>Stop / resume automated emails</strong>: pause reminders for one client without touching the rest.</li><li><strong>Delete</strong>: moves the record to the Recovery Center. It is not lost.</li></ul>
+<h4>Add a renewal</h4>
+<ol class="steps"><li>Click <strong>Add Renewal</strong>.</li><li>Choose the <strong>Department</strong> and <strong>Service</strong>.</li><li>Fill <strong>Invoice Number</strong>, <strong>Client Name</strong>, <strong>Renewal Date</strong>, <strong>Contract Value</strong>, <strong>Client Email</strong>, <strong>Renewal owner</strong> and <strong>Contact number</strong>. Fields with a red star are required.</li><li>Optionally add the secondary email, contact person, address, product, vendor, quantity, purchase and sales cost (profit is calculated for you).</li><li>Click <strong>Save &amp; Lock Record</strong>.</li></ol>
+<div class="callout tip"><b>Tip</b> A client email is needed for automatic reminders to reach the client.</div>
+<figure class="video"><video controls preload="metadata" poster="" src="video/add-renewal.mp4"></video><figcaption>▶ Video: add a renewal</figcaption></figure>
+  <figure class="shot"><a href="img/super_admin-renewals-add.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/super_admin-renewals-add.jpg" alt="The Add New Renewal form."></a><figcaption>The Add New Renewal form.</figcaption></figure><figure class="shot"><a href="img/super_admin-renewals-columns.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/super_admin-renewals-columns.jpg" alt="Choose which columns to show."></a><figcaption>Choose which columns to show.</figcaption></figure>
+</section><section class="topic" id="sa-quotations">
+  <h3>Quotations</h3>
+  <figure class="shot"><a href="img/super_admin-quotations.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/super_admin-quotations.jpg" alt="Quotations page"></a><figcaption>Quotations page</figcaption></figure>
+  <p>Build a professional quotation, preview exactly what the client will receive, email it, and follow it until the client answers.</p>
+<h4>The three tabs</h4>
+<table class="kv"><tbody><tr><th>Pipeline &amp; Quotations Ledger</th><td>Every quotation sent: number, who sent it, client, services, grand total, status and client feedback. Resend an email from here.</td></tr><tr><th>Commercial Quotation Builder</th><td>Where you create a quote (step 1) and see the live client document and email preview (step 2).</td></tr><tr><th>AI Counter-Negotiation Desk</th><td>When a client asks for changes, the AI suggests a counter-proposal you can review before sending.</td></tr></tbody></table>
+<h4>Create and send a quotation</h4>
+<ol class="steps"><li>Click <strong>Create New Quote</strong>.</li><li>Choose <strong>Existing Client</strong> (their active renewals load automatically) or <strong>New Client (Not Yet Onboarded)</strong>.</li><li>Check the recipient email, contact person, payment terms, delivery SLA, client GSTIN and the applicable GST rate. Pick how long the quote is valid (7, 15, 30 or 45 days).</li><li>Tick the services to include. Adjust quantities and unit prices, or use <strong>Add Add-on / Line Item</strong> for extras. Totals update live.</li><li>Optionally click <strong>Generate Pitch</strong> to have the AI write a short covering note.</li><li>Open <strong>Live Client Document &amp; Email Preview</strong> to see the final result, then send.</li></ol>
+<p>The client receives an email with a secure link. They can <strong>agree</strong>, or <strong>ask for a revision</strong>. A revised quotation keeps the number with -R2, -R3 and the earlier one becomes "superseded".</p>
+<h4>Quotation status</h4>
+<ul><li><strong>Sent</strong>: waiting for the client.</li><li><strong>Agreed</strong>: the client accepted (an invoice raised in your finance tool also marks it agreed).</li><li><strong>Disagreed / Revision requested</strong>: the client wants changes.</li><li><strong>Expired</strong>: validity ended.</li><li><strong>Superseded</strong>: replaced by a newer revision.</li></ul>
+<figure class="video"><video controls preload="metadata" poster="" src="video/quotation.mp4"></video><figcaption>▶ Video: create a quotation</figcaption></figure>
+  <figure class="shot"><a href="img/super_admin-quotations-new.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/super_admin-quotations-new.jpg" alt="The quotation builder."></a><figcaption>The quotation builder.</figcaption></figure>
+</section><section class="topic" id="sa-pricing">
+  <h3>Vendor Pricing</h3>
+  <figure class="shot"><a href="img/super_admin-pricing.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/super_admin-pricing.jpg" alt="Vendor Pricing page"></a><figcaption>Vendor Pricing page</figcaption></figure>
+  <p>Your catalogue of what you buy from vendors and what you sell for, with the margin on each product.</p>
+<ul><li><strong>Executive Margin &amp; Profitability Summary</strong>: net margin and net profit across the portfolio, with a plain-language takeaway.</li><li><strong>Portfolio Revenue, Procurement Cost, Target Catalog Margin, Expired Churn Exposure</strong>: the four numbers that matter.</li><li><strong>Top margin producer / Volume anchor / Net profit driver</strong>: which vendor earns you the most.</li><li><strong>Visual Analytics</strong>: compare revenue, cost and profit by vendor, or rank by margin %.</li></ul>
+<ol class="steps"><li>Click <strong>Add Product Pricing</strong> to add a product with its vendor cost and your selling price.</li><li>Edit the price in the catalogue table and click <strong>Save Pricing</strong>.</li></ol>
+<div class="callout tip"><b>Tip</b> Team Users see this page without costs unless the Super Admin allows them to view cost and margin.</div>
+  <figure class="shot"><a href="img/super_admin-pricing-add.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/super_admin-pricing-add.jpg" alt="Adding a product price."></a><figcaption>Adding a product price.</figcaption></figure>
+</section><section class="topic" id="sa-billing">
+  <h3>Subscriptions &amp; Billing</h3>
+  <figure class="shot"><a href="img/super_admin-billing.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/super_admin-billing.jpg" alt="Subscriptions &amp; Billing page"></a><figcaption>Subscriptions &amp; Billing page</figcaption></figure>
+  <p>Your own RMT subscription: plan, payment method, GST details and how much of your plan you are using.</p>
+<ul><li><strong>Active Tier</strong>: your plan (Starter, Growth, Business, Enterprise), billing period and next renewal date.</li><li><strong>Payment Method</strong>: the card on file. <strong>Update</strong> changes it. <strong>Auto-Renew</strong> keeps the plan going; <strong>Stop / Cancel Plan</strong> ends it at the end of the period.</li><li><strong>GST Compliance</strong>: the details printed on your tax invoices.</li><li><strong>Current Plan Usage Quotas</strong>: active renewals, users and departments used out of your plan limits.</li><li><strong>Subscription Plans</strong>: compare plans and upgrade immediately (prorated) or schedule a downgrade for the next cycle. Switch between Monthly and Yearly.</li></ul>
+<div class="callout warn"><b>Note</b> Only the Super Admin can see or change billing.</div>
+  
+</section><section class="topic" id="sa-users">
+  <h3>Users &amp; Access</h3>
+  <figure class="shot"><a href="img/super_admin-users.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/super_admin-users.jpg" alt="Users &amp; Access page"></a><figcaption>Users &amp; Access page</figcaption></figure>
+  <p>Add the people who use RMT and decide what each can do.</p>
+<h4>Add a team member</h4>
+<ol class="steps"><li>Click <strong>Add Team Member</strong>.</li><li>Enter <strong>Full Name</strong> and <strong>Email Address</strong>.</li><li>Choose the <strong>Organizational Role</strong>: Team User, Department Admin, CEO or Infra Manager. (One Super Admin, one CEO and one Infra Manager per organisation.)</li><li>Choose the <strong>Department</strong>. Use <strong>New Department</strong> if it does not exist yet.</li><li>Leave the password empty to have one generated (<strong>Auto-Generate</strong>). The person must create their own password at first sign-in.</li><li>Click <strong>Add Member</strong> and share the temporary password securely.</li></ol>
+<p>Each member consumes one seat on your plan; the counter at the top shows seats used and free.</p>
+<h4>Infra Manager</h4>
+<p>When you add an Infra Manager you tick which departments they may see. They get a read-only view without any money figures.</p>
+<h4>Looking after existing users</h4>
+<ul><li>Search by name, email or department and filter by role.</li><li>Use the pencil on a user's card to edit them (for example their department). The user menu also lets you reset their two-step verification when they lose their phone.</li></ul>
+<figure class="video"><video controls preload="metadata" poster="" src="video/add-user.mp4"></video><figcaption>▶ Video: add a team member</figcaption></figure>
+  <figure class="shot"><a href="img/super_admin-users-add.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/super_admin-users-add.jpg" alt="Register Team Member."></a><figcaption>Register Team Member.</figcaption></figure>
+</section><section class="topic" id="sa-departments">
+  <h3>Departments</h3>
+  <figure class="shot"><a href="img/super_admin-departments.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/super_admin-departments.jpg" alt="Departments page"></a><figcaption>Departments page</figcaption></figure>
+  <p>Departments organise your services and your people. Each department has its own services, a lead (Department Admin) and a team roster.</p>
+<ol class="steps"><li>Click <strong>Create Department</strong> and give it a name.</li><li>Select it on the left to see <strong>Services &amp; Groups</strong> and <strong>Team Roster</strong>.</li><li>Click <strong>New Service</strong> to add a service the team renews (for example Google Workspace). Users choose from these services when they add renewals.</li><li>Use <strong>Create Renewal</strong> to add a renewal straight into that department.</li><li><strong>Merge into Group</strong> combines related services into one group.</li></ol>
+<p>The top strip shows how many departments, seats and services your plan allows. <strong>Manage Plan</strong> opens Subscriptions &amp; Billing.</p>
+  <figure class="shot"><a href="img/super_admin-departments-create.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/super_admin-departments-create.jpg" alt="Create a department."></a><figcaption>Create a department.</figcaption></figure>
+</section><section class="topic" id="sa-audit">
+  <h3>Audit &amp; Compliance</h3>
+  <figure class="shot"><a href="img/super_admin-audit.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/super_admin-audit.jpg" alt="Audit &amp; Compliance page"></a><figcaption>Audit &amp; Compliance page</figcaption></figure>
+  <p>A permanent record of who did what and when: sign-ins, renewals changed, prices edited, records deleted.</p>
+<ul><li>Cards at the top count logged events, active operators, filtered records and risk signals (deletions and price changes).</li><li>Search by user, contract or action, and filter by department, person and time.</li><li>Category chips: Renewals &amp; Contracts, Pricing &amp; Margins, Vendor Intelligence, User Sessions, Deletions / Purges.</li><li><strong>Export CSV</strong> downloads the filtered log for your auditors.</li></ul>
+  
+</section><section class="topic" id="sa-recovery">
+  <h3>Recovery Center</h3>
+  <figure class="shot"><a href="img/super_admin-recovery.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/super_admin-recovery.jpg" alt="Recovery Center page"></a><figcaption>Recovery Center page</figcaption></figure>
+  <p>Deleted renewals are not gone; they wait here. You can <strong>restore</strong> a record to the Renewals list or <strong>delete it permanently</strong>.</p>
+<div class="callout warn"><b>Note</b> Permanent deletion cannot be undone.</div>
+  
+</section><section class="topic" id="sa-email">
+  <h3>Email Center</h3>
+  <figure class="shot"><a href="img/super_admin-email-center.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/super_admin-email-center.jpg" alt="Email Center page"></a><figcaption>Email Center page</figcaption></figure>
+  <p>Controls the automatic emails RMT sends to your clients and team.</p>
+<table class="kv"><tbody><tr><th>Scheduler status (top right)</th><td>Start or Stop all automatic emails. Stopped means nothing is sent.</td></tr><tr><th>Email Logs</th><td>Every email sent, to whom and whether it was delivered.</td></tr><tr><th>Scheduler Actions Log</th><td>What the scheduler decided to do and why.</td></tr><tr><th>Email Templates</th><td>The wording of reminder emails. Super Admin only. Click <strong>Visual Editor</strong> to change a template with a live Gmail-style preview.</td></tr><tr><th>Outbound Sender &amp; SMTP</th><td>The address your emails come from (see below).</td></tr><tr><th>Renewal Timeline</th><td>When reminders go out (see below).</td></tr></tbody></table>
+<h4>Outbound sender</h4>
+<ol class="steps"><li>Enter the <strong>Sender Display Name</strong> clients will see and the <strong>Outbound From Email Address</strong>.</li><li>Click <strong>Send verification code</strong>: a code is emailed to that address. Enter it to prove you own the address.</li><li>Choose where client replies go: to the <strong>Renewal Owner</strong> (recommended) or to the central address.</li><li>Click <strong>Save Sender Settings</strong> and use <strong>Test Send</strong> to check.</li></ol>
+<p>Emails are only ever sent from a verified address.</p>
+<h4>Renewal timeline</h4>
+<ol class="steps"><li>Open <strong>Renewal Timeline</strong>.</li><li>Under <strong>Send time</strong> choose the time of day reminders go out and your time zone, then <strong>Save send time</strong>. Reminders due that day are held until that time.</li><li>Start from a preset (Standard 5-step, Compact 3-step, Extended 4-step) or build your own. You can have up to five reminders.</li><li>For each milestone set <strong>days before</strong> the renewal date, a label, and the recipients: the <strong>Client</strong>, and/or the <strong>Department</strong> (as a copy).</li><li>Click <strong>Save Timeline</strong>.</li></ol>
+<figure class="video"><video controls preload="metadata" poster="" src="video/reminder-timeline.mp4"></video><figcaption>▶ Video: set up the reminder timeline</figcaption></figure>
+  <figure class="shot"><a href="img/super_admin-email-templates.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/super_admin-email-templates.jpg" alt="Email templates and the Visual Editor."></a><figcaption>Email templates and the Visual Editor.</figcaption></figure><figure class="shot"><a href="img/super_admin-email-sender.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/super_admin-email-sender.jpg" alt="Outbound sender and verification."></a><figcaption>Outbound sender and verification.</figcaption></figure><figure class="shot"><a href="img/super_admin-email-timeline.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/super_admin-email-timeline.jpg" alt="Renewal reminder timeline and send time."></a><figcaption>Renewal reminder timeline and send time.</figcaption></figure>
+</section><section class="topic" id="sa-channels">
+  <h3>Channel Integrations</h3>
+  <figure class="shot"><a href="img/super_admin-channels.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/super_admin-channels.jpg" alt="Channel Integrations page"></a><figcaption>Channel Integrations page</figcaption></figure>
+  <p>Connect RMT to the other tools your team lives in. Tabs: <strong>WhatsApp Business</strong>, <strong>Team Notifications (Teams / Cliq)</strong>, <strong>Finance &amp; Accounting</strong>, <strong>API Setup Guidelines &amp; Manual</strong> and <strong>Sandbox Renewal Tester</strong>.</p>
+<h4>WhatsApp and team chat</h4>
+<ul><li><strong>WhatsApp Business</strong>: enter your business number and the Phone Number ID and access token from Meta, save, then send a sandbox test message.</li><li><strong>Team Notifications</strong>: paste the incoming-webhook URL of a Microsoft Teams or Zoho Cliq channel and click <strong>Auto Connect &amp; Test</strong>.</li></ul>
+<p>Step-by-step instructions with links for each tool are in <strong>API Setup Guidelines &amp; Manual</strong>, with a <strong>Download / Print Integration Manual (PDF)</strong> button.</p>
+<h4>Finance &amp; Accounting</h4>
+<p>Connect your accounting tool so quotations and invoices stay in step. <strong>RMT never sends invoices</strong>: you raise them in your finance tool and RMT reads the amounts.</p>
+<ol class="steps"><li>Open <strong>Finance &amp; Accounting</strong> and click <strong>Add Application</strong>.</li><li>Pick your tool: Zoho Books, QuickBooks Online, Xero, ERPNext, Tally, SAP or Custom REST API.</li><li>Enter the API details the form asks for (the manual tab explains where to find each one).</li><li>Click <strong>Save &amp; Activate</strong>, then <strong>Test connection</strong>.</li><li>Press <strong>Sync now</strong> (RMT also syncs every 15 minutes and right after you send a quotation).</li></ol>
+<ul><li>Quotations sent from RMT are created in the finance tool; quotations created there appear in RMT.</li><li>When the invoice is created <strong>from that quotation</strong> (or carries its QT number), RMT shows the invoice value, paid amount and balance on the renewal and marks the quotation as agreed.</li><li>The tab lists invoices read (invoiced, paid, outstanding) and a sync log. Invoices that cannot be matched show <strong>Link</strong>: type the quotation number to match by hand.</li></ul>
+<div class="callout tip"><b>Tip</b> Tally and SAP do not have a built-in cloud API. Connect them through a REST bridge using the Custom REST option (instructions in the manual tab).</div>
+<figure class="video"><video controls preload="metadata" poster="" src="video/finance-connect.mp4"></video><figcaption>▶ Video: connect a finance application</figcaption></figure>
+  <figure class="shot"><a href="img/super_admin-channels-finance.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/super_admin-channels-finance.jpg" alt="Finance &amp; Accounting tab."></a><figcaption>Finance &amp; Accounting tab.</figcaption></figure><figure class="shot"><a href="img/super_admin-channels-team.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/super_admin-channels-team.jpg" alt="Team notifications."></a><figcaption>Team notifications.</figcaption></figure><figure class="shot"><a href="img/super_admin-channels-guides.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/super_admin-channels-guides.jpg" alt="Setup guides and printable manual."></a><figcaption>Setup guides and printable manual.</figcaption></figure>
+</section><section class="topic" id="sa-notifications">
+  <h3>Notifications</h3>
+  <figure class="shot"><a href="img/super_admin-notifications.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/super_admin-notifications.jpg" alt="Notifications page"></a><figcaption>Notifications page</figcaption></figure>
+  <p>Your to-do list. Cards count what needs attention: renewals due today, overdue renewals, client responses, quotes pending approval and payments pending.</p>
+<ul><li><strong>Actionable Tasks</strong>: each line is a renewal needing action. Click <strong>Take Action</strong> to open it and record what happened.</li><li><strong>System Updates</strong>: automatic messages from RMT.</li><li>Use the search box to find a client or service.</li></ul>
+  
+</section><section class="topic" id="sa-analytics">
+  <h3>Analytics</h3>
+  <figure class="shot"><a href="img/super_admin-analytics.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/super_admin-analytics.jpg" alt="Analytics page"></a><figcaption>Analytics page</figcaption></figure>
+  <p>Charts and totals for the whole company or one department.</p>
+<ul><li>Choose <strong>All Departments</strong> or pick one at the top.</li><li>Cards: active portfolio, pending reminders, email delivery rate, total contract value, total profit, expired-contract loss.</li><li><strong>Client Services Breakdown</strong> (doughnut) and <strong>Volume &amp; Revenue Analysis</strong> (monthly bars and line).</li><li><strong>Full Screen</strong> enlarges any chart. Scroll down for portfolio profit and expired-loss curves and the renewal tables.</li></ul>
+  
+</section><section class="topic" id="sa-team">
+  <h3>Team Performance</h3>
+  <figure class="shot"><a href="img/super_admin-team-performance.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/super_admin-team-performance.jpg" alt="Team Performance page"></a><figcaption>Team Performance page</figcaption></figure>
+  <p>How each department, vendor and person is performing.</p>
+<ul><li><strong>All Overview</strong>, <strong>Cross-Department Comparison</strong> (revenue, profit, margin, conversion, overdue), <strong>Vendor Concentration</strong> (how dependent you are on each vendor) and <strong>Company Leaderboard</strong> (top specialists by profit).</li><li>Click a department, vendor or person to open details.</li><li><strong>Export Report</strong> downloads the figures.</li></ul>
+  
+</section><section class="topic" id="sa-field">
+  <h3>Field Operations</h3>
+  <figure class="shot"><a href="img/super_admin-field-ops.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/super_admin-field-ops.jpg" alt="Field Operations page"></a><figcaption>Field Operations page</figcaption></figure>
+  <p>Follow your field executives' client visits.</p>
+<ul><li><strong>Field Road Trajectory Tracking</strong>: totals of visits started, completed and ongoing, a live panel of executives currently on a visit, and historical visit logs with start time, duration and status. Filter by executive, client, date or status and <strong>Export CSV Report</strong>.</li><li><strong>User Login &amp; Logout Geo-Tracking</strong>: when and from where people signed in.</li></ul>
+  
+</section><section class="topic" id="sa-settings">
+  <h3>Settings (your account)</h3>
+  <figure class="shot"><a href="img/super_admin-settings.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/super_admin-settings.jpg" alt="Settings (your account) page"></a><figcaption>Settings (your account) page</figcaption></figure>
+  <p>Open Settings from your profile at the bottom of the sidebar.</p>
+<ul><li><strong>Profile &amp; Security</strong>: change your password and manage two-step verification.</li><li><strong>Who must use the authenticator app</strong> (Super Admin): tick the roles that must use it, choose how long a device is remembered, set an optional grace date, and allow or disallow sign-in and password reset with the code only. Click <strong>Save policy</strong>.</li><li><strong>System Utilities</strong>: administrative tools for the workspace.</li></ul>
+  
+</section></div><div class="part" id="role-dept_admin" style="--c:#2563eb"><h2><span class="dot"></span>Department Admin <small>Runs one department</small></h2><p class="part-blurb">Manages the renewals, services and team of their own department.</p><section class="topic" id="da-dashboard">
+  <h3>Operations Hub</h3>
+  <figure class="shot"><a href="img/dept_admin-dashboard.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/dept_admin-dashboard.jpg" alt="Operations Hub page"></a><figcaption>Operations Hub page</figcaption></figure>
+  <p>Your department's daily control room.</p>
+<table class="kv"><tbody><tr><th>Today's Priorities</th><td>Overdue, Due Today, Follow-ups, Awaiting Approval and Quotes Sent counters. Click one to jump to those renewals.</td></tr><tr><th>Department Revenue / Conversion Rate</th><td>Money earned, and the share of accounts already renewed.</td></tr><tr><th>30-Day Expiry Horizon</th><td>Contracts that mature within 30 days.</td></tr><tr><th>Pipeline at Stake</th><td>Value not yet closed.</td></tr><tr><th>Immediate Action Required</th><td>The renewals needing action today, with the specialist responsible, the last follow-up and a suggested next step. Click <strong>Review</strong> to open one.</td></tr></tbody></table>
+<p><strong>New Renewal</strong> adds a renewal to your department. <strong>Refresh</strong> reloads the page.</p>
+  
+</section><section class="topic" id="da-renewals">
+  <h3>Renewal Queue</h3>
+  <figure class="shot"><a href="img/dept_admin-renewals.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/dept_admin-renewals.jpg" alt="Renewal Queue page"></a><figcaption>Renewal Queue page</figcaption></figure>
+  <p>The list of your department's renewals. It works exactly like the Super Admin's Renewals page (search, filters, columns, add, edit, renew, quote, export) but shows only your department.</p>
+<ul><li>Add a renewal with <strong>Add Renewal</strong>; your department is pre-selected.</li><li>Record a renewal with <strong>Renew</strong>, edit with the pencil, or stop reminders for one client.</li></ul>
+  <figure class="shot"><a href="img/dept_admin-renewals-add.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/dept_admin-renewals-add.jpg" alt="Adding a renewal as a Department Admin."></a><figcaption>Adding a renewal as a Department Admin.</figcaption></figure>
+</section><section class="topic" id="da-quotations">
+  <h3>Quotations</h3>
+  <figure class="shot"><a href="img/dept_admin-quotations.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/dept_admin-quotations.jpg" alt="Quotations page"></a><figcaption>Quotations page</figcaption></figure>
+  <p>Create, send and track quotations for your department's clients. The steps are the same as in the Super Admin chapter (Quotations).</p>
+  
+</section><section class="topic" id="da-team">
+  <h3>Team Management</h3>
+  <figure class="shot"><a href="img/dept_admin-team.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/dept_admin-team.jpg" alt="Team Management page"></a><figcaption>Team Management page</figcaption></figure>
+  <p>See the people in your department.</p>
+<ul><li>Cards show each member, role and department. Search by name or email, or filter by role.</li><li>Use the pencil on a card to edit a member.</li><li>The counter at the top shows seats used on your plan. New accounts are created by your Super Admin.</li></ul>
+  
+</section><section class="topic" id="da-services">
+  <h3>Service Management</h3>
+  <figure class="shot"><a href="img/dept_admin-services.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/dept_admin-services.jpg" alt="Service Management page"></a><figcaption>Service Management page</figcaption></figure>
+  <p>Add and maintain the services your department renews (for example Google Workspace). Team members pick from these when creating renewals. Use <strong>New Service</strong> inside your department.</p>
+  
+</section><section class="topic" id="da-performance">
+  <h3>Performance</h3>
+  <figure class="shot"><a href="img/dept_admin-performance.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/dept_admin-performance.jpg" alt="Performance page"></a><figcaption>Performance page</figcaption></figure>
+  <p>Revenue, margin, conversion and overdue counts for your department and each specialist. Click a person to see their activity.</p>
+  
+</section><section class="topic" id="da-visits">
+  <h3>Field Visits</h3>
+  <figure class="shot"><a href="img/dept_admin-visits.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/dept_admin-visits.jpg" alt="Field Visits page"></a><figcaption>Field Visits page</figcaption></figure>
+  <p>Watch your team's client visits: who is on a visit, completed visits and travel logs. Filter and export as CSV.</p>
+  
+</section><section class="topic" id="da-insights">
+  <h3>Department Insights</h3>
+  <figure class="shot"><a href="img/dept_admin-insights.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/dept_admin-insights.jpg" alt="Department Insights page"></a><figcaption>Department Insights page</figcaption></figure>
+  <p>Charts and tables for your department: service breakdown, revenue over time, renewed and pending subscriptions.</p>
+  
+</section><section class="topic" id="da-email">
+  <h3>Email Center</h3>
+  <figure class="shot"><a href="img/dept_admin-email-center.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/dept_admin-email-center.jpg" alt="Email Center page"></a><figcaption>Email Center page</figcaption></figure>
+  <p>See which automatic emails went out for your department (<strong>Email Logs</strong>) and what the scheduler did.</p>
+<div class="callout warn"><b>Note</b> Email templates, the sender address and the reminder timeline are managed by the Super Admin only.</div>
+  
+</section><section class="topic" id="da-notifications">
+  <h3>Alerts &amp; Notifications</h3>
+  <figure class="shot"><a href="img/dept_admin-notifications.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/dept_admin-notifications.jpg" alt="Alerts &amp; Notifications page"></a><figcaption>Alerts &amp; Notifications page</figcaption></figure>
+  <p>Tasks for your department: renewals due today, overdue, client responses and approvals. Click <strong>Take Action</strong> to deal with one.</p>
+  
+</section></div><div class="part" id="role-user" style="--c:#0f766e"><h2><span class="dot"></span>Team User <small>Day-to-day specialist</small></h2><p class="part-blurb">Works on the renewals assigned to them: follow-ups, quotations and field visits.</p><section class="topic" id="u-dashboard">
+  <h3>My Dashboard</h3>
+  <figure class="shot"><a href="img/user-dashboard.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/user-dashboard.jpg" alt="My Dashboard page"></a><figcaption>My Dashboard page</figcaption></figure>
+  <p>Your personal workspace: only the renewals assigned to you.</p>
+<ul><li><strong>My Priorities Today</strong>: Overdue, Due Today, Follow-ups and Quotes Sent.</li><li><strong>My Total Assigned, My Renewed Accounts, Maturing in 30 Days</strong>: your numbers.</li><li><strong>Immediate Action Required</strong>: the renewals to work on first. <strong>Take Action</strong> opens one.</li><li><strong>Action Required</strong> box (bottom right): for each expired renewal, write the <strong>reason</strong> (for example budget issue, migration, client request) and click <strong>Submit Reason</strong>. Use <strong>Remind Me in 1 Hour</strong> to postpone.</li></ul>
+<p><strong>New Entry</strong> adds a renewal.</p>
+  
+</section><section class="topic" id="u-renewals">
+  <h3>My Renewals</h3>
+  <figure class="shot"><a href="img/user-renewals.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/user-renewals.jpg" alt="My Renewals page"></a><figcaption>My Renewals page</figcaption></figure>
+  <p>Your renewals in a table. Search, filter by the funnel icons, and use <strong>Add Renewal</strong> to add one.</p>
+<ol class="steps"><li>Open <strong>Renew</strong> on a row when the client renews, enter the new date and any remarks.</li><li>Use <strong>Edit</strong> to correct details.</li><li>Use <strong>+ Quote</strong> to create a quotation for the client.</li></ol>
+<div class="callout tip"><b>Tip</b> You can edit your own renewals. Costs and margins are hidden unless your Super Admin allows you to see them.</div>
+  <figure class="shot"><a href="img/user-renewals-add.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/user-renewals-add.jpg" alt="Adding a renewal."></a><figcaption>Adding a renewal.</figcaption></figure>
+</section><section class="topic" id="u-quotations">
+  <h3>Quotations</h3>
+  <figure class="shot"><a href="img/user-quotations.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/user-quotations.jpg" alt="Quotations page"></a><figcaption>Quotations page</figcaption></figure>
+  <p>Create and send a quotation for one of your clients and follow its status. The steps are the same as in the Super Admin chapter (Quotations).</p>
+  
+</section><section class="topic" id="u-pricing">
+  <h3>Vendor Pricing</h3>
+  <figure class="shot"><a href="img/user-pricing.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/user-pricing.jpg" alt="Vendor Pricing page"></a><figcaption>Vendor Pricing page</figcaption></figure>
+  <p>Look up product prices to use in quotations. Costs and margins are hidden unless you have been given permission.</p>
+  
+</section><section class="topic" id="u-visits">
+  <h3>Field Visits</h3>
+  <figure class="shot"><a href="img/user-visits.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/user-visits.jpg" alt="Field Visits page"></a><figcaption>Field Visits page</figcaption></figure>
+  <p>Log your visits to clients.</p>
+<ol class="steps"><li>Start a visit and pick the client from your renewals.</li><li>RMT records the start time and location.</li><li>When you finish, complete the visit and upload a verification photo.</li></ol>
+<p>Your visit history and the time spent are saved for your manager.</p>
+  
+</section><section class="topic" id="u-notifications">
+  <h3>Notifications</h3>
+  <figure class="shot"><a href="img/user-notifications.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/user-notifications.jpg" alt="Notifications page"></a><figcaption>Notifications page</figcaption></figure>
+  <p>Your tasks: renewals due today, overdue and client responses. <strong>Take Action</strong> opens the renewal.</p>
+  
+</section></div><div class="part" id="role-ceo" style="--c:#b45309"><h2><span class="dot"></span>CEO / Executive <small>Read-only</small></h2><p class="part-blurb">A read-only executive cockpit: company health, forecasts, risks and reports.</p><section class="topic" id="ceo-dashboard">
+  <h3>Executive Dashboard</h3>
+  <figure class="shot"><a href="img/ceo-dashboard.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/ceo-dashboard.jpg" alt="Executive Dashboard page"></a><figcaption>Executive Dashboard page</figcaption></figure>
+  <p>A read-only cockpit for leadership. You can look at everything but change nothing.</p>
+<ul><li><strong>News flash bar</strong>: the most important facts today. Click <strong>What to know today</strong> to expand.</li><li><strong>Ask executive intelligence</strong>: type a question ("How is the company doing?", "Which department is underperforming?") or click a suggestion.</li><li><strong>Company Health Score</strong>, <strong>Products &amp; Services</strong>, <strong>At-Risk Contracts</strong>.</li><li><strong>Company Outlook &amp; Statistical Projections</strong>: conservative, base and optimistic revenue forecasts for the quarter.</li><li>Switch the quarter at the top right.</li></ul>
+  
+</section><section class="topic" id="ceo-performance">
+  <h3>Company Performance</h3>
+  <figure class="shot"><a href="img/ceo-performance.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/ceo-performance.jpg" alt="Company Performance page"></a><figcaption>Company Performance page</figcaption></figure>
+  <p>Revenue, profit and margin trends for the whole company, quarter by quarter.</p>
+  
+</section><section class="topic" id="ceo-departments">
+  <h3>Departments</h3>
+  <figure class="shot"><a href="img/ceo-departments.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/ceo-departments.jpg" alt="Departments page"></a><figcaption>Departments page</figcaption></figure>
+  <p>Compare departments side by side. Click one to open its detail drawer with its leaders and numbers.</p>
+  
+</section><section class="topic" id="ceo-products">
+  <h3>Products &amp; Services</h3>
+  <figure class="shot"><a href="img/ceo-products.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/ceo-products.jpg" alt="Products &amp; Services page"></a><figcaption>Products &amp; Services page</figcaption></figure>
+  <p>Which products and services earn the most and which are slipping.</p>
+  
+</section><section class="topic" id="ceo-vendors">
+  <h3>Vendors</h3>
+  <figure class="shot"><a href="img/ceo-vendors.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/ceo-vendors.jpg" alt="Vendors page"></a><figcaption>Vendors page</figcaption></figure>
+  <p>Your vendor relationships and how concentrated your revenue is on each.</p>
+  
+</section><section class="topic" id="ceo-renewals">
+  <h3>Renewals</h3>
+  <figure class="shot"><a href="img/ceo-renewals.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/ceo-renewals.jpg" alt="Renewals page"></a><figcaption>Renewals page</figcaption></figure>
+  <p>A read-only list of all renewals across the company.</p>
+  
+</section><section class="topic" id="ceo-forecast">
+  <h3>Forecast &amp; Outlook</h3>
+  <figure class="shot"><a href="img/ceo-forecast.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/ceo-forecast.jpg" alt="Forecast &amp; Outlook page"></a><figcaption>Forecast &amp; Outlook page</figcaption></figure>
+  <p>Projected revenue for coming periods in three scenarios, with the confidence of each model.</p>
+  
+</section><section class="topic" id="ceo-attention">
+  <h3>Risk &amp; Attention</h3>
+  <figure class="shot"><a href="img/ceo-attention.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/ceo-attention.jpg" alt="Risk &amp; Attention page"></a><figcaption>Risk &amp; Attention page</figcaption></figure>
+  <p>Contracts and accounts that need leadership attention, such as large renewals about to lapse.</p>
+  
+</section><section class="topic" id="ceo-reports">
+  <h3>Reports</h3>
+  <figure class="shot"><a href="img/ceo-reports.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/ceo-reports.jpg" alt="Reports page"></a><figcaption>Reports page</figcaption></figure>
+  <p>Ready-made reports you can view and download.</p>
+  
+</section></div><div class="part" id="role-infra_manager" style="--c:#4338ca"><h2><span class="dot"></span>Infra Manager <small>Read-only</small></h2><p class="part-blurb">A focused, read-only view of renewal facts for the departments shared with them.</p><section class="topic" id="im-dashboard">
+  <h3>Dashboard</h3>
+  <figure class="shot"><a href="img/infra_manager-dashboard.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/infra_manager-dashboard.jpg" alt="Dashboard page"></a><figcaption>Dashboard page</figcaption></figure>
+  <p>A simple overview of the renewals in the departments your Super Admin shared with you.</p>
+<ul><li>Counters: Total, Renewed, Yet to renew, Cancelled, Due in 30 days and Past due.</li><li>The progress bar shows the split between renewed, open and cancelled.</li><li>Department cards: click one to open its renewals. <strong>Coming up next</strong> lists the nearest renewals.</li></ul>
+<p>There are no prices, costs or invoice values anywhere in this profile.</p>
+  
+</section><section class="topic" id="im-renewals">
+  <h3>Renewals</h3>
+  <figure class="shot"><a href="img/infra_manager-renewals.jpg" target="_blank" rel="noopener"><img loading="lazy" src="img/infra_manager-renewals.jpg" alt="Renewals page"></a><figcaption>Renewals page</figcaption></figure>
+  <p>A read-only table of renewals with: RMT-ID, Client, Renewal Date, Quantity, Service, Vendor and Status (Renewed, Yet to renew or Cancelled).</p>
+<ul><li>A thin coloured bar on the left of each row shows the department; the department chips above filter the list.</li><li><strong>Click a client name</strong> to see who they are and how to reach them (contact person, phone, email, address) with <strong>Call</strong> and <strong>Email</strong> buttons.</li><li>Click the <strong>funnel</strong> on any column heading to filter it. On Renewal Date you can also pick a date range from the calendar.</li><li>Status tabs (All, Renewed, Yet to renew, Cancelled) and the search box narrow the list. Open renewals are shown first, cancelled last.</li><li><strong>List / By department</strong> switches between one list and department groups. The table scrolls inside its frame; the page itself does not.</li></ul>
+  
+</section></div><div class="part" id="part-flows"><h2>How do I…?</h2><section class="topic" id="wf-renewal-cycle">
+  <h3>A renewal from start to finish</h3>
+  
+  <ol class="steps"><li>A renewal is added (by hand, by import or from a quotation).</li><li>RMT emails the client at each reminder milestone (for example 30, 15, 7 and 3 days before and on the due date), and copies the department if you ticked it.</li><li>You or the specialist follows up and records the outcome in <strong>Renew</strong> or in the follow-up remarks.</li><li>If a quotation is needed, create it with <strong>+ Quote</strong> and track the answer in Quotations.</li><li>Your finance tool raises the invoice from the quotation. RMT shows invoice value, paid amount and balance on the renewal.</li><li>When the client pays and renews, the status becomes <strong>Renewed</strong> and the next cycle begins.</li></ol>
+  
+</section><section class="topic" id="wf-import">
+  <h3>Import many renewals at once (CSV)</h3>
+  
+  <ol class="steps"><li>Open <strong>Renewals</strong> and click <strong>Export All</strong> to download a CSV. It shows you the column layout RMT expects.</li><li>Fill your own rows in the same layout and save as CSV.</li><li>Click <strong>Import</strong> and choose the file.</li><li>Check the result message and the new rows in the list.</li></ol>
+<div class="callout tip"><b>Tip</b> Only Super Admins and Department Admins can import.</div>
+  
+</section><section class="topic" id="wf-stop-emails">
+  <h3>Pause reminders for one client</h3>
+  
+  <p>On the client's row in Renewals use the <strong>stop automated emails</strong> icon. Click it again to resume. Use <strong>Stop</strong> in Email Center to pause every automatic email for your organisation.</p>
+  
+</section><section class="topic" id="wf-restore">
+  <h3>Restore a deleted renewal</h3>
+  
+  <ol class="steps"><li>Open <strong>Recovery Center</strong>.</li><li>Find the record and click <strong>Restore</strong>.</li><li>It returns to the Renewals list exactly as it was.</li></ol>
+  
+</section><section class="topic" id="wf-payment">
+  <h3>See who has paid</h3>
+  
+  <p>Connect your finance application (Channel Integrations → Finance &amp; Accounting). After each sync the renewal shows <strong>Invoice No.</strong>, <strong>Invoice value</strong>, <strong>Balance</strong> and <strong>Payment</strong> (Unpaid, Partially paid or Paid). The Finance tab shows totals for invoiced, paid and outstanding.</p>
+  
+</section></div><div class="part" id="part-videos"><h2>Video library</h2><p>Short screen recordings made in the practice workspace.</p><div class="vgrid"><figure class="video"><video controls preload="metadata" src="video/tour.mp4"></video><figcaption><b>Sign in and tour the application</b><br><span>Super Admin</span></figcaption></figure><figure class="video"><video controls preload="metadata" src="video/add-renewal.mp4"></video><figcaption><b>Add a renewal</b><br><span>All roles that manage renewals</span></figcaption></figure><figure class="video"><video controls preload="metadata" src="video/quotation.mp4"></video><figcaption><b>Create a quotation</b><br><span>Super Admin, Department Admin, Team User</span></figcaption></figure><figure class="video"><video controls preload="metadata" src="video/add-user.mp4"></video><figcaption><b>Add a team member</b><br><span>Super Admin</span></figcaption></figure><figure class="video"><video controls preload="metadata" src="video/reminder-timeline.mp4"></video><figcaption><b>Set the reminder timeline and send time</b><br><span>Super Admin</span></figcaption></figure><figure class="video"><video controls preload="metadata" src="video/finance-connect.mp4"></video><figcaption><b>Connect a finance application</b><br><span>Super Admin</span></figcaption></figure></div></div><div class="part" id="part-faq"><h2>Questions &amp; answers</h2><details><summary>I did not receive the temporary password.</summary><p>Ask your Super Admin to open Users &amp; Access and generate a new one for you.</p></details><details><summary>The 6-digit code is rejected.</summary><p>Check the time on your phone is set to automatic. Codes change every 30 seconds. If it still fails, use a backup code or ask your Super Admin to reset your two-step verification.</p></details><details><summary>Clients are not receiving reminders.</summary><p>Check that Email Center shows the scheduler as running, that the renewal has a client email, that automatic emails are not paused for that client, and that your outbound sender address is verified.</p></details><details><summary>I cannot see a page that my colleague can.</summary><p>Pages depend on your role. See "Which role can do what".</p></details><details><summary>A quotation was sent to the wrong address.</summary><p>Open the quotation in the ledger, correct the recipient email and use <strong>Resend Email</strong>.</p></details><details><summary>The finance sync shows an error.</summary><p>Open Channel Integrations → Finance &amp; Accounting. The card shows the last error and the Sync log shows details. Click <strong>Test connection</strong> after correcting the API details.</p></details><details><summary>I deleted a renewal by mistake.</summary><p>Open Recovery Center and restore it.</p></details><details><summary>Where do I get help?</summary><p>Contact your organisation's Super Admin first, or MarsLab support.</p></details></div><p style="color:var(--mut);font-size:13px;margin-top:60px">MarsLab Renewal Management Tool · User Manual · generated 7/10/2026</p></main></div>
+<script>
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+$('#menu').onclick=()=>$('aside.toc').classList.toggle('open');
+$$('aside.toc a').forEach(a=>a.addEventListener('click',()=>$('aside.toc').classList.remove('open')));
+$('#theme').onclick=()=>{const d=document.documentElement;const dark=d.dataset.theme?d.dataset.theme==='dark':matchMedia('(prefers-color-scheme:dark)').matches;d.dataset.theme=dark?'light':'dark';try{localStorage.setItem('rmt-manual-theme',d.dataset.theme)}catch(e){}};
+document.documentElement.dataset.theme='light';try{const t=localStorage.getItem('rmt-manual-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}
+$('#print').onclick=()=>print();
+// search
+const topics=$$('.topic'),parts=$$('.part');
+function clear(){$$('mark.hit').forEach(m=>m.replaceWith(document.createTextNode(m.textContent)));$('main').normalize()}
+$('#q').addEventListener('input',e=>{const q=e.target.value.trim().toLowerCase();clear();
+ topics.forEach(t=>{t.style.display=!q||t.textContent.toLowerCase().includes(q)?'':'none'});
+ parts.forEach(p=>{p.style.display=!q||$$('.topic',p).some(t=>t.style.display!=='none')||!$('.topic',p)?'':'none'});
+ $('.hero').style.display=q?'none':'';
+ if(q.length>2){topics.filter(t=>t.style.display!=='none').slice(0,25).forEach(t=>{const w=document.createTreeWalker(t,NodeFilter.SHOW_TEXT);const hits=[];while(w.nextNode()){const n=w.currentNode;const i=n.nodeValue.toLowerCase().indexOf(q);if(i>=0&&n.parentElement.tagName!=='SCRIPT')hits.push([n,i])}hits.slice(0,3).forEach(([n,i])=>{const r=document.createRange();r.setStart(n,i);r.setEnd(n,i+q.length);const m=document.createElement('mark');m.className='hit';r.surroundContents(m)})})}
+});
+document.addEventListener('keydown',e=>{if(e.key==='/'&&document.activeElement.tagName!=='INPUT'){e.preventDefault();$('#q').focus()}});
+// highlight current section in the contents
+const links=new Map($$('aside.toc .navitem').map(a=>[a.getAttribute('href').slice(1),a]));
+const io=new IntersectionObserver(es=>es.forEach(en=>{if(en.isIntersecting){links.forEach(l=>l.classList.remove('on'));const l=links.get(en.target.id);if(l){l.classList.add('on');l.scrollIntoView({block:'nearest'})}}}),{rootMargin:'-20% 0px -70% 0px'});
+topics.forEach(t=>io.observe(t));
+</script></body></html>

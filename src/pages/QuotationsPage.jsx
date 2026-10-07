@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import AppSelect from '../components/AppSelect';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { formatCurrency, formatDate } from '../utils/formatters';
@@ -59,6 +60,22 @@ function formatDateTimeDetailed(val) {
   });
 }
 
+function computeRenewalDate(startDateStr, period) {
+  const start = startDateStr ? new Date(startDateStr) : new Date();
+  const ren = new Date(start);
+  const p = String(period || '1 Year (Annual)').toLowerCase();
+  if (p.includes('month') && !p.includes('12')) {
+    ren.setMonth(ren.getMonth() + 1);
+  } else if (p.includes('quarter') || p.includes('3 month')) {
+    ren.setMonth(ren.getMonth() + 3);
+  } else if (p.includes('half') || p.includes('6 month')) {
+    ren.setMonth(ren.getMonth() + 6);
+  } else {
+    ren.setFullYear(ren.getFullYear() + 1);
+  }
+  return ren.toISOString().split('T')[0];
+}
+
 export default function QuotationsPage() {
   const { user, token, getValidToken, isAdmin, isSales } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -115,6 +132,14 @@ export default function QuotationsPage() {
   const [availableServices, setAvailableServices] = useState([]);
   const [selectedServiceIds, setSelectedServiceIds] = useState(new Set());
   const [loadingServices, setLoadingServices] = useState(false);
+
+  // New Client (Unonboarded prospect) state
+  const [isNewClient, setIsNewClient] = useState(false);
+  const [clientContactPhone, setClientContactPhone] = useState('');
+  const [selectedDepartmentId, setSelectedDepartmentId] = useState('');
+  const [catalogServices, setCatalogServices] = useState([]);
+  const [loadingCatalog, setLoadingCatalog] = useState(false);
+  const [agreeingQuoteId, setAgreeingQuoteId] = useState(null);
 
   // Line items & Commercial Quotation Details
   const [lineItems, setLineItems] = useState([]);
@@ -241,7 +266,7 @@ export default function QuotationsPage() {
 
   // Fetch services for selected client
   useEffect(() => {
-    if (!selectedClientName) return;
+    if (!selectedClientName || isNewClient) return;
 
     const fetchClientServices = async () => {
       setLoadingServices(true);
@@ -280,7 +305,29 @@ export default function QuotationsPage() {
     };
 
     fetchClientServices();
-  }, [selectedClientName, getAuthToken]);
+  }, [selectedClientName, isNewClient, getAuthToken]);
+
+  // Fetch all department catalog services for prospect quoting
+  useEffect(() => {
+    const fetchCatalog = async () => {
+      setLoadingCatalog(true);
+      try {
+        const activeToken = await getAuthToken();
+        const res = await fetch('/api/services', {
+          headers: activeToken ? { Authorization: `Bearer ${activeToken}` } : {},
+        });
+        const data = await res.json();
+        if (res.ok && Array.isArray(data)) {
+          setCatalogServices(data.filter((s) => s.is_active));
+        }
+      } catch (err) {
+        console.warn('Failed to load services catalog', err);
+      } finally {
+        setLoadingCatalog(false);
+      }
+    };
+    fetchCatalog();
+  }, [getAuthToken]);
 
   // Build line items helper from services
   const buildLineItems = (services, selectedIds) => {
@@ -302,17 +349,24 @@ export default function QuotationsPage() {
           totalVal = unitRate * qty;
         }
 
+        const todayStr = new Date().toISOString().split('T')[0];
+        const renDateStr = s.renewal_date ? String(s.renewal_date).split('T')[0] : computeRenewalDate(todayStr, '1 Year (Annual)');
+
         return {
           renewalId: s.id,
           service: s.service,
           product: s.product || `${s.service} Enterprise License`,
           period: '1 Year (Annual)',
+          startDate: todayStr,
+          renewalDate: renDateStr,
           quantity: qty,
           unitPrice: unitRate,
           baseRate: totalVal,
           purchaseCost: parseFloat(s.purchase_cost) || (unitRate * 0.7),
           totalPrice: totalVal,
           hsnSac: '997331',
+          departmentId: s.department_id,
+          categoryId: s.category_id,
         };
       });
 
@@ -366,7 +420,21 @@ export default function QuotationsPage() {
     setLineItems((prev) => {
       const updated = [...prev];
       if (updated[index]) {
-        updated[index] = { ...updated[index], period: newPeriod };
+        const renDate = computeRenewalDate(updated[index].startDate, newPeriod);
+        updated[index] = { ...updated[index], period: newPeriod, renewalDate: renDate };
+      }
+      return updated;
+    });
+  };
+
+  const handleUpdateItemDates = (index, field, value) => {
+    setLineItems((prev) => {
+      const updated = [...prev];
+      if (updated[index]) {
+        updated[index] = { ...updated[index], [field]: value };
+        if (field === 'startDate') {
+          updated[index].renewalDate = computeRenewalDate(value, updated[index].period);
+        }
       }
       return updated;
     });
@@ -377,20 +445,70 @@ export default function QuotationsPage() {
     toast.success('Line item removed');
   };
 
+  const handleAddCatalogItem = (service) => {
+    const todayStr = new Date().toISOString().split('T')[0];
+    const renStr = computeRenewalDate(todayStr, '1 Year (Annual)');
+    const newItem = {
+      renewalId: null,
+      service: service.name,
+      product: `${service.name} Standard Enterprise Edition`,
+      period: '1 Year (Annual)',
+      startDate: todayStr,
+      renewalDate: renStr,
+      quantity: 1,
+      unitPrice: 25000,
+      totalPrice: 25000,
+      purchaseCost: 15000,
+      hsnSac: '997331',
+      isCustom: true,
+      departmentId: service.department_id,
+      categoryId: service.id,
+    };
+    setLineItems((prev) => [...prev, newItem]);
+    toast.success(`Added ${service.name} to quotation`);
+  };
+
   const handleAddCustomLineItem = () => {
+    const todayStr = new Date().toISOString().split('T')[0];
+    const renStr = computeRenewalDate(todayStr, '1 Year (Annual)');
     const newItem = {
       renewalId: null,
       service: 'Custom Service / Support Add-on',
       product: 'Professional Implementation & Support',
       period: '1 Year (Annual)',
+      startDate: todayStr,
+      renewalDate: renStr,
       quantity: 1,
       unitPrice: 5000,
       totalPrice: 5000,
+      purchaseCost: 3000,
       hsnSac: '997331',
       isCustom: true,
     };
     setLineItems((prev) => [...prev, newItem]);
     toast.success('Added new custom line item');
+  };
+
+  const handleMarkQuoteAgreed = async (quote) => {
+    setAgreeingQuoteId(quote.id);
+    try {
+      const activeToken = await getAuthToken();
+      const res = await fetch(`/api/quotations/${quote.id}/agree`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(activeToken ? { Authorization: `Bearer ${activeToken}` } : {}),
+        },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to agree quotation');
+      toast.success(data.message || 'Quotation accepted! Client renewals active on email timeline.');
+      fetchQuotations();
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setAgreeingQuoteId(null);
+    }
   };
 
   const handleResetLineItems = () => {
@@ -517,15 +635,22 @@ export default function QuotationsPage() {
           aiStrategy,
           paymentTerms,
           clientContactPerson,
+          clientPhone: clientContactPhone,
           clientGstin,
           clientBillingAddress,
+          isNewClient,
+          departmentId: selectedDepartmentId,
         }),
       });
 
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to generate quotation.');
 
-      toast.success(`🎉 Quotation #${data.quotation.quotation_number} sent to ${clientEmail}!`);
+      toast.success(
+        isNewClient
+          ? `🎉 Quotation #${data.quotation.quotation_number} sent to prospect ${clientEmail}! When accepted, they will automatically be enrolled into active renewals with reminder emails.`
+          : `🎉 Quotation #${data.quotation.quotation_number} sent to ${clientEmail}!`
+      );
       fetchQuotations();
       setActiveTab('ledger');
       // Reset composer
@@ -1112,8 +1237,15 @@ export default function QuotationsPage() {
 
                         {/* 3. Client & Recipient */}
                         <td className="py-3 px-3.5">
-                          <div className="font-bold text-surface-900 dark:text-white truncate max-w-[180px]">
-                            {q.client_name}
+                          <div className="flex items-center gap-1.5 max-w-[200px]">
+                            <span className="font-bold text-surface-900 dark:text-white truncate">
+                              {q.client_name}
+                            </span>
+                            {q.is_new_client && (
+                              <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 shrink-0">
+                                Prospect
+                              </span>
+                            )}
                           </div>
                           <div className="text-[11px] text-surface-400 truncate max-w-[180px]">
                             {q.client_email}
@@ -1189,6 +1321,33 @@ export default function QuotationsPage() {
                         {/* 8. Admin Actions */}
                         <td className="py-3 px-3.5 text-right whitespace-nowrap">
                           <div className="flex items-center justify-end gap-1.5">
+                            {/* Mark Agreed & Won (Quick onboarding for client approval) */}
+                            {q.status === 'sent' && (
+                              <button
+                                type="button"
+                                onClick={() => handleMarkQuoteAgreed(q)}
+                                disabled={agreeingQuoteId === q.id}
+                                className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-emerald-500/15 text-emerald-600 hover:bg-emerald-500/25 border border-emerald-500/30 flex items-center gap-1 cursor-pointer transition-colors shadow-2xs"
+                                title="Client agreed! Onboard client and activate renewals on timeline"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+                                <span>{agreeingQuoteId === q.id ? 'Activating...' : 'Mark Agreed & Won'}</span>
+                              </button>
+                            )}
+
+                            {/* View In Renewals if agreed */}
+                            {q.status === 'agreed' && (
+                              <button
+                                type="button"
+                                onClick={() => navigate(`/renewals?search=${encodeURIComponent(q.client_name)}`)}
+                                className="px-2 py-1 text-[11px] font-bold rounded-lg bg-emerald-500/10 text-emerald-600 hover:bg-emerald-500/20 dark:text-emerald-400 border border-emerald-500/30 flex items-center gap-1 cursor-pointer transition-colors"
+                                title="View active renewal contracts for this client"
+                              >
+                                <Layers className="w-3 h-3 text-emerald-500" />
+                                <span>In Renewals →</span>
+                              </button>
+                            )}
+
                             {/* Inspect / Audit Details Modal */}
                             <button
                               type="button"
@@ -1340,99 +1499,281 @@ export default function QuotationsPage() {
                   </div>
                 </div>
 
-                {/* Row 1: Client Selector, Recipient Email, Sales Rep Email, Contact Person */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                  {/* Client Dropdown Box */}
-                  <div className="relative">
-                    <label className="block text-[11px] font-bold text-surface-700 dark:text-surface-300 mb-1">
-                      Select Client *
-                    </label>
+                {/* Client Type Selector: Existing Client vs. New Unonboarded Prospect */}
+                <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-surface-50 dark:bg-surface-900/60 border border-surface-200 dark:border-surface-700/60">
+                  <div className="flex items-center gap-1.5 p-1 rounded-xl bg-surface-200/60 dark:bg-surface-800">
                     <button
                       type="button"
-                      onClick={() => setShowClientDropdown((prev) => !prev)}
-                      className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-left text-xs font-medium text-surface-900 dark:text-white focus:ring-2 focus:ring-purple-500 cursor-pointer"
+                      onClick={() => {
+                        setIsNewClient(false);
+                      }}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                        !isNewClient
+                          ? 'bg-white dark:bg-surface-700 text-purple-700 dark:text-purple-300 shadow-xs'
+                          : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-white'
+                      }`}
                     >
-                      <span className="truncate">
-                        {selectedClientName || (loadingClients ? 'Loading clients...' : 'Choose Client...')}
-                      </span>
-                      <ChevronRight className="w-3.5 h-3.5 text-surface-400 rotate-90" />
+                      <Building2 className="w-3.5 h-3.5" />
+                      <span>Existing Client</span>
                     </button>
-
-                    {showClientDropdown && (
-                      <div className="absolute top-full left-0 right-0 mt-1 z-50 p-2 rounded-xl bg-white dark:bg-surface-800 border border-surface-200 dark:border-surface-700 shadow-2xl animate-in fade-in zoom-in-95">
-                        <input
-                          type="text"
-                          value={clientSearch}
-                          onChange={(e) => setClientSearch(e.target.value)}
-                          placeholder="Search client..."
-                          className="w-full px-2.5 py-1.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-xs mb-1.5 focus:outline-none"
-                          autoFocus
-                        />
-                        <div className="max-h-52 overflow-y-auto space-y-1">
-                          {filteredClients.map((c) => (
-                            <button
-                              key={c.client_name}
-                              type="button"
-                              onClick={() => {
-                                setSelectedClientName(c.client_name);
-                                setShowClientDropdown(false);
-                              }}
-                              className={`w-full text-left px-2.5 py-2 rounded-lg flex items-center justify-between text-xs transition-colors cursor-pointer ${
-                                selectedClientName === c.client_name
-                                  ? 'bg-purple-50 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300 font-bold'
-                                  : 'hover:bg-surface-100 dark:hover:bg-surface-700/60 text-surface-700 dark:text-surface-300'
-                              }`}
-                            >
-                              <span className="truncate font-medium">{c.client_name}</span>
-                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-surface-200 dark:bg-surface-700 text-surface-600 dark:text-surface-400">
-                                {c.total_services} svc • {c.days_left}d
-                              </span>
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsNewClient(true);
+                        setSelectedClientName('');
+                        setClientEmail('');
+                        setClientContactPerson('');
+                        setClientContactPhone('');
+                        setAvailableServices([]);
+                        setSelectedServiceIds(new Set());
+                        setLineItems([]);
+                        if (!selectedDepartmentId && adminFilterData?.departments?.length > 0) {
+                          setSelectedDepartmentId(adminFilterData.departments[0].id);
+                        }
+                      }}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                        isNewClient
+                          ? 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-xs'
+                          : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-white'
+                      }`}
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                      <span>New Client (Not Yet Onboarded)</span>
+                    </button>
                   </div>
 
-                  <div>
-                    <label className="block text-[11px] font-bold text-surface-700 dark:text-surface-300 mb-1">
-                      Client Recipient Email *
-                    </label>
-                    <input
-                      type="email"
-                      value={clientEmail}
-                      onChange={(e) => setClientEmail(e.target.value)}
-                      placeholder="accounts@client.com"
-                      className="w-full px-3 py-2 text-xs rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-surface-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-purple-500"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-bold text-surface-700 dark:text-surface-300 mb-1">
-                      Sales Rep Email (CC)
-                    </label>
-                    <input
-                      type="email"
-                      value={salesEmail}
-                      onChange={(e) => setSalesEmail(e.target.value)}
-                      placeholder="sales@marslab.work"
-                      className="w-full px-3 py-2 text-xs rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-surface-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-purple-500"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-bold text-surface-700 dark:text-surface-300 mb-1">
-                      Attention / Contact Person
-                    </label>
-                    <input
-                      type="text"
-                      value={clientContactPerson}
-                      onChange={(e) => setClientContactPerson(e.target.value)}
-                      placeholder="e.g. Accounts & Procurement Head"
-                      className="w-full px-3 py-2 text-xs rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-surface-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-purple-500"
-                    />
-                  </div>
+                  {isNewClient ? (
+                    <div className="flex items-center gap-2 text-xs text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-950/40 px-3 py-1.5 rounded-lg border border-purple-200 dark:border-purple-800">
+                      <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                      <span className="text-[11px] font-medium">
+                        <strong>Prospect Mode:</strong> Quote an unonboarded client. When agreed, they are automatically enrolled into <strong>Active Renewals</strong> with automated reminder emails scheduled on their timeline!
+                      </span>
+                    </div>
+                  ) : (
+                    <span className="text-[11px] text-surface-500">
+                      Select an existing client to load their active renewals and renewal timeline.
+                    </span>
+                  )}
                 </div>
+
+                {/* Row 1: Client Selector or Prospect Details */}
+                {!isNewClient ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    {/* Client Dropdown Box */}
+                    <div className="relative">
+                      <label className="block text-[11px] font-bold text-surface-700 dark:text-surface-300 mb-1">
+                        Select Client *
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setShowClientDropdown((prev) => !prev)}
+                        className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-left text-xs font-medium text-surface-900 dark:text-white focus:ring-2 focus:ring-purple-500 cursor-pointer"
+                      >
+                        <span className="truncate">
+                          {selectedClientName || (loadingClients ? 'Loading clients...' : 'Choose Client...')}
+                        </span>
+                        <ChevronRight className="w-3.5 h-3.5 text-surface-400 rotate-90" />
+                      </button>
+
+                      {showClientDropdown && (
+                        <div className="absolute top-full left-0 right-0 mt-1 z-50 p-2 rounded-xl bg-white dark:bg-surface-800 border border-surface-200 dark:border-surface-700 shadow-2xl animate-in fade-in zoom-in-95">
+                          <input
+                            type="text"
+                            value={clientSearch}
+                            onChange={(e) => setClientSearch(e.target.value)}
+                            placeholder="Search client..."
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-xs mb-1.5 focus:outline-none"
+                            autoFocus
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsNewClient(true);
+                              setSelectedClientName('');
+                              setClientEmail('');
+                              setAvailableServices([]);
+                              setSelectedServiceIds(new Set());
+                              setLineItems([]);
+                              setShowClientDropdown(false);
+                            }}
+                            className="w-full text-left px-2.5 py-2 rounded-lg flex items-center gap-1.5 text-xs font-bold text-purple-600 dark:text-purple-400 hover:bg-purple-50 dark:hover:bg-purple-950/40 border-b border-surface-200 dark:border-surface-700 mb-1.5 cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>+ Quote New / Unonboarded Prospect Client</span>
+                          </button>
+                          <div className="max-h-52 overflow-y-auto space-y-1">
+                            {filteredClients.map((c) => (
+                              <button
+                                key={c.client_name}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedClientName(c.client_name);
+                                  setShowClientDropdown(false);
+                                }}
+                                className={`w-full text-left px-2.5 py-2 rounded-lg flex items-center justify-between text-xs transition-colors cursor-pointer ${
+                                  selectedClientName === c.client_name
+                                    ? 'bg-purple-50 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300 font-bold'
+                                    : 'hover:bg-surface-100 dark:hover:bg-surface-700/60 text-surface-700 dark:text-surface-300'
+                                }`}
+                              >
+                                <div className="truncate pr-1">
+                                  <span className="truncate font-medium">{c.client_name}</span>
+                                  {c.is_prospect && (
+                                    <span className="ml-1.5 px-1 py-0.2 text-[9px] font-bold rounded bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
+                                      Prospect
+                                    </span>
+                                  )}
+                                </div>
+                                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-surface-200 dark:bg-surface-700 text-surface-600 dark:text-surface-400 shrink-0">
+                                  {c.total_services} svc • {c.days_left}d
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-surface-700 dark:text-surface-300 mb-1">
+                        Client Recipient Email *
+                      </label>
+                      <input
+                        type="email"
+                        value={clientEmail}
+                        onChange={(e) => setClientEmail(e.target.value)}
+                        placeholder="accounts@client.com"
+                        className="w-full px-3 py-2 text-xs rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-surface-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-purple-500"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-surface-700 dark:text-surface-300 mb-1">
+                        Sales Rep Email (CC)
+                      </label>
+                      <input
+                        type="email"
+                        value={salesEmail}
+                        onChange={(e) => setSalesEmail(e.target.value)}
+                        placeholder="sales@marslab.work"
+                        className="w-full px-3 py-2 text-xs rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-surface-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-purple-500"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-surface-700 dark:text-surface-300 mb-1">
+                        Attention / Contact Person
+                      </label>
+                      <input
+                        type="text"
+                        value={clientContactPerson}
+                        onChange={(e) => setClientContactPerson(e.target.value)}
+                        placeholder="e.g. Accounts & Procurement Head"
+                        className="w-full px-3 py-2 text-xs rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-surface-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-purple-500"
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  /* Prospect / New Client Form */
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold text-surface-700 dark:text-surface-300 mb-1 flex items-center gap-1">
+                        <span>Prospect Client Name *</span>
+                        <span className="px-1.5 py-0.2 rounded text-[9px] bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 font-bold">New</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={selectedClientName}
+                        onChange={(e) => setSelectedClientName(e.target.value)}
+                        placeholder="e.g. Novus Cyber Systems Pvt Ltd"
+                        className="w-full px-3 py-2 text-xs rounded-xl bg-surface-50 dark:bg-surface-900 border border-purple-300 dark:border-purple-700 text-surface-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-purple-500 font-semibold"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-surface-700 dark:text-surface-300 mb-1">
+                        Client Recipient Email *
+                      </label>
+                      <input
+                        type="email"
+                        value={clientEmail}
+                        onChange={(e) => setClientEmail(e.target.value)}
+                        placeholder="procurement@prospect.com"
+                        className="w-full px-3 py-2 text-xs rounded-xl bg-surface-50 dark:bg-surface-900 border border-purple-300 dark:border-purple-700 text-surface-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-purple-500"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-surface-700 dark:text-surface-300 mb-1">
+                        Assigned Department *
+                      </label>
+                      <AppSelect
+                        value={selectedDepartmentId || ''}
+                        onChange={(e) => setSelectedDepartmentId(e.target.value ? parseInt(e.target.value, 10) : null)}
+                        className="w-full px-3 py-2 text-xs rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-surface-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-purple-500 font-medium"
+                      >
+                        <option value="">Choose Department...</option>
+                        {(adminFilterData?.departments || []).map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {d.name}
+                          </option>
+                        ))}
+                      </AppSelect>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-surface-700 dark:text-surface-300 mb-1">
+                        Attention / Contact Person
+                      </label>
+                      <input
+                        type="text"
+                        value={clientContactPerson}
+                        onChange={(e) => setClientContactPerson(e.target.value)}
+                        placeholder="e.g. Head of Technology / VP"
+                        className="w-full px-3 py-2 text-xs rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-surface-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-purple-500"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-surface-700 dark:text-surface-300 mb-1">
+                        Contact Phone Number
+                      </label>
+                      <input
+                        type="text"
+                        value={clientContactPhone}
+                        onChange={(e) => setClientContactPhone(e.target.value)}
+                        placeholder="+91 98765 43210"
+                        className="w-full px-3 py-2 text-xs rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-surface-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-purple-500"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-surface-700 dark:text-surface-300 mb-1">
+                        Sales Rep Email (CC)
+                      </label>
+                      <input
+                        type="email"
+                        value={salesEmail}
+                        onChange={(e) => setSalesEmail(e.target.value)}
+                        placeholder="sales@marslab.work"
+                        className="w-full px-3 py-2 text-xs rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-surface-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-purple-500"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-2">
+                      <label className="block text-[11px] font-bold text-surface-700 dark:text-surface-300 mb-1">
+                        Billing &amp; Corporate Address (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        value={clientBillingAddress}
+                        onChange={(e) => setClientBillingAddress(e.target.value)}
+                        placeholder="e.g. Tower B, Cyber City, Bangalore - 560103"
+                        className="w-full px-3 py-2 text-xs rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-surface-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-purple-500"
+                      />
+                    </div>
+                  </div>
+                )}
 
                 {/* Row 2: Payment Terms, Delivery SLA, GSTIN, Applicable GST */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2.5 border-t border-surface-100 dark:border-surface-700/60">
@@ -1507,85 +1848,161 @@ export default function QuotationsPage() {
                 </div>
               </div>
 
-                {/* Multi-Service Aggregator Cards */}
+                {/* Multi-Service Aggregator Cards OR Catalog Picker for Prospect */}
                 <div className="p-4 rounded-2xl bg-white dark:bg-surface-800/80 border border-surface-200 dark:border-surface-700/80 shadow-xs space-y-3">
-                  <div className="flex items-center justify-between pb-2 border-b border-surface-100 dark:border-surface-700/80">
-                    <div className="flex items-center gap-2">
-                      <Layers className="w-4 h-4 text-purple-600 dark:text-purple-400" />
-                      <h3 className="text-xs font-bold text-surface-900 dark:text-white">
-                        All Active Services for {selectedClientName || 'Selected Client'}
-                      </h3>
-                      <span className="px-2 py-0.5 text-[10px] font-bold bg-purple-50 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400 rounded-full border border-purple-200 dark:border-purple-800">
-                        {selectedServiceIds.size} of {availableServices.length} selected
-                      </span>
-                    </div>
+                  {isNewClient ? (
+                    <div className="space-y-3">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-surface-100 dark:border-surface-700/80">
+                        <div className="flex items-center gap-2">
+                          <Layers className="w-4 h-4 text-purple-600 dark:text-purple-400" />
+                          <h3 className="text-xs font-bold text-surface-900 dark:text-white">
+                            Choose Services from Catalog for {selectedClientName || 'New Prospect'}
+                          </h3>
+                          <span className="px-2 py-0.5 text-[10px] font-bold bg-purple-50 dark:bg-purple-950/40 text-purple-600 dark:text-purple-300 rounded-full border border-purple-200 dark:border-purple-800">
+                            {lineItems.length} selected
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-surface-500">
+                          Click catalog packages to add, then refine dates &amp; rates below
+                        </div>
+                      </div>
 
-                    {availableServices.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (selectedServiceIds.size === availableServices.length) {
-                            setSelectedServiceIds(new Set());
-                            buildLineItems(availableServices, new Set());
-                          } else {
-                            const all = new Set(availableServices.map((s) => s.id));
-                            setSelectedServiceIds(all);
-                            buildLineItems(availableServices, all);
-                          }
-                        }}
-                        className="text-xs font-bold text-purple-600 dark:text-purple-400 hover:underline cursor-pointer"
-                      >
-                        {selectedServiceIds.size === availableServices.length ? 'Deselect All' : 'Select All'}
-                      </button>
-                    )}
-                  </div>
-
-                  {loadingServices ? (
-                    <div className="py-8 text-center text-xs text-surface-400">Loading services...</div>
-                  ) : availableServices.length === 0 ? (
-                    <div className="py-8 text-center text-xs text-surface-400">
-                      No service records found. Please choose a client from the dropdown above.
+                      {loadingCatalog ? (
+                        <div className="py-6 text-center text-xs text-surface-400">Loading catalog services...</div>
+                      ) : catalogServices.length === 0 ? (
+                        <div className="py-6 text-center text-xs text-surface-400">
+                          No services found in catalog. You can add custom service line items directly in the table below.
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 max-h-56 overflow-y-auto pr-1">
+                          {catalogServices.map((catSvc) => {
+                            const isAdded = lineItems.some((li) => li.service === catSvc.name);
+                            return (
+                              <div
+                                key={catSvc.id}
+                                className={`p-3 rounded-xl border text-xs transition-all flex flex-col justify-between ${
+                                  isAdded
+                                    ? 'bg-purple-50/50 dark:bg-purple-950/20 border-purple-400 dark:border-purple-800'
+                                    : 'bg-surface-50 dark:bg-surface-900/40 border-surface-200 dark:border-surface-700/60 hover:border-purple-300 dark:hover:border-purple-700'
+                                }`}
+                              >
+                                <div>
+                                  <div className="flex items-center justify-between gap-1 mb-1">
+                                    <span className="font-bold text-surface-900 dark:text-white truncate">
+                                      {catSvc.name}
+                                    </span>
+                                    {catSvc.department_name && (
+                                      <span className="text-[10px] px-1.5 py-0.5 rounded font-bold bg-surface-200 dark:bg-surface-700 text-surface-700 dark:text-surface-300">
+                                        {catSvc.department_name}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-[11px] text-surface-400 line-clamp-1 mb-2">
+                                    {catSvc.description || 'Standard Managed Enterprise Service'}
+                                  </div>
+                                </div>
+                                <div className="flex items-center justify-between pt-1 border-t border-surface-200/60 dark:border-surface-700/60">
+                                  <span className="text-[10px] text-surface-400 font-mono">1 Year Plan</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleAddCatalogItem(catSvc)}
+                                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1 cursor-pointer ${
+                                      isAdded
+                                        ? 'bg-purple-600 text-white hover:bg-purple-700'
+                                        : 'bg-white dark:bg-surface-800 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-700 hover:bg-purple-50 dark:hover:bg-purple-900/40'
+                                    }`}
+                                  >
+                                    <Plus className="w-3 h-3" />
+                                    <span>{isAdded ? 'Add More' : '+ Add to Quote'}</span>
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
-                      {availableServices.map((s) => {
-                        const isSelected = selectedServiceIds.has(s.id);
-                        return (
-                          <div
-                            key={s.id}
-                            onClick={() => toggleServiceSelect(s.id)}
-                            className={`p-3 rounded-xl border text-xs cursor-pointer transition-all ${
-                              isSelected
-                                ? 'bg-purple-50/50 dark:bg-purple-950/20 border-purple-500 ring-1 ring-purple-500/20 shadow-xs'
-                                : 'bg-surface-50 dark:bg-surface-900/40 border-surface-200 dark:border-surface-700/60 opacity-60 hover:opacity-100'
-                            }`}
+                    <>
+                      <div className="flex items-center justify-between pb-2 border-b border-surface-100 dark:border-surface-700/80">
+                        <div className="flex items-center gap-2">
+                          <Layers className="w-4 h-4 text-purple-600 dark:text-purple-400" />
+                          <h3 className="text-xs font-bold text-surface-900 dark:text-white">
+                            All Active Services for {selectedClientName || 'Selected Client'}
+                          </h3>
+                          <span className="px-2 py-0.5 text-[10px] font-bold bg-purple-50 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400 rounded-full border border-purple-200 dark:border-purple-800">
+                            {selectedServiceIds.size} of {availableServices.length} selected
+                          </span>
+                        </div>
+
+                        {availableServices.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (selectedServiceIds.size === availableServices.length) {
+                                setSelectedServiceIds(new Set());
+                                buildLineItems(availableServices, new Set());
+                              } else {
+                                const all = new Set(availableServices.map((s) => s.id));
+                                setSelectedServiceIds(all);
+                                buildLineItems(availableServices, all);
+                              }
+                            }}
+                            className="text-xs font-bold text-purple-600 dark:text-purple-400 hover:underline cursor-pointer"
                           >
-                            <div className="flex items-start justify-between gap-1 mb-1">
-                              <div className="flex items-center gap-1.5 font-bold text-surface-900 dark:text-white truncate">
-                                <input
-                                  type="checkbox"
-                                  checked={isSelected}
-                                  onChange={() => {}}
-                                  className="w-3.5 h-3.5 rounded text-purple-600 focus:ring-purple-500 accent-purple-600 cursor-pointer"
-                                />
-                                <span className="truncate">{s.service}</span>
+                            {selectedServiceIds.size === availableServices.length ? 'Deselect All' : 'Select All'}
+                          </button>
+                        )}
+                      </div>
+
+                      {loadingServices ? (
+                        <div className="py-8 text-center text-xs text-surface-400">Loading services...</div>
+                      ) : availableServices.length === 0 ? (
+                        <div className="py-8 text-center text-xs text-surface-400">
+                          No service records found. Please choose an existing client above, or switch to "New Client (Not Yet Onboarded)".
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
+                          {availableServices.map((s) => {
+                            const isSelected = selectedServiceIds.has(s.id);
+                            return (
+                              <div
+                                key={s.id}
+                                onClick={() => toggleServiceSelect(s.id)}
+                                className={`p-3 rounded-xl border text-xs cursor-pointer transition-all ${
+                                  isSelected
+                                    ? 'bg-purple-50/50 dark:bg-purple-950/20 border-purple-500 ring-1 ring-purple-500/20 shadow-xs'
+                                    : 'bg-surface-50 dark:bg-surface-900/40 border-surface-200 dark:border-surface-700/60 opacity-60 hover:opacity-100'
+                                }`}
+                              >
+                                <div className="flex items-start justify-between gap-1 mb-1">
+                                  <div className="flex items-center gap-1.5 font-bold text-surface-900 dark:text-white truncate">
+                                    <input
+                                      type="checkbox"
+                                      checked={isSelected}
+                                      onChange={() => {}}
+                                      className="w-3.5 h-3.5 rounded text-purple-600 focus:ring-purple-500 accent-purple-600 cursor-pointer"
+                                    />
+                                    <span className="truncate">{s.service}</span>
+                                  </div>
+                                  <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${
+                                    s.days_left <= 15 ? 'bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300' : 'bg-surface-200 text-surface-700 dark:bg-surface-700 dark:text-surface-300'
+                                  }`}>
+                                    {s.days_left}d left
+                                  </span>
+                                </div>
+                                <div className="text-[11px] text-surface-400 truncate mb-1">
+                                  {s.product || 'Standard Enterprise Edition'}
+                                </div>
+                                <div className="font-mono font-bold text-surface-900 dark:text-white">
+                                  {formatCurrency(s.value)}
+                                </div>
                               </div>
-                              <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${
-                                s.days_left <= 15 ? 'bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300' : 'bg-surface-200 text-surface-700 dark:bg-surface-700 dark:text-surface-300'
-                              }`}>
-                                {s.days_left}d left
-                              </span>
-                            </div>
-                            <div className="text-[11px] text-surface-400 truncate mb-1">
-                              {s.product || 'Standard Enterprise Edition'}
-                            </div>
-                            <div className="font-mono font-bold text-surface-900 dark:text-white">
-                              {formatCurrency(s.value)}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
 
@@ -1692,23 +2109,38 @@ export default function QuotationsPage() {
                                 </div>
                               </td>
 
-                              {/* Billing Term */}
+                              {/* Billing Term & Timeline */}
                               <td className="py-3 px-3">
-                                <GlassSelect
-                                  value={item.period || '1 Year (Annual)'}
-                                  onChange={(_, val) => handleUpdateItemPeriod(idx, val)}
-                                  options={[
-                                    { value: '1 Year (Annual)', label: '1 Year (Annual)' },
-                                    { value: '1 Month (Monthly)', label: '1 Month (Monthly)' },
-                                    { value: '2 Years (Multi-Year)', label: '2 Years (Multi-Year)' },
-                                    { value: '3 Years (Multi-Year)', label: '3 Years (Multi-Year)' },
-                                    { value: 'Quarterly', label: 'Quarterly' },
-                                    { value: 'One-Time Setup', label: 'One-Time Setup' },
-                                  ]}
-                                  size="sm"
-                                  searchable={false}
-                                  className="w-full min-w-[155px]"
-                                />
+                                <div className="space-y-1.5">
+                                  <GlassSelect
+                                    value={item.period || '1 Year (Annual)'}
+                                    onChange={(_, val) => handleUpdateItemPeriod(idx, val)}
+                                    options={[
+                                      { value: '1 Year (Annual)', label: '1 Year (Annual)' },
+                                      { value: '1 Month (Monthly)', label: '1 Month (Monthly)' },
+                                      { value: '2 Years (Multi-Year)', label: '2 Years (Multi-Year)' },
+                                      { value: '3 Years (Multi-Year)', label: '3 Years (Multi-Year)' },
+                                      { value: 'Quarterly', label: 'Quarterly' },
+                                      { value: 'One-Time Setup', label: 'One-Time Setup' },
+                                    ]}
+                                    size="sm"
+                                    searchable={false}
+                                    className="w-full min-w-[155px]"
+                                  />
+                                  <div className="flex items-center justify-between text-[10px] text-surface-500 bg-surface-50 dark:bg-surface-900 px-2 py-1 rounded-md border border-surface-200 dark:border-surface-700/60">
+                                    <span>Start:</span>
+                                    <input
+                                      type="date"
+                                      value={item.startDate || new Date().toISOString().split('T')[0]}
+                                      onChange={(e) => handleUpdateItemDates(idx, 'startDate', e.target.value)}
+                                      className="bg-transparent text-[10px] font-mono text-surface-800 dark:text-surface-200 focus:outline-none cursor-pointer"
+                                    />
+                                  </div>
+                                  <div className="flex items-center gap-1 text-[10px] font-bold text-purple-600 dark:text-purple-400 bg-purple-50 dark:bg-purple-950/40 px-2 py-0.5 rounded-md border border-purple-200 dark:border-purple-800">
+                                    <Calendar className="w-3 h-3 shrink-0 text-purple-500" />
+                                    <span>Renews: {item.renewalDate || computeRenewalDate(item.startDate, item.period)}</span>
+                                  </div>
+                                </div>
                               </td>
 
                               {/* Quantity Stepper */}

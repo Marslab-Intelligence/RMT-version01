@@ -99,8 +99,8 @@ export default function CeoReports() {
         title="Executive Reports & Audit Statements"
         subtitle="Formal leadership briefings, cross-department comparative scorecards, and audit-ready governance statements"
         backTo="/ceo/dashboard"
-        backLabel="Back to Executive Overview"
-        breadcrumbs={['Executive Overview', 'Reports']}
+        backLabel="Back to Executive Dashboard"
+        breadcrumbs={['Executive Dashboard', 'Reports']}
         actions={
           <div className="flex items-center gap-2.5">
             <button

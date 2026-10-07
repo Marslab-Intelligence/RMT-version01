@@ -15,7 +15,7 @@ import { getTenantId } from '../context/tenantContext.js';
  */
 export async function logAudit(req, { action, targetType = null, targetId = null, before = null, after = null }) {
   try {
-    const tenantId = req?.tenant?.id || getTenantId();
+    const tenantId = req?.tenant?.id || req?.user?.tenantId || req?.user?.tenant_id || getTenantId();
     if (!tenantId) return;
 
     const actorId = req?.user?.id || null;

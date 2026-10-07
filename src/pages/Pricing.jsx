@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { confirmDialog } from '../components/ConfirmHost';
 import { useAuth } from '../context/AuthContext';
 import toast from 'react-hot-toast';
 import { formatINR } from '../utils/formatters';
@@ -76,8 +77,9 @@ export default function Pricing() {
   const [activePieHover, setActivePieHover] = useState(null);
 
   // Role and scope detection
-  const isRegularUser = user?.role === 'user' || analytics?.scope?.type === 'service';
-  const isDeptAdmin = user?.role === 'dept_admin' || analytics?.scope?.type === 'department';
+  // Team users see their department's catalog (users are not assigned a single service).
+  const isRegularUser = false;
+  const isDeptAdmin = user?.role === 'dept_admin' || user?.role === 'user' || analytics?.scope?.type === 'department';
   const isSuperAdmin = user?.role === 'super_admin' || user?.role === 'ceo' || (!isRegularUser && !isDeptAdmin);
 
   const scopeBadgeText = analytics?.scope?.badge || (
@@ -352,7 +354,7 @@ export default function Pricing() {
 
   // Delete Product Entry
   const handleDeleteProduct = async (id, name) => {
-    if (!window.confirm(`Are you sure you want to delete "${name}" from pricing catalog?`)) return;
+    if (!(await confirmDialog({ title: 'Delete pricing entry?', message: `Delete "${name}" from the pricing catalog?`, confirmText: 'Delete', tone: 'danger' }))) return;
     try {
       const res = await fetch(`/api/pricing/${id}`, {
         method: 'DELETE',

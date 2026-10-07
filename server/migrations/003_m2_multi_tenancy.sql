@@ -25,10 +25,10 @@ CREATE TABLE IF NOT EXISTS marslab_schema.tenants (
 
 CREATE INDEX IF NOT EXISTS idx_tenants_slug ON marslab_schema.tenants(slug);
 
--- 2. Seed MarsLab as Tenant #1
-INSERT INTO marslab_schema.tenants (slug, company_name, legal_name, country, timezone, currency, id_prefix, status)
-VALUES ('marslab', 'MarsLab Technologies', 'MarsLab Technologies Pvt Ltd', 'India', 'Asia/Kolkata', 'INR', 'RMT', 'active')
-ON CONFLICT (slug) DO NOTHING;
+-- 2. Default tenant seeding disabled (clean SaaS multi-tenant mode)
+-- INSERT INTO marslab_schema.tenants (slug, company_name, legal_name, country, timezone, currency, id_prefix, status)
+-- VALUES ('marslab', 'MarsLab Technologies', 'MarsLab Technologies Pvt Ltd', 'India', 'Asia/Kolkata', 'INR', 'RMT', 'active')
+-- ON CONFLICT (slug) DO NOTHING;
 
 -- 3. Tenant ID Counters Table
 CREATE TABLE IF NOT EXISTS marslab_schema.tenant_counters (

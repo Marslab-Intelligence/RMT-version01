@@ -5,7 +5,22 @@ import { processRenewals, generateDryRunPreview, sendDailyDigest } from '../serv
 import { sendEmail, getTenantSenderConfig } from '../services/emailService.js';
 import { automationToggleEmail } from '../templates/emailTemplates.js';
 import { getTimelines, saveTimeline, deleteTimeline, DEFAULT_TIMELINE_STEPS } from '../services/timelineService.js';
-import { encryptSecret } from '../utils/crypto.js';
+import crypto from 'crypto';
+import { promises as dns } from 'dns';
+import {
+  getAllTemplates,
+  CLIENT_TEMPLATE_KEY,
+  INTERNAL_TEMPLATE_KEY,
+  DEFAULT_TEMPLATES,
+  getTemplate,
+  saveTemplate,
+  deleteTemplate,
+  interpolateVariables,
+  buildEmailHtmlFromDesign,
+  resolveTemplateCC,
+  STANDARD_VARIABLES,
+  SAMPLE_VARIABLE_DATA,
+} from '../services/templateManager.js';
 
 const router = express.Router();
 
@@ -240,21 +255,109 @@ router.get('/timelines', authenticateToken, async (req, res) => {
   }
 });
 
+// ── Daily send time for renewal reminders ─────────────────────────────────────
+const SEND_TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const TIMEZONES = [
+  'Asia/Kolkata', 'Asia/Dubai', 'Asia/Singapore', 'Asia/Tokyo', 'Australia/Sydney',
+  'Europe/London', 'Europe/Berlin', 'America/New_York', 'America/Chicago', 'America/Los_Angeles', 'UTC',
+];
+
+async function loadSendTime(tenantId) {
+  const { rows: [setting] } = await db.query(`SELECT value FROM automation_settings WHERE key = 'send_time'`);
+  const { rows: [tenant] } = await db.query(`SELECT timezone FROM tenants WHERE id = $1`, [tenantId]);
+  const timezone = tenant?.timezone || 'Asia/Kolkata';
+  return {
+    sendTime: setting?.value || null,       // null = not set: reminders go out whenever the scheduler runs
+    timezone,
+    timezones: TIMEZONES.includes(timezone) ? TIMEZONES : [timezone, ...TIMEZONES],
+    nowLocal: new Intl.DateTimeFormat('en-GB', { timeZone: timezone, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()),
+  };
+}
+
+router.get('/send-time', authenticateToken, async (req, res) => {
+  try {
+    res.json(await loadSendTime(req.user.tenantId));
+  } catch (err) {
+    console.error('Error loading send time:', err);
+    res.status(500).json({ error: 'Failed to load send time' });
+  }
+});
+
+router.post('/send-time', authenticateToken, requireRole('super_admin'), async (req, res) => {
+  const sendTime = String(req.body.sendTime || '').trim();
+  const timezone = String(req.body.timezone || '').trim();
+  if (!SEND_TIME_RE.test(sendTime)) return res.status(400).json({ error: 'Enter the time as HH:MM (24-hour).' });
+  if (timezone) {
+    try { new Intl.DateTimeFormat('en', { timeZone: timezone }); }
+    catch { return res.status(400).json({ error: 'Unknown timezone.' }); }
+  }
+  try {
+    await db.query(
+      `INSERT INTO automation_settings (key, value, updated_by, updated_at)
+       VALUES ('send_time', $1, $2, CURRENT_TIMESTAMP)
+       ON CONFLICT (tenant_id, key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = CURRENT_TIMESTAMP`,
+      [sendTime, req.user.id]
+    );
+    if (timezone) await db.query(`UPDATE tenants SET timezone = $2 WHERE id = $1`, [req.user.tenantId, timezone]);
+    res.json({ success: true, ...(await loadSendTime(req.user.tenantId)) });
+  } catch (err) {
+    console.error('Error saving send time:', err);
+    res.status(500).json({ error: 'Failed to save send time' });
+  }
+});
+
 router.post('/timelines', authenticateToken, requireRole('super_admin'), async (req, res) => {
   const { id, scope_type, scope_id, steps, is_active } = req.body;
   if (!scope_type || !['tenant', 'department', 'category'].includes(scope_type)) {
     return res.status(400).json({ error: 'scope_type must be tenant, department, or category.' });
   }
   if (!Array.isArray(steps) || steps.length === 0) {
-    return res.status(400).json({ error: 'steps must be a non-empty array.' });
+    return res.status(400).json({ error: 'Please configure at least 1 reminder milestone.' });
+  }
+  if (steps.length > 5) {
+    return res.status(400).json({ error: 'Total reminders cannot exceed 5. Please configure at most 5 milestones.' });
   }
 
+  // Validate and clean each step
+  const cleanedSteps = steps.map((s, idx) => {
+    const days = parseInt(s.days_before, 10);
+    if (isNaN(days) || days < 0) {
+      throw new Error(`Step ${idx + 1} has an invalid "days_before" value. Must be 0 or greater.`);
+    }
+    return {
+      id: s.id || `reminder_${days}d_${Date.now()}_${idx}`,
+      days_before: days,
+      label: s.label || (days === 0 ? 'Due Date (0 Days)' : `${days} Days Before Expiration`),
+      channels: Array.isArray(s.channels) && s.channels.length > 0 ? s.channels : ['email'],
+      recipients: Array.isArray(s.recipients) && s.recipients.length > 0 ? s.recipients : ['client'],
+      template: 'client_mail',
+    };
+  });
+
+  // Sort descending by days_before (farthest from expiration first)
+  cleanedSteps.sort((a, b) => b.days_before - a.days_before);
+
   try {
-    const saved = await saveTimeline({ id, scope_type, scope_id, steps, is_active });
+    const saved = await saveTimeline({ id, scope_type, scope_id, steps: cleanedSteps, is_active });
+
+    // Log super admin activity
+    try {
+      await db.query(`
+        INSERT INTO activity_logs (user_id, action, entity_type, entity_id, details)
+        VALUES ($1, 'update_reminder_timeline', 'timeline', $2, $3)
+      `, [
+        req.user.id,
+        saved.id,
+        `Super Admin updated ${scope_type} reminder timeline to ${cleanedSteps.length} milestone(s): [${cleanedSteps.map(s => `${s.days_before}d`).join(', ')}]`
+      ]);
+    } catch (logErr) {
+      console.warn('Failed to log timeline update activity', logErr);
+    }
+
     res.json({ success: true, timeline: saved });
   } catch (err) {
     console.error('Error saving timeline:', err);
-    res.status(500).json({ error: 'Failed to save reminder timeline' });
+    res.status(500).json({ error: err.message || 'Failed to save reminder timeline' });
   }
 });
 
@@ -269,73 +372,182 @@ router.delete('/timelines/:id', authenticateToken, requireRole('super_admin'), a
   }
 });
 
-// Tenant Custom Email Config API (Section 8.11, D-14)
+// ── Outbound sender identity (Section 8.11, D-14) ──────────────────────────────
+// Mail only ever leaves from the tenant's VERIFIED outbound address. A new address is proven with a
+// 6-digit code emailed to it; until then the previous verified address (or the platform default) is used.
+const OTP_TTL_MS = 10 * 60 * 1000;
+const OTP_RESEND_MS = 60 * 1000;
+const OTP_MAX_ATTEMPTS = 5;
+const EMAIL_RE = /^[^\s@"<>()[\],;:\\]+@[^\s@"<>()[\],;:\\]+\.[^\s@"<>()[\],;:\\]{2,}$/;
+
+const hashOtp = (tenantId, email, code) =>
+  crypto.createHash('sha256').update(`${tenantId}:${email}:${code}:${process.env.JWT_SECRET || ''}`).digest('hex');
+
+async function domainCanReceiveMail(email) {
+  const domain = email.split('@')[1];
+  try {
+    const mx = await dns.resolveMx(domain);
+    if (mx.length > 0) return true;
+  } catch (_) { /* fall through to A-record check */ }
+  try {
+    const a = await dns.resolve4(domain);
+    return a.length > 0;
+  } catch (_) {
+    return false;
+  }
+}
+
+async function loadSenderState(tenantId) {
+  const { rows } = await db.query(
+    `SELECT sender_name, sender_email, sender_verified_at, pending_sender_email, otp_expires_at, otp_last_sent_at, reply_to_mode
+     FROM tenant_email_configs WHERE tenant_id = $1`,
+    [tenantId]
+  );
+  const { rows: [tenant] } = await db.query(`SELECT company_name FROM tenants WHERE id = $1`, [tenantId]);
+  const cfg = rows[0] || null;
+  return {
+    config: cfg && {
+      sender_name: cfg.sender_name,
+      sender_email: cfg.sender_verified_at ? cfg.sender_email : null,
+      is_verified: Boolean(cfg.sender_email && cfg.sender_verified_at),
+      pending_sender_email: cfg.pending_sender_email,
+      otp_expires_at: cfg.otp_expires_at,
+      resend_available_at: cfg.otp_last_sent_at ? new Date(new Date(cfg.otp_last_sent_at).getTime() + OTP_RESEND_MS) : null,
+      reply_to_mode: cfg.reply_to_mode || 'owner',
+    },
+    defaultSenderName: `${tenant?.company_name || 'Renewal Management'} Renewals`,
+    platformSenderEmail: process.env.SMTP_FROM_EMAIL || 'renewals@marslab.in',
+  };
+}
+
+async function issueSenderOtp(req, address) {
+  const tenantId = req.user.tenantId;
+  const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+  await db.query(
+    `UPDATE tenant_email_configs
+        SET pending_sender_email = $2, otp_hash = $3, otp_expires_at = $4, otp_attempts = 0, otp_last_sent_at = CURRENT_TIMESTAMP
+      WHERE tenant_id = $1`,
+    [tenantId, address, hashOtp(tenantId, address, code), new Date(Date.now() + OTP_TTL_MS)]
+  );
+  const result = await sendEmail({
+    to: address,
+    subject: `Your RMT verification code: ${code}`,
+    // Verification mail is sent from the platform sender, never from the address being verified.
+    from: process.env.SMTP_FROM || undefined,
+    html: `
+      <div style="font-family:sans-serif;padding:24px;max-width:480px;margin:0 auto;border:1px solid #e2e8f0;border-radius:12px;">
+        <h2 style="margin-top:0;color:#0284c7;">Verify your sending address</h2>
+        <p>${req.user.fullName || 'An administrator'} asked to use <strong>${address}</strong> as the sender for renewal emails.</p>
+        <p style="font-size:30px;letter-spacing:8px;font-weight:700;margin:20px 0;">${code}</p>
+        <p style="color:#64748b;font-size:12px;">This code expires in 10 minutes. If you did not request it, ignore this email.</p>
+      </div>`,
+  });
+  return { sent: result.success, simulated: Boolean(result.simulated), code, error: result.error };
+}
+
 router.get('/email-config', authenticateToken, requireRole('super_admin'), async (req, res) => {
   try {
-    const { rows: configs } = await db.query(
-      `SELECT id, sender_name, sender_email, reply_to_mode, smtp_host, smtp_port, smtp_user, smtp_secure, is_verified,
-              (smtp_pass_encrypted IS NOT NULL AND smtp_pass_encrypted != '') as has_password, updated_at
-       FROM tenant_email_configs WHERE tenant_id = $1`,
-      [req.user.tenantId]
-    );
-
-    const { rows: [tenant] } = await db.query(
-      `SELECT company_name FROM tenants WHERE id = $1`,
-      [req.user.tenantId]
-    );
-
-    res.json({
-      config: configs[0] || null,
-      defaultSenderName: `${tenant?.company_name || 'Renewal Management'} Renewals`,
-      defaultSenderEmail: process.env.SMTP_FROM_EMAIL || 'renewals@marslab.in',
-    });
+    res.json(await loadSenderState(req.user.tenantId));
   } catch (err) {
     console.error('Error fetching email config:', err);
     res.status(500).json({ error: 'Failed to fetch email config' });
   }
 });
 
+// Save display name / reply routing; if the From address changed, start OTP verification for it.
 router.post('/email-config', authenticateToken, requireRole('super_admin'), async (req, res) => {
-  const { sender_name, sender_email, reply_to_mode, smtp_host, smtp_port, smtp_user, smtp_password, smtp_secure, is_verified } = req.body;
+  const tenantId = req.user.tenantId;
+  const senderName = String(req.body.sender_name || '').trim().slice(0, 120) || null;
+  const replyMode = req.body.reply_to_mode === 'sender' ? 'sender' : 'owner';
+  const requested = String(req.body.sender_email || '').trim().toLowerCase();
 
   try {
-    const encryptedPass = smtp_password ? encryptSecret(smtp_password) : null;
+    await db.query(
+      `INSERT INTO tenant_email_configs (tenant_id, sender_name, reply_to_mode, updated_at)
+       VALUES ($1, $2, $3, CURRENT_TIMESTAMP)
+       ON CONFLICT (tenant_id) DO UPDATE SET sender_name = EXCLUDED.sender_name, reply_to_mode = EXCLUDED.reply_to_mode, updated_at = CURRENT_TIMESTAMP`,
+      [tenantId, senderName, replyMode]
+    );
 
-    let query = `
-      INSERT INTO tenant_email_configs (
-        tenant_id, sender_name, sender_email, reply_to_mode,
-        smtp_host, smtp_port, smtp_user, smtp_secure, is_verified,
-        smtp_pass_encrypted, updated_at
-      )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, CURRENT_TIMESTAMP)
-      ON CONFLICT (tenant_id) DO UPDATE SET
-        sender_name = EXCLUDED.sender_name,
-        sender_email = EXCLUDED.sender_email,
-        reply_to_mode = EXCLUDED.reply_to_mode,
-        smtp_host = EXCLUDED.smtp_host,
-        smtp_port = EXCLUDED.smtp_port,
-        smtp_user = EXCLUDED.smtp_user,
-        smtp_secure = EXCLUDED.smtp_secure,
-        is_verified = EXCLUDED.is_verified,
-        updated_at = CURRENT_TIMESTAMP
-    `;
-    const params = [
-      req.user.tenantId, sender_name || null, sender_email || null, reply_to_mode || 'owner',
-      smtp_host || null, parseInt(smtp_port, 10) || 587, smtp_user || null, Boolean(smtp_secure),
-      Boolean(is_verified), encryptedPass
-    ];
+    const state = await loadSenderState(tenantId);
+    const active = state.config?.is_verified ? state.config.sender_email : null;
+    let verification = null;
 
-    if (encryptedPass) {
-      query += `, smtp_pass_encrypted = EXCLUDED.smtp_pass_encrypted`;
+    if (requested && requested !== active) {
+      if (!EMAIL_RE.test(requested) || requested.length > 254) {
+        return res.status(400).json({ error: 'Enter a valid email address.' });
+      }
+      const last = state.config?.resend_available_at;
+      if (state.config?.pending_sender_email === requested && last && new Date(last) > new Date()) {
+        return res.status(429).json({ error: 'A code was just sent. Please wait a minute before requesting another.' });
+      }
+      if (!(await domainCanReceiveMail(requested))) {
+        return res.status(400).json({ error: `The domain "${requested.split('@')[1]}" cannot receive email. Check the address for typos.` });
+      }
+      const otp = await issueSenderOtp(req, requested);
+      if (!otp.sent) return res.status(502).json({ error: 'Could not send the verification email. Please try again shortly.' });
+      verification = { sentTo: requested, simulated: otp.simulated };
+      // Convenience for local/dev only, where outgoing mail is simulated and nothing is delivered.
+      if (otp.simulated && process.env.NODE_ENV !== 'production') verification.devCode = otp.code;
     }
 
-    query += ` RETURNING id, sender_name, sender_email, is_verified`;
-
-    const { rows } = await db.query(query, params);
-    res.json({ success: true, config: rows[0] });
+    res.json({ success: true, verification, ...(await loadSenderState(tenantId)) });
   } catch (err) {
     console.error('Error saving email config:', err);
     res.status(500).json({ error: 'Failed to save email config' });
+  }
+});
+
+router.post('/email-config/verify', authenticateToken, requireRole('super_admin'), async (req, res) => {
+  const tenantId = req.user.tenantId;
+  const code = String(req.body.code || '').replace(/\D/g, '');
+  if (code.length !== 6) return res.status(400).json({ error: 'Enter the 6-digit code.' });
+  try {
+    const { rows } = await db.query(
+      `SELECT pending_sender_email, otp_hash, otp_expires_at, otp_attempts FROM tenant_email_configs WHERE tenant_id = $1`,
+      [tenantId]
+    );
+    const cfg = rows[0];
+    if (!cfg?.pending_sender_email || !cfg.otp_hash) {
+      return res.status(400).json({ error: 'No verification is pending. Save an address first.' });
+    }
+    if (!cfg.otp_expires_at || new Date(cfg.otp_expires_at) < new Date()) {
+      return res.status(400).json({ error: 'That code has expired. Request a new one.' });
+    }
+    if ((cfg.otp_attempts || 0) >= OTP_MAX_ATTEMPTS) {
+      return res.status(429).json({ error: 'Too many wrong attempts. Request a new code.' });
+    }
+    const ok = crypto.timingSafeEqual(
+      Buffer.from(hashOtp(tenantId, cfg.pending_sender_email, code)),
+      Buffer.from(cfg.otp_hash)
+    );
+    if (!ok) {
+      await db.query(`UPDATE tenant_email_configs SET otp_attempts = otp_attempts + 1 WHERE tenant_id = $1`, [tenantId]);
+      return res.status(400).json({ error: 'Incorrect code.' });
+    }
+    await db.query(
+      `UPDATE tenant_email_configs
+          SET sender_email = pending_sender_email, sender_verified_at = CURRENT_TIMESTAMP,
+              pending_sender_email = NULL, otp_hash = NULL, otp_expires_at = NULL, otp_attempts = 0, updated_at = CURRENT_TIMESTAMP
+        WHERE tenant_id = $1`,
+      [tenantId]
+    );
+    res.json({ success: true, ...(await loadSenderState(tenantId)) });
+  } catch (err) {
+    console.error('Error verifying sender:', err);
+    res.status(500).json({ error: 'Failed to verify the address' });
+  }
+});
+
+router.post('/email-config/cancel-verification', authenticateToken, requireRole('super_admin'), async (req, res) => {
+  try {
+    await db.query(
+      `UPDATE tenant_email_configs SET pending_sender_email = NULL, otp_hash = NULL, otp_expires_at = NULL, otp_attempts = 0 WHERE tenant_id = $1`,
+      [req.user.tenantId]
+    );
+    res.json({ success: true, ...(await loadSenderState(req.user.tenantId)) });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to cancel verification' });
   }
 });
 
@@ -347,6 +559,323 @@ router.post('/send-digest', authenticateToken, requireRole('super_admin'), async
   } catch (err) {
     console.error('Error sending daily digest:', err);
     res.status(500).json({ error: 'Failed to send daily digest' });
+  }
+});
+
+// ── Tenant Email Templates API ────────────────────────────────────────────
+// Get all templates (default + tenant customized)
+router.get('/templates', authenticateToken, requireRole('super_admin'), async (req, res) => {
+  try {
+    const templates = await getAllTemplates(req.user.tenantId);
+    res.json({ templates });
+  } catch (err) {
+    console.error('Error fetching email templates:', err);
+    res.status(500).json({ error: 'Failed to fetch email templates' });
+  }
+});
+
+// Get standard variables catalog and sample data
+router.get('/templates/variables', authenticateToken, requireRole('super_admin'), async (req, res) => {
+  res.json({
+    variables: STANDARD_VARIABLES,
+    sampleData: SAMPLE_VARIABLE_DATA,
+  });
+});
+
+// Get single template
+router.get('/templates/:key', authenticateToken, requireRole('super_admin'), async (req, res) => {
+  try {
+    const template = await getTemplate(req.user.tenantId, req.params.key);
+    if (!template) {
+      return res.status(404).json({ error: 'Template not found' });
+    }
+    const sampleRenderedHtml = interpolateVariables(template.body_html, SAMPLE_VARIABLE_DATA);
+    const sampleRenderedSubject = interpolateVariables(template.subject, SAMPLE_VARIABLE_DATA);
+
+    res.json({
+      template,
+      preview: {
+        subject: sampleRenderedSubject,
+        html: sampleRenderedHtml,
+      },
+    });
+  } catch (err) {
+    console.error('Error fetching template:', err);
+    res.status(500).json({ error: 'Failed to fetch template' });
+  }
+});
+
+// Fetch department groups and their member users for CC selection
+router.get('/cc-departments', authenticateToken, async (req, res) => {
+  try {
+    const { rows: depts } = await db.query(
+      `SELECT d.id, d.name 
+       FROM departments d 
+       WHERE d.tenant_id = $1 OR d.tenant_id IS NULL 
+       ORDER BY d.name ASC`,
+      [req.user.tenantId]
+    );
+
+    const { rows: users } = await db.query(
+      `SELECT u.id, u.full_name, u.email, u.role, u.department_id 
+       FROM users u 
+       WHERE (u.tenant_id = $1 OR u.tenant_id IS NULL) 
+         AND u.email IS NOT NULL 
+         AND u.email != '' 
+       ORDER BY u.full_name ASC`,
+      [req.user.tenantId]
+    );
+
+    const result = depts.map(d => {
+      const deptUsers = users.filter(u => u.department_id === d.id);
+      return {
+        id: d.id,
+        name: d.name,
+        memberCount: deptUsers.length,
+        emails: deptUsers.map(u => u.email),
+        users: deptUsers.map(u => ({
+          id: u.id,
+          fullName: u.full_name,
+          email: u.email,
+          role: u.role,
+        })),
+      };
+    });
+
+    res.json({ departments: result });
+  } catch (err) {
+    console.error('Error fetching departments for CC:', err);
+    res.status(500).json({ error: 'Failed to fetch departments for CC' });
+  }
+});
+
+// Live Preview Endpoint: renders subject and body_html on-the-fly with sample or custom test data
+router.post('/templates/preview', authenticateToken, requireRole('super_admin'), async (req, res) => {
+  try {
+    const {
+      subject = '',
+      body_html = '',
+      letter_content = '',
+      logo_url = '',
+      logo_size = 'medium',
+      logo_position = 'left',
+      font_family = 'sans',
+      font_size = '14px',
+      text_align = 'left',
+      accent_color = '#6366f1',
+      category = 'client_outbound',
+      name = '',
+      cc_department_ids = [],
+      cc_custom_emails = [],
+      custom_data = {}
+    } = req.body;
+
+    const mergedData = { ...SAMPLE_VARIABLE_DATA, ...custom_data };
+    const renderedSubject = interpolateVariables(subject, mergedData);
+
+    let htmlToRender = body_html;
+    if (letter_content) {
+      htmlToRender = buildEmailHtmlFromDesign({
+        letterContent: letter_content,
+        logoUrl: logo_url,
+        logoSize: logo_size,
+        logoPosition: logo_position,
+        fontFamily: font_family,
+        fontSize: font_size,
+        textAlign: text_align,
+        accentColor: accent_color,
+        category,
+        title: name || 'Renewal Notification',
+        subtitle: renderedSubject,
+      });
+    }
+
+    const renderedHtml = interpolateVariables(htmlToRender, mergedData);
+
+    const { ccEmails, ccDisplay } = await resolveTemplateCC(
+      { cc_department_ids, cc_custom_emails },
+      req.user.tenantId
+    );
+
+    res.json({
+      subject: renderedSubject,
+      html: renderedHtml,
+      ccEmails,
+      ccDisplay,
+    });
+  } catch (err) {
+    console.error('Error rendering live preview:', err);
+    res.status(500).json({ error: 'Failed to render live preview' });
+  }
+});
+
+// Save or Update Template (Super Admin only)
+router.post('/templates', authenticateToken, requireRole('super_admin'), async (req, res) => {
+  try {
+    const {
+      template_key,
+      name,
+      subject,
+      body_html,
+      letter_content,
+      logo_url,
+      logo_size,
+      logo_position,
+      font_family,
+      font_size,
+      text_align,
+      accent_color,
+      cc_department_ids,
+      cc_custom_emails,
+      category,
+      description,
+      variables,
+      is_custom
+    } = req.body;
+
+    if (!template_key || !name || !subject) {
+      return res.status(400).json({ error: 'template_key, name, and subject are required' });
+    }
+
+    const cleanKey = String(template_key).trim().toLowerCase().replace(/[^a-z0-9_]/g, '_');
+    const isDefault = DEFAULT_TEMPLATES.some(d => d.template_key === cleanKey);
+    const finalIsCustom = Boolean(is_custom || !isDefault);
+
+    const finalHtml = body_html || buildEmailHtmlFromDesign({
+      letterContent: letter_content,
+      logoUrl: logo_url,
+      logoSize: logo_size,
+      logoPosition: logo_position,
+      fontFamily: font_family,
+      fontSize: font_size,
+      textAlign: text_align,
+      accentColor: accent_color,
+      category: category || (cleanKey === INTERNAL_TEMPLATE_KEY ? 'internal_alert' : 'client_outbound'),
+      title: name,
+      subtitle: subject,
+    });
+
+    const saved = await saveTemplate(req.user.tenantId, {
+      template_key: cleanKey,
+      name,
+      subject,
+      body_html: finalHtml,
+      letter_content,
+      logo_url,
+      logo_size,
+      logo_position,
+      font_family,
+      font_size,
+      text_align,
+      accent_color,
+      cc_department_ids: cc_department_ids || [],
+      cc_custom_emails: cc_custom_emails || [],
+      category: category || (cleanKey === INTERNAL_TEMPLATE_KEY ? 'internal_alert' : 'client_outbound'),
+      description: description || '',
+      variables: variables || [],
+      is_custom: finalIsCustom,
+      is_active: true,
+    });
+
+    res.json({ success: true, template: saved, message: 'Template saved successfully.' });
+  } catch (err) {
+    console.error('Error saving template:', err);
+    res.status(500).json({ error: 'Failed to save template' });
+  }
+});
+
+// Delete Custom Template or Reset Default Template
+router.delete('/templates/:key', authenticateToken, requireRole('super_admin'), async (req, res) => {
+  try {
+    const { deleted, isDefault } = await deleteTemplate(req.user.tenantId, req.params.key);
+    res.json({
+      success: true,
+      isDefault,
+      message: isDefault
+        ? (deleted ? 'Template reset to system default.' : 'Template was already at default settings.')
+        : 'Custom template deleted successfully.',
+    });
+  } catch (err) {
+    console.error('Error deleting template:', err);
+    res.status(500).json({ error: 'Failed to delete template' });
+  }
+});
+
+// Test Send Live Template to Super Admin or specified email
+router.post('/templates/:key/test-send', authenticateToken, requireRole('super_admin'), async (req, res) => {
+  try {
+    const {
+      to,
+      cc,
+      subject,
+      body_html,
+      letter_content,
+      logo_url,
+      logo_size,
+      logo_position,
+      font_family,
+      font_size,
+      text_align,
+      accent_color,
+      cc_department_ids,
+      cc_custom_emails,
+    } = req.body;
+
+    const targetEmail = to || req.user.email;
+
+    if (!targetEmail) {
+      return res.status(400).json({ error: 'Target email is required.' });
+    }
+
+    const tenantSender = await getTenantSenderConfig(req.user.tenantId);
+    const testSubject = subject
+      ? interpolateVariables(subject, SAMPLE_VARIABLE_DATA)
+      : `[Live Test Preview] Renewal Notification`;
+
+    let htmlToSend = body_html;
+    if (letter_content && (!htmlToSend || htmlToSend === '<p>Sample template test</p>')) {
+      htmlToSend = buildEmailHtmlFromDesign({
+        letterContent: letter_content,
+        logoUrl: logo_url,
+        logoSize: logo_size,
+        logoPosition: logo_position,
+        fontFamily: font_family,
+        fontSize: font_size,
+        textAlign: text_align,
+        accentColor: accent_color,
+        title: testSubject,
+      });
+    }
+
+    const testHtml = htmlToSend
+      ? interpolateVariables(htmlToSend, SAMPLE_VARIABLE_DATA)
+      : `<p>Sample template test</p>`;
+
+    let resolvedCc = cc;
+    if (!resolvedCc && (cc_department_ids?.length || cc_custom_emails?.length)) {
+      const { ccEmails } = await resolveTemplateCC({ cc_department_ids, cc_custom_emails }, req.user.tenantId);
+      resolvedCc = ccEmails.join(',');
+    }
+
+    const result = await sendEmail({
+      to: targetEmail,
+      cc: resolvedCc || undefined,
+      subject: `[TEST] ${testSubject}`,
+      html: testHtml,
+      from: tenantSender.senderString,
+      tenantId: req.user.tenantId,
+    });
+
+    res.json({
+      success: true,
+      message: `Test email sent to ${targetEmail}${resolvedCc ? ` (CC: ${resolvedCc})` : ''}.`,
+      simulated: Boolean(result.simulated),
+      sender: tenantSender.senderString,
+      cc: resolvedCc || null,
+    });
+  } catch (err) {
+    console.error('Test send error:', err);
+    res.status(500).json({ error: 'Failed to dispatch test email' });
   }
 });
 

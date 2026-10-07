@@ -35,6 +35,12 @@ before(async () => {
   `);
   testTenant = t;
 
+  await db.query(`
+    INSERT INTO marslab_schema.automation_settings (tenant_id, key, value)
+    VALUES ($1, 'mfa_required_roles', 'super_admin,dept_admin,ceo,user')
+    ON CONFLICT (tenant_id, key) DO UPDATE SET value = 'super_admin,dept_admin,ceo,user'
+  `, [testTenant.id]);
+
   // Create test user with legacy bcrypt hash to test transparent upgrade
   const legacyBcryptHash = await bcrypt.hash(testUserPassword, 10);
   const { rows: [u] } = await db.query(`

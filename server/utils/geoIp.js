@@ -101,13 +101,20 @@ export async function logUserSessionLocation(userId, action, req) {
   const userAgent = req.headers['user-agent'] || 'Unknown Browser';
 
   try {
+    let tenantId = req.user?.tenantId || req.tenant?.id;
+    if (!tenantId) {
+      const { rows: uRows } = await db.query('SELECT tenant_id FROM users WHERE id = $1', [userId]);
+      tenantId = uRows[0]?.tenant_id || null;
+    }
+
     const geo = await getGeoFromIp(ip);
     const { rows } = await db.query(`
       INSERT INTO user_login_logs (
-        user_id, action, ip_address, city, region, country, latitude, longitude, isp, user_agent, created_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, CURRENT_TIMESTAMP)
+        tenant_id, user_id, action, ip_address, city, region, country, latitude, longitude, isp, user_agent, created_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, CURRENT_TIMESTAMP)
       RETURNING *
     `, [
+      tenantId,
       userId,
       action,
       geo.ip || ip,

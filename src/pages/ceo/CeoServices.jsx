@@ -148,8 +148,8 @@ export default function CeoServices() {
         title="Products & Services Portfolio"
         subtitle="Unified catalog adoption, service performance, revenue contribution, gross margin rankings, and departmental allocation"
         backTo="/ceo/dashboard"
-        backLabel="Back to Executive Overview"
-        breadcrumbs={['Executive Overview', 'Products & Services']}
+        backLabel="Back to Executive Dashboard"
+        breadcrumbs={['Executive Dashboard', 'Products & Services']}
       />
 
       {/* Combined KPIs */}

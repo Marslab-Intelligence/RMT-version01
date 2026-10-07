@@ -99,7 +99,7 @@ export default function SuperAdminDashboard() {
           </div>
           <div className="flex items-center gap-2.5">
             <h1 className="text-2xl font-black tracking-tight text-[var(--text-primary)]">
-              Platform Control Center
+              Command Center
             </h1>
             <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold uppercase tracking-wider bg-brand-500/15 text-[var(--brand)] border border-brand-500/30">
               Super Admin

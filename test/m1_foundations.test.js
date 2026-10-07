@@ -20,23 +20,40 @@ let superAdminToken;
 let superAdminUser;
 let testDeptId;
 let testCatId;
+let testTenantId;
 
 before(async () => {
   await ensureTestDb();
 
-  // Fetch or create test department & category
-  const { rows: [dept] } = await db.query("SELECT id FROM departments WHERE slug = 'software-renewals'");
+  // Fetch or create test department & category under primary tenant
+  let { rows: [t] } = await db.query("SELECT id FROM tenants WHERE slug IN ('marslab', 'marslabtech') LIMIT 1");
+  if (!t) {
+    const { rows: [fallback] } = await db.query("SELECT id FROM tenants WHERE status IN ('active', 'trial') ORDER BY created_at ASC LIMIT 1");
+    t = fallback;
+  }
+  const primaryTenantId = t ? t.id : null;
+
+  let { rows: [dept] } = await db.query("SELECT id, tenant_id FROM departments WHERE name = 'Software Renewals' AND tenant_id = $1 LIMIT 1", [primaryTenantId]);
+  if (!dept) {
+    const dRes = await db.query("INSERT INTO departments (name, slug, tenant_id) VALUES ('Software Renewals', 'software-renewals', $1) RETURNING id, tenant_id", [primaryTenantId]);
+    dept = dRes.rows[0];
+  }
   testDeptId = dept.id;
-  const { rows: [cat] } = await db.query("SELECT id FROM categories WHERE slug = 'aws' AND department_id = $1", [testDeptId]);
+  testTenantId = dept.tenant_id;
+  let { rows: [cat] } = await db.query("SELECT id FROM categories WHERE department_id = $1 AND name = 'AWS' LIMIT 1", [testDeptId]);
+  if (!cat) {
+    const cRes = await db.query("INSERT INTO categories (name, slug, department_id, tenant_id) VALUES ('AWS', 'aws', $1, $2) RETURNING id", [testDeptId, testTenantId]);
+    cat = cRes.rows[0];
+  }
   testCatId = cat.id;
 
   // Create super admin for M1 testing
   const passHash = await bcrypt.hash('M1SuperAdminPass123!', 10);
   await db.query(`
-    INSERT INTO users (username, email, password, full_name, role, is_active, department_id, category_id)
-    VALUES ('m1_super_admin', 'm1_super@test.local', $1, 'M1 Super Admin', 'super_admin', TRUE, $2, $3)
+    INSERT INTO users (username, email, password, full_name, role, is_active, department_id, category_id, tenant_id)
+    VALUES ('m1_super_admin', 'm1_super@test.local', $1, 'M1 Super Admin', 'super_admin', TRUE, $2, $3, $4)
     ON CONFLICT (tenant_id, email) DO UPDATE SET password = $1, is_active = TRUE, department_id = $2, category_id = $3
-  `, [passHash, testDeptId, testCatId]);
+  `, [passHash, testDeptId, testCatId, testTenantId]);
 
   const { rows: [sa] } = await db.query("SELECT * FROM users WHERE email = 'm1_super@test.local'");
   superAdminUser = sa;
@@ -174,31 +191,31 @@ test('D-18: processRenewals() gracefully skips when advisory lock is held by ano
 test('D-18: reminder_dispatch_log suppresses duplicate reminder claims for same cycle and tier', async () => {
   // Insert a test renewal
   const { rows: [testRenewal] } = await db.query(`
-    INSERT INTO renewals (unique_id, client_name, service, renewal_date, value, owner, client_email, status, department_id, category_id)
-    VALUES ('TEST-M1-RENEWAL', 'M1 Test Client', 'M1 Test Service', '2026-10-30', 50000, 'Test Owner', 'testclient@example.com', 'Active', $1, $2)
+    INSERT INTO renewals (unique_id, client_name, service, renewal_date, value, owner, client_email, status, department_id, category_id, tenant_id)
+    VALUES ('TEST-M1-RENEWAL', 'M1 Test Client', 'M1 Test Service', '2026-10-30', 50000, 'Test Owner', 'testclient@example.com', 'Active', $1, $2, $3)
     ON CONFLICT (tenant_id, unique_id) DO UPDATE SET status = 'Active'
     RETURNING id
-  `, [testDeptId, testCatId]);
+  `, [testDeptId, testCatId, testTenantId]);
 
   const cycleKey = '2026-10-30';
   const stepId = 'client_30';
 
   // First claim attempt: should succeed and return id
   const { rows: claim1 } = await db.query(`
-    INSERT INTO reminder_dispatch_log (renewal_id, cycle_key, step_id, channel)
-    VALUES ($1, $2, $3, 'email')
+    INSERT INTO reminder_dispatch_log (renewal_id, cycle_key, step_id, channel, tenant_id)
+    VALUES ($1, $2, $3, 'email', $4)
     ON CONFLICT (renewal_id, cycle_key, step_id, channel) DO NOTHING
     RETURNING id
-  `, [testRenewal.id, cycleKey, stepId]);
+  `, [testRenewal.id, cycleKey, stepId, testTenantId]);
   assert.equal(claim1.length, 1, 'First dispatch claim must succeed');
 
   // Second claim attempt (e.g. concurrent scheduler tick or second node): must do nothing
   const { rows: claim2 } = await db.query(`
-    INSERT INTO reminder_dispatch_log (renewal_id, cycle_key, step_id, channel)
-    VALUES ($1, $2, $3, 'email')
+    INSERT INTO reminder_dispatch_log (renewal_id, cycle_key, step_id, channel, tenant_id)
+    VALUES ($1, $2, $3, 'email', $4)
     ON CONFLICT (renewal_id, cycle_key, step_id, channel) DO NOTHING
     RETURNING id
-  `, [testRenewal.id, cycleKey, stepId]);
+  `, [testRenewal.id, cycleKey, stepId, testTenantId]);
   assert.equal(claim2.length, 0, 'Second claim attempt must be suppressed by UNIQUE constraint');
 
   // Clean up test renewal

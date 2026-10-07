@@ -9,7 +9,7 @@ const router = express.Router();
  * Resolves the authenticated user's role and data scope:
  * - 'super_admin' | 'ceo' -> Enterprise (full application data across all departments)
  * - 'dept_admin'          -> Department (all service data within their department)
- * - 'user'                -> Service (their assigned service/category data only)
+ * - 'user'                -> Department (same catalog scope as their department)
  */
 async function resolveUserPricingScope(user) {
   if (!user) return { role: 'guest', type: 'none' };
@@ -30,7 +30,7 @@ async function resolveUserPricingScope(user) {
     };
   }
 
-  if (user.role === 'dept_admin') {
+  if (user.role === 'dept_admin' || user.role === 'user') {
     const deptId = user.departmentId;
     let deptName = 'Department';
     let catRows = [];
@@ -50,7 +50,7 @@ async function resolveUserPricingScope(user) {
     }
 
     return {
-      role: 'dept_admin',
+      role: user.role,
       type: 'department',
       departmentId: deptId,
       departmentName: deptName,
@@ -59,41 +59,6 @@ async function resolveUserPricingScope(user) {
       categoryNames: expandedNames,
       label: `${deptName} Department`,
       badge: `Department Admin • ${deptName}`
-    };
-  }
-
-  if (user.role === 'user') {
-    const catId = user.categoryId;
-    let catName = 'My Service';
-    let deptName = 'Department';
-    let deptId = user.departmentId;
-    if (catId) {
-      const cRes = await pool.query(`
-        SELECT c.id, c.name, c.department_id, d.name as dept_name 
-        FROM categories c 
-        LEFT JOIN departments d ON c.department_id = d.id 
-        WHERE c.id = $1
-      `, [catId]);
-      if (cRes.rows.length > 0) {
-        catName = cRes.rows[0].name;
-        deptId = cRes.rows[0].department_id || deptId;
-        deptName = cRes.rows[0].dept_name || deptName;
-      }
-    }
-    const serviceVariants = [catName];
-    if (catName.toLowerCase() === 'ms365') serviceVariants.push('M365');
-    if (catName.toLowerCase() === 'm365') serviceVariants.push('MS365');
-
-    return {
-      role: 'user',
-      type: 'service',
-      categoryId: catId,
-      categoryName: catName,
-      serviceVariants,
-      departmentId: deptId,
-      departmentName: deptName,
-      label: `${catName} Service`,
-      badge: `Service Specialist • ${catName}`
     };
   }
 
@@ -197,7 +162,7 @@ router.get('/', authenticateToken, async (req, res) => {
     `;
 
     // Role-based scoping on products:
-    // - Service Specialist (user): ONLY their assigned service
+    // - Team user: same as department scope
     // - Department Admin: ALL services in their department
     // - Super Admin: Full application data (all services)
     if (scope.type === 'service') {
@@ -512,7 +477,7 @@ router.post('/', authenticateToken, async (req, res) => {
     }
 
     // Role-based service category locking:
-    // - Regular user: lock strictly to their assigned service
+    // - Team user / Dept Admin: lock to services within their department
     // - Dept Admin: lock to services within their department
     if (scope.type === 'service') {
       service_category = scope.categoryName;
@@ -567,7 +532,7 @@ router.put('/:id', authenticateToken, async (req, res) => {
     if (scope.type === 'service') {
       const isMyService = scope.serviceVariants.some(v => v.toLowerCase() === (existing.service_category || '').toLowerCase());
       if (!isMyService) {
-        return res.status(403).json({ error: 'Forbidden: You can only edit products belonging to your assigned service.' });
+        return res.status(403).json({ error: 'Forbidden: You can only edit products belonging to your department services.' });
       }
     } else if (scope.type === 'department') {
       const allowed = scope.categoryNames.map(n => n.toLowerCase());

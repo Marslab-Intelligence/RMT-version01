@@ -4,6 +4,8 @@ import db from '../db.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { sendEmail } from '../services/emailService.js';
 import { generateQuotationEmailHtml } from '../services/quotationEmailTemplate.js';
+import { getNextRenewalId } from '../utils/idGenerator.js';
+import { assertWithinPlan } from '../services/planService.js';
 
 const router = express.Router();
 
@@ -13,32 +15,62 @@ const clean = (val) => (val === null || val === undefined ? '' : String(val).tri
 // ============================================================
 // 1. GET /api/quotations/clients
 // Returns distinct clients with total services & nearest renewal date
+// Includes both existing active renewal clients and new prospect clients!
 // Urgently expiring clients (going to end soon) come on top!
 // ============================================================
 router.get('/clients', authenticateToken, async (req, res) => {
   try {
     const query = `
-      SELECT 
-        r.client_name,
-        COALESCE(MAX(r.client_email), '') as client_email,
-        COALESCE(MAX(r.sales_email), '') as sales_email,
-        COUNT(r.id)::int as total_services,
-        MIN(r.renewal_date) as nearest_renewal_date,
-        SUM(COALESCE(r.value, 0))::numeric(15,2) as total_portfolio_value,
-        STRING_AGG(DISTINCT r.service, ', ') as services_list,
-        COUNT(DISTINCT q.id)::int as previous_quotes_count,
-        MAX(q.quotation_number) as latest_quote_number,
-        MAX(q.status) as latest_quote_status
-      FROM renewals r
-      LEFT JOIN quotations q ON LOWER(q.client_name) = LOWER(r.client_name)
-      WHERE (r.is_deleted IS NULL OR r.is_deleted = FALSE)
-        AND r.client_name IS NOT NULL AND r.client_name != ''
-      GROUP BY r.client_name
+      WITH active_clients AS (
+        SELECT 
+          r.client_name,
+          COALESCE(MAX(r.client_email), '') as client_email,
+          COALESCE(MAX(r.sales_email), '') as sales_email,
+          COUNT(r.id)::int as total_services,
+          MIN(r.renewal_date) as nearest_renewal_date,
+          SUM(COALESCE(r.value, 0))::numeric(15,2) as total_portfolio_value,
+          STRING_AGG(DISTINCT r.service, ', ') as services_list,
+          COUNT(DISTINCT q.id)::int as previous_quotes_count,
+          MAX(q.quotation_number) as latest_quote_number,
+          MAX(q.status) as latest_quote_status,
+          false as is_prospect
+        FROM renewals r
+        LEFT JOIN quotations q ON LOWER(q.client_name) = LOWER(r.client_name)
+        WHERE (r.is_deleted IS NULL OR r.is_deleted = FALSE)
+          AND r.client_name IS NOT NULL AND r.client_name != ''
+        GROUP BY r.client_name
+      ),
+      prospect_clients AS (
+        SELECT 
+          q.client_name,
+          COALESCE(MAX(q.client_email), '') as client_email,
+          COALESCE(MAX(q.sales_email), '') as sales_email,
+          0 as total_services,
+          NULL::date as nearest_renewal_date,
+          SUM(COALESCE(q.grand_total, 0))::numeric(15,2) as total_portfolio_value,
+          'Prospect Quotation Proposed' as services_list,
+          COUNT(DISTINCT q.id)::int as previous_quotes_count,
+          MAX(q.quotation_number) as latest_quote_number,
+          MAX(q.status) as latest_quote_status,
+          true as is_prospect
+        FROM quotations q
+        WHERE NOT EXISTS (
+          SELECT 1 FROM renewals r 
+          WHERE LOWER(r.client_name) = LOWER(q.client_name)
+            AND (r.is_deleted IS NULL OR r.is_deleted = FALSE)
+        )
+        AND q.client_name IS NOT NULL AND q.client_name != ''
+        GROUP BY q.client_name
+      )
+      SELECT * FROM (
+        SELECT * FROM active_clients
+        UNION ALL
+        SELECT * FROM prospect_clients
+      ) combined_clients
       ORDER BY 
-        -- Nearest renewals on top (urgent expiring renewals)
-        CASE WHEN MIN(r.renewal_date) IS NULL THEN 1 ELSE 0 END ASC,
-        MIN(r.renewal_date) ASC,
-        r.client_name ASC
+        is_prospect ASC,
+        nearest_renewal_date ASC NULLS LAST,
+        client_name ASC
     `;
 
     const { rows } = await db.query(query);
@@ -222,6 +254,12 @@ router.post('/generate', authenticateToken, async (req, res) => {
       aiStrategy,
       parentQuoteId = null,
       sendEmailNow = true,
+      isNewClient = false,
+      clientContactPerson = '',
+      clientPhone = '',
+      clientGstin = '',
+      clientBillingAddress = '',
+      departmentId = null
     } = req.body;
 
     if (!clientName || !clientEmail) {
@@ -292,11 +330,22 @@ router.post('/generate', authenticateToken, async (req, res) => {
       );
       if (deptRows.length > 0) quoteDepartmentId = deptRows[0].department_id;
     }
-    if (!quoteDepartmentId && req.body.departmentId) {
-      quoteDepartmentId = parseInt(req.body.departmentId, 10);
+    if (!quoteDepartmentId && departmentId) {
+      quoteDepartmentId = parseInt(departmentId, 10);
     }
     if (!quoteDepartmentId) {
       quoteDepartmentId = 1; // Default to main department if unassigned
+    }
+
+    // Resolve tenantId
+    let quoteTenantId = req.user?.tenantId || req.tenant?.id;
+    if (!quoteTenantId) {
+      const { rows: tRows } = await client.query('SELECT tenant_id FROM users WHERE id = $1', [req.user.id]);
+      quoteTenantId = tRows[0]?.tenant_id || null;
+    }
+    if (!quoteTenantId) {
+      const { rows: tRows } = await client.query('SELECT id FROM tenants LIMIT 1');
+      quoteTenantId = tRows[0]?.id || null;
     }
 
     // Insert quotation into DB
@@ -305,8 +354,9 @@ router.post('/generate', authenticateToken, async (req, res) => {
         quotation_number, client_name, client_email, sales_email, created_by, department_id,
         items, subtotal, tax_percent, tax_amount, grand_total,
         valid_until, status, response_token, ai_pitch, ai_pricing_strategy,
-        version, parent_quote_id, created_at, updated_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'sent', $13, $14, $15, $16, $17, NOW(), NOW())
+        version, parent_quote_id, tenant_id, is_new_client, contact_person,
+        contact_number, client_gstin, billing_address, created_at, updated_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'sent', $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, NOW(), NOW())
       RETURNING *
     `;
 
@@ -328,27 +378,35 @@ router.post('/generate', authenticateToken, async (req, res) => {
       aiStrategy || '',
       version,
       parentQuoteId || null,
+      quoteTenantId,
+      Boolean(isNewClient),
+      clientContactPerson || '',
+      clientPhone || '',
+      clientGstin || '',
+      clientBillingAddress || ''
     ]);
 
-    // Update corresponding renewal records with this quotation number & status
-    if (renewalIds.length > 0) {
-      await client.query(`
-        UPDATE renewals 
-        SET quotation_number = $1,
-            renewal_confirmation = 'quote_sent',
-            updated_at = NOW()
-        WHERE id = ANY($2::int[])
-      `, [quoteNumber, renewalIds]);
-    } else {
-      // Update by client name if specific renewalIds weren't linked
-      await client.query(`
-        UPDATE renewals
-        SET quotation_number = $1,
-            renewal_confirmation = 'quote_sent',
-            updated_at = NOW()
-        WHERE LOWER(client_name) = LOWER($2)
-          AND (is_deleted IS NULL OR is_deleted = FALSE)
-      `, [quoteNumber, clientName]);
+    // If existing client renewals are being quoted, link quotation number
+    if (!isNewClient) {
+      if (renewalIds.length > 0) {
+        await client.query(`
+          UPDATE renewals 
+          SET quotation_number = $1,
+              renewal_confirmation = 'quote_sent',
+              updated_at = NOW()
+          WHERE id = ANY($2::int[])
+        `, [quoteNumber, renewalIds]);
+      } else {
+        // Update by client name if specific renewalIds weren't linked
+        await client.query(`
+          UPDATE renewals
+          SET quotation_number = $1,
+              renewal_confirmation = 'quote_sent',
+              updated_at = NOW()
+          WHERE LOWER(client_name) = LOWER($2)
+            AND (is_deleted IS NULL OR is_deleted = FALSE)
+        `, [quoteNumber, clientName]);
+      }
     }
 
     // Log Activity
@@ -377,6 +435,9 @@ router.post('/generate', authenticateToken, async (req, res) => {
     ]);
 
     await client.query('COMMIT');
+
+    // Post the quotation to any connected finance application (non-blocking, never fails the request)
+    import('../services/finance/sync.js').then((m) => m.pushQuotationEverywhere(quoteTenantId, createdQuote.id)).catch(() => {});
 
     // Send Email asynchronously via emailService
     let emailResult = { success: false };
@@ -544,6 +605,228 @@ router.get('/verify-token/:token', async (req, res) => {
 });
 
 // ============================================================
+// 6.5 Helper: Convert agreed quote into active renewals
+// ============================================================
+export async function convertAgreedQuoteToRenewals(client, quote) {
+  // 1. Check if renewals already exist for this quotation
+  const { rows: existingRenewals } = await client.query(
+    'SELECT id, renewal_date FROM renewals WHERE quotation_number = $1',
+    [quote.quotation_number]
+  );
+
+  if (existingRenewals.length > 0) {
+    // Already existing renewals linked to this quote — confirm them
+    await client.query(`
+      UPDATE renewals
+      SET renewal_confirmation = 'confirmed',
+          status = 'Active',
+          updated_at = NOW()
+      WHERE quotation_number = $1
+    `, [quote.quotation_number]);
+    return { renewedExisting: existingRenewals.length, createdNew: 0 };
+  }
+
+  // 2. No renewals exist yet (e.g. New / Unonboarded Prospect Client, or new service line items)
+  const items = typeof quote.items === 'string' ? JSON.parse(quote.items) : (quote.items || []);
+  if (!items || items.length === 0) {
+    return { renewedExisting: 0, createdNew: 0 };
+  }
+
+  // Resolve tenant ID
+  let tenantId = quote.tenant_id;
+  if (!tenantId && quote.created_by) {
+    const { rows: uRows } = await client.query('SELECT tenant_id FROM users WHERE id = $1', [quote.created_by]);
+    tenantId = uRows[0]?.tenant_id;
+  }
+  if (!tenantId) {
+    const { rows: tRows } = await client.query('SELECT id FROM tenants LIMIT 1');
+    tenantId = tRows[0]?.id;
+  }
+
+  // Resolve id_prefix
+  let idPrefix = 'RMT';
+  if (tenantId) {
+    const { rows: tRows } = await client.query('SELECT id_prefix FROM tenants WHERE id = $1', [tenantId]);
+    if (tRows[0]?.id_prefix) idPrefix = tRows[0].id_prefix;
+  }
+
+  // Resolve owner display name
+  let owner = 'Sales Specialist';
+  if (quote.created_by) {
+    const { rows: uRows } = await client.query('SELECT full_name, username, email FROM users WHERE id = $1', [quote.created_by]);
+    if (uRows.length > 0) {
+      owner = uRows[0].full_name || uRows[0].username || 'Sales Specialist';
+    }
+  }
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  let createdCount = 0;
+
+  for (const item of items) {
+    // Determine dates
+    const startDateStr = item.startDate ? String(item.startDate).split('T')[0] : today.toISOString().split('T')[0];
+    const startDate = new Date(startDateStr);
+
+    let renewalDateStr = '';
+    if (item.renewalDate) {
+      renewalDateStr = String(item.renewalDate).split('T')[0];
+    } else {
+      const periodLower = String(item.period || 'yearly').toLowerCase();
+      const renDate = new Date(startDate);
+      if (periodLower.includes('month') && !periodLower.includes('12')) {
+        renDate.setMonth(renDate.getMonth() + 1);
+      } else if (periodLower.includes('quarter') || periodLower.includes('3 month')) {
+        renDate.setMonth(renDate.getMonth() + 3);
+      } else if (periodLower.includes('half') || periodLower.includes('6 month')) {
+        renDate.setMonth(renDate.getMonth() + 6);
+      } else {
+        renDate.setFullYear(renDate.getFullYear() + 1);
+      }
+      renewalDateStr = renDate.toISOString().split('T')[0];
+    }
+
+    // Determine days left & status
+    const rDate = new Date(renewalDateStr);
+    rDate.setHours(0, 0, 0, 0);
+    const diff = rDate.getTime() - today.getTime();
+    const daysLeft = Math.ceil(diff / (1000 * 60 * 60 * 24));
+
+    const status = daysLeft < 0 ? 'Expired' : daysLeft <= 30 ? 'Pending Renewal' : 'Active';
+
+    // Timeline reminder flags: if renewal date is in the future (>30d), all are 'No' so reminders trigger on timeline!
+    const day_30_sent = daysLeft < 30 ? 'Yes' : 'No';
+    const day_20_sent = daysLeft < 20 ? 'Yes' : 'No';
+    const day_15_sent = daysLeft < 15 ? 'Yes' : 'No';
+    const day_10_sent = daysLeft < 10 ? 'Yes' : 'No';
+    const day_5_sent  = daysLeft < 5  ? 'Yes' : 'No';
+    const day_3_sent  = daysLeft < 3  ? 'Yes' : 'No';
+    const day_0_sent  = daysLeft < 0  ? 'Yes' : 'No';
+
+    // Pricing & units
+    const quantity = Math.max(1, parseInt(item.quantity, 10) || 1);
+    const unitPrice = parseFloat(item.unitPrice) || 0;
+    const totalPrice = parseFloat(item.totalPrice) || (unitPrice * quantity);
+    const purchaseCost = parseFloat(item.purchaseCost) || 0;
+    const totalPurchaseCost = purchaseCost * quantity;
+    const profit = Math.max(0, totalPrice - totalPurchaseCost);
+
+    // Plan period mapping
+    let planPeriod = 'yearly_plan';
+    const pStr = String(item.period || '').toLowerCase();
+    if (pStr.includes('month') && !pStr.includes('12')) planPeriod = 'monthly_plan';
+    else if (pStr.includes('quarter')) planPeriod = 'quarterly_plan';
+    else if (pStr.includes('half')) planPeriod = 'halfly_plan';
+
+    // Unique ID
+    const unique_id = await getNextRenewalId(tenantId, idPrefix);
+    const cycle_key = `cycle_${renewalDateStr}`;
+    const departmentId = item.departmentId || quote.department_id || 1;
+    const categoryId = item.categoryId || null;
+
+    // Check plan limits (soft check / non-blocking)
+    try {
+      if (tenantId) await assertWithinPlan(client, tenantId, 'renewal', 1);
+    } catch (e) {
+      console.warn('Plan limit soft warning on quotation conversion:', e.message);
+    }
+
+    const { rows: [newRen] } = await client.query(`
+      INSERT INTO renewals (
+        unique_id, client_name, service, product, renewal_date, value, owner,
+        client_email, sales_email, contact_number, reference_id, status, locked,
+        created_by, day_30_sent, day_20_sent, day_15_sent, day_10_sent, day_5_sent,
+        day_3_sent, day_0_sent, sales_15_sent, sales_5_sent, sales_3_sent,
+        plan_period, plan_duration, quantity, purchase_cost, total_purchase_cost,
+        sales_cost, total_sales_cost, profit, vendor, quotation_number,
+        department_id, category_id, tenant_id, cycle_key, notice_days, renewal_confirmation,
+        created_at, updated_at
+      ) VALUES (
+        $1, $2, $3, $4, $5, $6, $7,
+        $8, $9, $10, $11, $12, 1,
+        $13, $14, $15, $16, $17, $18,
+        $19, $20, 'No', 'No', 'No',
+        $21, 1, $22, $23, $24,
+        $25, $26, $27, $28, $29,
+        $30, $31, $32, $33, 30, 'confirmed',
+        NOW(), NOW()
+      ) RETURNING id
+    `, [
+      unique_id,
+      quote.client_name,
+      item.service || 'Managed Service',
+      item.product || item.service || '',
+      renewalDateStr,
+      totalPrice,
+      owner,
+      quote.client_email,
+      quote.sales_email || '',
+      quote.contact_number || '',
+      quote.quotation_number,
+      status,
+      quote.created_by,
+      day_30_sent, day_20_sent, day_15_sent, day_10_sent, day_5_sent,
+      day_3_sent, day_0_sent,
+      planPeriod,
+      quantity,
+      purchaseCost,
+      totalPurchaseCost,
+      unitPrice,
+      totalPrice,
+      profit,
+      item.vendor || 'Direct Cloud/IT Provider',
+      quote.quotation_number,
+      departmentId,
+      categoryId,
+      tenantId,
+      cycle_key
+    ]);
+
+    if (newRen?.id) {
+      createdCount++;
+      await client.query(`
+        INSERT INTO renewal_history (renewal_id, action, new_data, performed_by)
+        VALUES ($1, 'created_from_quotation', $2, $3)
+      `, [
+        newRen.id,
+        JSON.stringify({
+          source: 'quotation',
+          quotation_number: quote.quotation_number,
+          service: item.service,
+          totalPrice,
+          renewal_date: renewalDateStr
+        }),
+        quote.created_by
+      ]);
+    }
+  }
+
+  // Create notifications and activity logs
+  if (quote.created_by) {
+    await client.query(`
+      INSERT INTO notifications (user_id, role, title, message, type, link)
+      VALUES ($1, 'sales', $2, $3, 'success', '/renewals')
+    `, [
+      quote.created_by,
+      `🎉 Client Onboarded & Renewals Active: ${quote.client_name}`,
+      `Quotation #${quote.quotation_number} was accepted! ${createdCount} active renewal contract(s) created and registered on the email reminder timeline.`
+    ]);
+  }
+
+  await client.query(`
+    INSERT INTO activity_logs (user_id, action, entity_type, entity_id, details)
+    VALUES ($1, 'quotation_converted_renewals', 'quotation', $2, $3)
+  `, [
+    quote.created_by || 1,
+    quote.id,
+    `Converted accepted Quote #${quote.quotation_number} into ${createdCount} active renewal contracts for client "${quote.client_name}"`
+  ]);
+
+  return { renewedExisting: 0, createdNew: createdCount };
+}
+
+// ============================================================
 // 7. POST /api/quotations/respond
 // Public endpoint where client confirms Agree or Disagree + Feedback
 // ============================================================
@@ -590,35 +873,9 @@ router.post('/respond', async (req, res) => {
       RETURNING *
     `, [newStatus, feedback || null, quote.id]);
 
-    // If Agreed: update corresponding renewal records to 'Renewed' / 'quote_sent'
+    // If Agreed: onboard / activate renewal records
     if (action === 'agree') {
-      await client.query(`
-        UPDATE renewals
-        SET renewal_confirmation = 'renewed',
-            status = 'Renewed',
-            updated_at = NOW()
-        WHERE quotation_number = $1
-      `, [quote.quotation_number]);
-
-      // Add Notification for account owner
-      await client.query(`
-        INSERT INTO notifications (user_id, role, title, message, type, link)
-        VALUES ($1, 'sales', $2, $3, 'success', '/renewals')
-      `, [
-        quote.created_by,
-        `🎉 Quote Accepted: ${quote.client_name}`,
-        `Client accepted Quotation #${quote.quotation_number} (₹${Number(quote.grand_total).toLocaleString('en-IN')})! Follow up with invoice.`,
-      ]);
-
-      // Activity log
-      await client.query(`
-        INSERT INTO activity_logs (user_id, action, entity_type, entity_id, details)
-        VALUES ($1, 'quotation_agreed', 'quotation', $2, $3)
-      `, [
-        quote.created_by,
-        quote.id,
-        `Client ${quote.client_name} accepted Quotation #${quote.quotation_number}`
-      ]);
+      await convertAgreedQuoteToRenewals(client, updatedQuote);
     } else {
       // Disagreed / Decline
       await client.query(`
@@ -646,21 +903,64 @@ router.post('/respond', async (req, res) => {
       success: true,
       status: newStatus,
       quoteNumber: quote.quotation_number,
-      clientName: quote.client_name,
-      quotation: updatedQuote,
       message: action === 'agree' 
-        ? `Quotation #${quote.quotation_number} accepted successfully.` 
-        : `Feedback recorded for Quotation #${quote.quotation_number}. Our team will prepare a revised quote.`
+        ? `Thank you! Quotation #${quote.quotation_number} has been accepted. Your services and contract are now active.` 
+        : `Your feedback on Quotation #${quote.quotation_number} has been received. Our solutions team will review and get back to you shortly.`
     });
-
   } catch (err) {
     await client.query('ROLLBACK');
-    console.error('Error handling quotation response:', err);
-    res.status(500).json({ error: 'Failed to process quotation response.' });
+    console.error('Error recording quotation response:', err);
+    res.status(500).json({ error: 'Failed to record response.' });
   } finally {
     client.release();
   }
 });
+
+// ============================================================
+// 7.2 POST /api/quotations/:id/agree
+// Internal endpoint: Super Admin or Sales marks a quotation as Agreed
+// Automatically onboards client and creates renewals on the timeline
+// ============================================================
+router.post('/:id/agree', authenticateToken, async (req, res) => {
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    const { id } = req.params;
+
+    const { rows: quotes } = await client.query('SELECT * FROM quotations WHERE id = $1', [id]);
+    if (quotes.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Quotation not found.' });
+    }
+
+    const quote = quotes[0];
+    const { rows: [updatedQuote] } = await client.query(`
+      UPDATE quotations
+      SET status = 'agreed',
+          responded_at = COALESCE(responded_at, NOW()),
+          updated_at = NOW()
+      WHERE id = $1
+      RETURNING *
+    `, [id]);
+
+    const result = await convertAgreedQuoteToRenewals(client, updatedQuote);
+
+    await client.query('COMMIT');
+
+    res.json({
+      success: true,
+      quotation: updatedQuote,
+      message: `🎉 Quotation #${quote.quotation_number} marked as Agreed! ${result.createdNew > 0 ? `${result.createdNew} new renewal(s) registered for ${quote.client_name}` : 'Renewals updated'} on the email automation timeline.`
+    });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('Error marking quote as agreed:', err);
+    res.status(500).json({ error: err.message || 'Failed to agree quotation.' });
+  } finally {
+    client.release();
+  }
+});
+
 
 // ============================================================
 // 7.5 GET /api/quotations/admin-filters

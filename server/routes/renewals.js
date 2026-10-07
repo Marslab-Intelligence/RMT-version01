@@ -56,7 +56,8 @@ async function filterIdsByOwnership(ids, req) {
  * Resolves the department_id/category_id a NEW renewal should be created
  * under, based on the creator's role — never trusts a client-supplied
  * department/category outside what the creator is actually scoped to:
- *   - 'user': forced to their own department/category (client input ignored).
+ *   - 'user': forced to their own department; they choose/add the service
+ *     (category_id in the body) which must belong to that department.
  *   - 'dept_admin': forced to their own department; category_id must be
  *     supplied in the body and must actually belong to that department.
  *   - 'super_admin': both must be supplied in the body; category_id is
@@ -66,17 +67,7 @@ async function filterIdsByOwnership(ids, req) {
  */
 async function resolveScopeForCreate(req, res, bodyDepartmentId, bodyCategoryId) {
   const user = req.user;
-  if (user.role === 'user') {
-    const department_id = user.departmentId || parseInt(bodyDepartmentId, 10);
-    const category_id = user.categoryId || parseInt(bodyCategoryId, 10);
-    if (!department_id || !category_id) {
-      res.status(400).json({ error: 'Department and Service (category) are required.' });
-      return null;
-    }
-    return { department_id, category_id };
-  }
-
-  let department_id = user.role === 'dept_admin' ? user.departmentId : parseInt(bodyDepartmentId, 10);
+  let department_id = (user.role === 'dept_admin' || user.role === 'user') ? user.departmentId : parseInt(bodyDepartmentId, 10);
   const category_id = parseInt(bodyCategoryId, 10);
 
   if (!department_id || !category_id) {
@@ -177,7 +168,7 @@ router.get('/', authenticateToken, async (req, res) => {
     // every 15 minutes in server/services/scheduler.js's processRenewals() —
     // removed here as pure redundancy, not a behavior change.
 
-    const { search, status, sort, order, page = 1, limit = 50, dateRange, valueRange, renewalConfirmation, clientName, serviceName, invoiceStatus, paymentStatus, quotesSent, pendingFollowup } = req.query;
+    const { search, status, sort, order, page = 1, limit = 50, dateRange, valueRange, renewalConfirmation, clientName, serviceName, vendor, invoiceStatus, paymentStatus, quotesSent, pendingFollowup } = req.query;
     let query = 'SELECT * FROM renewals WHERE 1=1';
     const params = [];
     let paramIndex = 1;
@@ -238,6 +229,14 @@ router.get('/', authenticateToken, async (req, res) => {
           return `service ILIKE $${paramIndex++}`;
         });
         query += ` AND (${serviceConditions.join(' OR ')})`;
+      }
+    }
+
+    if (vendor && vendor !== 'all' && vendor.trim() !== '') {
+      const vendors = vendor.split(',').map(v => v.trim().toLowerCase()).filter(Boolean);
+      if (vendors.length > 0) {
+        query += ` AND LOWER(TRIM(vendor)) = ANY($${paramIndex++})`;
+        params.push(vendors);
       }
     }
 
@@ -740,6 +739,23 @@ router.patch('/:id/invoice', authenticateToken, requireRole('super_admin', 'dept
 });
 
 // Public signed unsubscribe endpoint (Section 8.1, D-14)
+// Distinct vendors visible to the caller — feeds the Vendor column filter.
+router.get('/vendors', authenticateToken, async (req, res) => {
+  try {
+    const scope = buildScopeClause(req.user, 1, '', req.tenant);
+    const { rows } = await db.query(
+      `SELECT DISTINCT TRIM(vendor) AS vendor FROM renewals
+       WHERE is_deleted = false AND vendor IS NOT NULL AND TRIM(vendor) <> ''${scope.clause}
+       ORDER BY 1`,
+      scope.params
+    );
+    res.json(rows.map(r => r.vendor));
+  } catch (err) {
+    console.error('[renewals/vendors]', err);
+    res.status(500).json({ error: 'Failed to load vendors.' });
+  }
+});
+
 router.get('/:id/unsubscribe', async (req, res) => {
   const { token } = req.query;
   if (!token) {
@@ -1274,7 +1290,7 @@ router.post('/', authenticateToken, requireRole('super_admin', 'dept_admin', 'us
     const {
       client_name, service, renewal_date, value, owner, client_email, sales_email, contact_number, reference_id, plan_period, plan_duration, invoice_number, quotation_number,
       product, description, quantity, purchase_cost, total_purchase_cost, sales_cost, total_sales_cost, profit, vendor, entity,
-      department_id: bodyDepartmentId, category_id: bodyCategoryId
+      department_id: bodyDepartmentId, category_id: bodyCategoryId, contact_person, client_address
     } = req.body;
 
     // D-15: Configurable required fields (Section 4.5)
@@ -1380,6 +1396,11 @@ router.post('/', authenticateToken, requireRole('super_admin', 'dept_admin', 'us
     ]);
 
     const newId = result[0].id;
+
+    // Client contact details (shown read-only to the Infra Manager profile)
+    if (contact_person || client_address) {
+      await db.query('UPDATE renewals SET contact_person = $1, client_address = $2 WHERE id = $3', [String(contact_person || '').trim() || null, String(client_address || '').trim() || null, newId]);
+    }
 
     if (computedStatus === 'Expired') {
       await db.query(`
@@ -2096,6 +2117,10 @@ router.put('/:id', authenticateToken, requireRole('super_admin', 'dept_admin', '
       updateDeptId, updateCatId,
       req.params.id
     ]);
+
+    if (contact_person !== undefined || client_address !== undefined) {
+      await db.query('UPDATE renewals SET contact_person = $1, client_address = $2 WHERE id = $3', [String(contact_person || '').trim() || null, String(client_address || '').trim() || null, req.params.id]);
+    }
 
     // If renewal date changed, recalculate email flags
     if (dateChanged) {

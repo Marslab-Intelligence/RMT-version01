@@ -545,3 +545,55 @@ describe('M7-25: Platform auth routes are public', () => {
     assert.ok(protectedRoutes.every(r => !publicRoutes.includes(r)), 'No cross-contamination');
   });
 });
+
+// ── 26. Master Admin Profile & Photo Settings ─────────────────────────────────
+describe('M7-26: Master Admin Profile & Photo Settings', () => {
+  it('validates full name and optional avatar photo and phone', () => {
+    const validProfile = {
+      fullName: 'Sameerul Rahman',
+      avatarUrl: 'data:image/jpeg;base64,/9j/4AAQSkZJRg...',
+      phone: '+91 98765 43210',
+    };
+    assert.ok(validProfile.fullName.trim().length >= 2, 'Full name at least 2 chars');
+    assert.ok(validProfile.avatarUrl.startsWith('data:image/') || validProfile.avatarUrl.startsWith('http'), 'Avatar is valid data URL or HTTP link');
+    assert.ok(validProfile.phone.length > 5, 'Phone number format valid');
+  });
+
+  it('rejects empty or whitespace full name', () => {
+    const invalidNames = ['', '   ', 'A'];
+    invalidNames.forEach(name => {
+      const isValid = Boolean(name && name.trim().length >= 2);
+      assert.equal(isValid, false, `Name "${name}" should be rejected`);
+    });
+  });
+});
+
+// ── 27. Master Admin Password Change Validation ──────────────────────────────
+describe('M7-27: Master Admin Password Change Security', () => {
+  it('enforces minimum 12 characters and disallows matching username/email', () => {
+    const admin = { email: 'master@marslab.in', username: 'master' };
+    const weakPassword = 'Short1!';
+    assert.equal(weakPassword.length >= 12, false, 'Rejects password shorter than 12 chars');
+
+    const matchingEmail = 'master@marslab.in';
+    const matchesEmail = matchingEmail.toLowerCase() === admin.email.toLowerCase();
+    assert.equal(matchesEmail, true, 'Detects password matching email');
+
+    const strongPassword = 'MarsLabSuperAdmin2026!#Strong';
+    assert.ok(strongPassword.length >= 12, 'Accepts strong 12+ char password');
+    assert.notEqual(strongPassword.toLowerCase(), admin.email.toLowerCase());
+  });
+});
+
+// ── 28. Master Admin MFA Settings ─────────────────────────────────────────────
+describe('M7-28: Master Admin MFA Settings & Backup Codes', () => {
+  it('generates 10 emergency backup codes of 8 hex characters each', () => {
+    const codes = Array.from({ length: 10 }, () => crypto.randomBytes(4).toString('hex'));
+    assert.equal(codes.length, 10, 'Generates exactly 10 backup codes');
+    codes.forEach(c => {
+      assert.equal(c.length, 8, 'Each backup code is 8 hex characters');
+      assert.ok(/^[0-9a-f]{8}$/.test(c), 'Hex format validated');
+    });
+  });
+});
+

@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import pg from 'pg';
 import db from '../db.js';
+import { runWithTenantContext } from '../context/tenantContext.js';
 import { isRecordVisibleToUser } from '../utils/scope.js';
 
 const { Client } = pg;
@@ -83,7 +84,10 @@ export const registerClient = async (req, res) => {
 
   // Verify account is still active in the database
   try {
-    const { rows } = await db.query('SELECT is_active FROM users WHERE id = $1', [user.id]);
+    const queryFn = () => db.query('SELECT is_active FROM users WHERE id = $1', [user.id]);
+    const { rows } = user.tenantId
+      ? await runWithTenantContext({ tenantId: user.tenantId, userId: user.id }, queryFn)
+      : await queryFn();
     if (rows.length === 0 || !rows[0].is_active) {
       res.status(403).json({ error: 'Account is deactivated.' });
       return;

@@ -20,6 +20,7 @@ import { authenticateMasterAdmin } from './platformMiddleware.js';
 import { logPlatformAudit } from './platformAuth.js';
 import { transitionSubscription } from '../middleware/subscriptionGate.js';
 import { invalidatePlanCache } from '../services/planService.js';
+import { resetMfa } from '../services/mfaService.js';
 
 const router = Router();
 router.use(authenticateMasterAdmin);
@@ -58,6 +59,7 @@ router.get('/', async (req, res) => {
       conditions.push(`(LOWER(t.company_name) LIKE $${params.length} OR LOWER(t.slug) LIKE $${params.length})`);
     }
 
+    conditions.push("NOT EXISTS (SELECT 1 FROM platform.demo_workspaces dw WHERE dw.tenant_id = t.id)");
     const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
 
     const { rows } = await db.query(
@@ -80,6 +82,12 @@ router.get('/', async (req, res) => {
          tu.active_renewals,
          tu.total_users,
          tu.total_departments,
+         (
+           SELECT COUNT(*) 
+           FROM marslab_schema.users u 
+           JOIN user_mfa_factors mf ON mf.user_id = u.id AND mf.factor_type = 'totp' AND mf.is_enrolled = true
+           WHERE u.tenant_id = t.id
+         ) AS mfa_enrolled_count,
          -- MRR contribution: monthly equivalent of current plan
          CASE
            WHEN ts.status = 'active' AND ts.billing_cycle = 'monthly' THEN p.price_monthly
@@ -90,7 +98,20 @@ router.get('/', async (req, res) => {
          CASE
            WHEN ts.trial_ends_at IS NOT NULL
            THEN GREATEST(0, EXTRACT(EPOCH FROM (ts.trial_ends_at - CURRENT_TIMESTAMP)) / 86400)::integer
-         END AS trial_days_left
+         END AS trial_days_left,
+         (
+           SELECT json_build_object(
+             'id', su.id,
+             'email', su.email,
+             'full_name', su.full_name,
+             'locked_until', su.locked_until,
+             'failed_login_attempts', su.failed_login_attempts,
+             'is_locked', (su.locked_until IS NOT NULL AND su.locked_until > CURRENT_TIMESTAMP)
+           )
+           FROM marslab_schema.users su
+           WHERE su.tenant_id = t.id AND su.role = 'super_admin'
+           LIMIT 1
+         ) AS super_admin_info
        FROM marslab_schema.tenants t
        LEFT JOIN platform.tenant_subscriptions ts ON ts.tenant_id = t.id
        LEFT JOIN platform.plans p ON p.id = ts.plan_id
@@ -171,7 +192,21 @@ router.get('/:tenantId', async (req, res) => {
       [tenantId]
     );
 
-    return res.json({ ...rows[0], events, notes });
+    // Fetch tenant user security & MFA posture (without exposing secrets)
+    const { rows: userSecurity } = await db.query(
+      `SELECT u.id, u.username, u.email, u.full_name, u.role, u.is_active,
+              u.failed_login_attempts, u.locked_until,
+              COALESCE(mf.is_enrolled, false) AS mfa_enrolled,
+              mf.updated_at AS mfa_enrolled_at,
+              (SELECT COUNT(*) FROM refresh_tokens rt WHERE rt.user_id = u.id AND rt.expires_at > CURRENT_TIMESTAMP) AS active_sessions_count
+       FROM marslab_schema.users u
+       LEFT JOIN user_mfa_factors mf ON mf.user_id = u.id AND mf.factor_type = 'totp'
+       WHERE u.tenant_id = $1
+       ORDER BY (u.role = 'super_admin') DESC, u.created_at ASC`,
+      [tenantId]
+    );
+
+    return res.json({ ...rows[0], events, notes, users: userSecurity });
   } catch (err) {
     console.error('[platform/customers/:id GET]', err);
     return res.status(500).json({ error: 'Failed to fetch customer.' });
@@ -179,6 +214,26 @@ router.get('/:tenantId', async (req, res) => {
 });
 
 // ── POST /api/platform/customers/:tenantId/actions/:action ────────────────────
+// POST /api/platform/customers/:tenantId/reset-super-admin-mfa
+// Lost phone for a Super Admin: wipes their authenticator and remembered devices so they set it up again at next sign-in.
+router.post('/:tenantId/reset-super-admin-mfa', async (req, res) => {
+  const { tenantId } = req.params;
+  try {
+    const { rows } = await db.query(
+      `SELECT id, email, full_name FROM marslab_schema.users WHERE tenant_id = $1 AND role = 'super_admin' AND is_active = TRUE`, [tenantId]);
+    if (rows.length === 0) return res.status(404).json({ error: 'No active Super Admin found for this tenant.' });
+    for (const u of rows) await resetMfa('user', u.id);
+    await logPlatformAudit(req.masterAdmin.id, req.masterAdmin.email, 'tenant.super_admin_mfa_reset', {
+      targetType: 'tenant', targetId: tenantId, after: { users: rows.map(u => u.email) },
+      ip: req.ip, userAgent: req.headers['user-agent'],
+    });
+    res.json({ success: true, message: `Authenticator reset for ${rows.map(u => u.full_name).join(', ')}.` });
+  } catch (err) {
+    console.error('[reset-super-admin-mfa]', err);
+    res.status(500).json({ error: 'Failed to reset MFA.' });
+  }
+});
+
 router.post('/:tenantId/actions/:action', async (req, res) => {
   const { tenantId, action } = req.params;
   const body = req.body || {};
@@ -194,7 +249,7 @@ router.post('/:tenantId/actions/:action', async (req, res) => {
     }
     const tenant = tenantCheck[0];
 
-    const auditNote = body.note || null;
+    const auditNote = body.note || body.reason || null;
     let result = {};
 
     switch (action) {
@@ -428,6 +483,34 @@ router.post('/:tenantId/actions/:action', async (req, res) => {
         });
 
         result = { message: 'Licence revoked.' };
+        break;
+      }
+
+      // ── Unlock Super Admin ────────────────────────────────────────────────
+      case 'unlock_super_admin': {
+        const { rows: saRows } = await db.query(
+          `UPDATE marslab_schema.users
+           SET locked_until = NULL, failed_login_attempts = 0, consecutive_failed_logins = 0, updated_at = CURRENT_TIMESTAMP
+           WHERE tenant_id = $1 AND role = 'super_admin'
+           RETURNING id, email, full_name`,
+          [tenantId]
+        );
+
+        if (saRows.length === 0) {
+          return res.status(404).json({ error: 'No Super Admin account found for this tenant.' });
+        }
+
+        await logPlatformAudit(req.masterAdmin.id, req.masterAdmin.email, 'tenant.super_admin_unlocked', {
+          targetType: 'tenant', targetId: tenantId,
+          after: { super_admin_id: saRows[0].id, email: saRows[0].email },
+          note: auditNote || 'Super Admin account unlocked by master platform console',
+          ip: req.ip, userAgent: req.headers['user-agent'],
+        });
+
+        result = { 
+          message: `Super Admin account "${saRows[0].full_name}" (${saRows[0].email}) unlocked successfully.`,
+          superAdmin: saRows[0]
+        };
         break;
       }
 

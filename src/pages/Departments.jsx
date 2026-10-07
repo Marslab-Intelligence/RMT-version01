@@ -1,5 +1,8 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { confirmDialog } from '../components/ConfirmHost';
+import AppSelect from '../components/AppSelect';
 import { createPortal } from 'react-dom';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import toast from 'react-hot-toast';
 import {
@@ -38,7 +41,11 @@ import {
   Mail,
   SlidersHorizontal,
   ExternalLink,
-  Crown
+  Crown,
+  Lock,
+  UserPlus,
+  Check,
+  FolderKanban
 } from 'lucide-react';
 import StatusBadge from '../components/common/StatusBadge';
 import EmptyState from '../components/common/EmptyState';
@@ -66,9 +73,13 @@ export default function Departments() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  // View Mode: 'grid' (Bento Matrix) | 'split' (Command Console) | 'table' (Density List)
+  // Plan Quota state
+  const [planQuota, setPlanQuota] = useState(null);
+  const [planQuotaLoading, setPlanQuotaLoading] = useState(false);
+
+  // View Mode: 'split' (Command Console) | 'grid' (Bento Matrix) | 'table' (Dense Roster)
   const [viewMode, setViewMode] = useState(() => {
-    return localStorage.getItem('rmt_dept_view_mode') || 'grid';
+    return localStorage.getItem('rmt_dept_view_mode') || 'split';
   });
 
   const handleSetViewMode = (mode) => {
@@ -79,57 +90,61 @@ export default function Departments() {
   // Selected department for Split Console mode
   const [selectedDeptId, setSelectedDeptId] = useState(null);
 
-  // Department expand & active tab state for Grid / List mode
-  const [expanded, setExpanded] = useState(null);
-  const [deptTab, setDeptTab] = useState({}); // { [deptId]: 'services' | 'admins' }
+  // Department active tab state
+  const [deptTab, setDeptTab] = useState({}); // { [deptId]: 'services' | 'admins' | 'analytics' }
   const [services, setServices] = useState({}); // { [departmentId]: [service, ...] }
   const [servicesLoading, setServicesLoading] = useState({});
 
-  // Split Console Services scroll & expand state (limiting to 2-3 rows)
-  const servicesScrollRef = useRef(null);
-  const [isServicesExpanded, setIsServicesExpanded] = useState(false);
-
-  const scrollServices = (direction) => {
-    if (!servicesScrollRef.current) return;
-    const scrollAmount = direction === 'down' ? 240 : -240;
-    servicesScrollRef.current.scrollBy({ top: scrollAmount, behavior: 'smooth' });
-  };
-
-  // KPI Lens state: 'fleet' (Department Fleet Hub) | 'services' (Master Services Directory)
-  const [kpiFilter, setKpiFilter] = useState('fleet');
-  const [allServices, setAllServices] = useState([]);
-  const [allServicesLoading, setAllServicesLoading] = useState(false);
-  const [servicesDeptFilter, setServicesDeptFilter] = useState('all'); // department id or 'all'
-  const [servicesStatusFilter, setServicesStatusFilter] = useState('all'); // 'all' | 'active' | 'inactive'
-  const [servicesLayoutMode, setServicesLayoutMode] = useState('grid'); // 'grid' | 'lanes' | 'table'
-  const [servicesSearchQuery, setServicesSearchQuery] = useState('');
-
-  // Toolbar states
+  // Toolbar & filter states
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'active' | 'inactive'
   const [sortBy, setSortBy] = useState('name-asc');
+  const [serviceFilterQuery, setServiceFilterQuery] = useState('');
 
   // Context Menu state
   const [menuAnchor, setMenuAnchor] = useState(null);
   const menuRef = useRef(null);
 
-  // Modals state
+  // ── Modals State ──
+  // Create Department Form Modal
   const [addDeptOpen, setAddDeptOpen] = useState(false);
-  const [deptName, setDeptName] = useState('');
   const [submittingDept, setSubmittingDept] = useState(false);
+  const [deptForm, setDeptForm] = useState({
+    name: '',
+    adminMode: 'new', // 'new' | 'existing'
+    adminExistingUserId: '',
+    adminName: '',
+    adminEmail: '',
+    adminPassword: '',
+    optionalUsers: [] // [{ id, full_name, email, password }]
+  });
 
+  // Rename Department Modal
   const [editDept, setEditDept] = useState(null);
   const [editDeptName, setEditDeptName] = useState('');
   const [submittingEditDept, setSubmittingEditDept] = useState(false);
 
+  // Add Service Modal
   const [addServiceFor, setAddServiceFor] = useState(null);
-  const [serviceName, setServiceName] = useState('');
+  const [serviceForm, setServiceForm] = useState({
+    name: '',
+    group_name: '',
+    assigned_user_id: ''
+  });
   const [submittingService, setSubmittingService] = useState(false);
 
+  // Merge Services into Group Modal
+  const [mergeModalOpen, setMergeModalOpen] = useState(false);
+  const [mergeGroupName, setMergeGroupName] = useState('');
+  const [mergeSelectedServiceIds, setMergeSelectedServiceIds] = useState([]);
+  const [mergeAssignedUserId, setMergeAssignedUserId] = useState('');
+  const [submittingMerge, setSubmittingMerge] = useState(false);
+
+  // Assign Admin Modal
   const [addAdminFor, setAddAdminFor] = useState(null);
   const [addUserFor, setAddUserFor] = useState(null);
   const [addRenewalFor, setAddRenewalFor] = useState(null);
-  const [personForm, setPersonForm] = useState({ full_name: '', email: '' });
+  const [personForm, setPersonForm] = useState({ full_name: '', email: '', password: '' });
   const [submittingPerson, setSubmittingPerson] = useState(false);
   const [removingUserId, setRemovingUserId] = useState(null);
 
@@ -183,34 +198,45 @@ export default function Departments() {
     }
   }, [token]);
 
-  // Fetch all services across departments
-  const fetchAllServices = useCallback(async () => {
+  // Fetch plan quota
+  const fetchPlanQuota = useCallback(async () => {
     if (!token) return;
-    setAllServicesLoading(true);
+    setPlanQuotaLoading(true);
     try {
-      const res = await fetch('/api/services', { headers: { Authorization: `Bearer ${token}` } });
+      const res = await fetch('/api/departments/plan-quota', { headers: { Authorization: `Bearer ${token}` } });
       if (res.ok) {
         const data = await res.json();
-        setAllServices(data);
-        // Also populate services map by departmentId
-        const map = {};
-        for (const s of data) {
-          (map[s.department_id] ||= []).push(s);
-        }
-        setServices(prev => ({ ...prev, ...map }));
+        setPlanQuota(data);
       }
     } catch (err) {
-      console.error('Failed to load all services:', err);
+      console.error('Failed to load plan quota:', err);
     } finally {
-      setAllServicesLoading(false);
+      setPlanQuotaLoading(false);
+    }
+  }, [token]);
+
+  // Fetch services for a specific department
+  const fetchServices = useCallback(async (departmentId) => {
+    if (!departmentId) return;
+    setServicesLoading(p => ({ ...p, [departmentId]: true }));
+    try {
+      const res = await fetch(`/api/departments/${departmentId}/services`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const data = res.ok ? await res.json() : [];
+      setServices(p => ({ ...p, [departmentId]: data }));
+    } catch {
+      toast.error('Failed to load services');
+    } finally {
+      setServicesLoading(p => ({ ...p, [departmentId]: false }));
     }
   }, [token]);
 
   useEffect(() => {
     fetchDepartments();
     fetchUsers();
-    fetchAllServices();
-  }, [fetchDepartments, fetchUsers, fetchAllServices]);
+    fetchPlanQuota();
+  }, [fetchDepartments, fetchUsers, fetchPlanQuota]);
 
   // Map dept admins by department_id
   const deptAdminsByDept = useMemo(() => {
@@ -232,74 +258,203 @@ export default function Departments() {
     return map;
   }, [allUsers]);
 
-  // Map users by category_id (service)
-  const usersByCategory = useMemo(() => {
-    const map = {};
-    for (const u of allUsers) {
-      if (u.role !== 'user' || !u.category_id) continue;
-      (map[u.category_id] ||= []).push(u);
-    }
-    return map;
+  // Eligible users who can be promoted to department admin
+  const eligibleExistingUsers = useMemo(() => {
+    return allUsers.filter(u => u.is_active && u.role !== 'super_admin');
   }, [allUsers]);
 
-  // Fetch services for a specific department
-  const fetchServices = useCallback(async (departmentId) => {
-    if (!departmentId) return;
-    setServicesLoading(p => ({ ...p, [departmentId]: true }));
-    try {
-      const res = await fetch(`/api/departments/${departmentId}/services`, { headers: { Authorization: `Bearer ${token}` } });
-      const data = res.ok ? await res.json() : [];
-      setServices(p => ({ ...p, [departmentId]: data }));
-    } catch {
-      toast.error('Failed to load services');
-    } finally {
-      setServicesLoading(p => ({ ...p, [departmentId]: false }));
-    }
-  }, [token]);
+  // Filtering & Sorting
+  const filteredDepartments = useMemo(() => {
+    let result = [...departments];
 
-  // Expand / collapse department
-  const toggleExpand = (dept) => {
-    if (expanded === dept.id) {
-      setExpanded(null);
-      return;
+    if (statusFilter === 'active') {
+      result = result.filter(d => d.is_active);
+    } else if (statusFilter === 'inactive') {
+      result = result.filter(d => !d.is_active);
     }
-    setExpanded(dept.id);
-    if (!deptTab[dept.id]) {
-      setDeptTab(prev => ({ ...prev, [dept.id]: 'services' }));
-    }
-    if (!services[dept.id]) {
-      fetchServices(dept.id);
-    }
-  };
 
-  // Create department
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase().trim();
+      result = result.filter(d => {
+        const nameMatch = d.name.toLowerCase().includes(q);
+        const adminMatch = (deptAdminsByDept[d.id] || []).some(a =>
+          a.full_name?.toLowerCase().includes(q) || a.email?.toLowerCase().includes(q)
+        );
+        const serviceMatch = (services[d.id] || []).some(s =>
+          s.name?.toLowerCase().includes(q) || s.group_name?.toLowerCase().includes(q)
+        );
+        return nameMatch || adminMatch || serviceMatch;
+      });
+    }
+
+    result.sort((a, b) => {
+      switch (sortBy) {
+        case 'name-asc':
+          return a.name.localeCompare(b.name);
+        case 'name-desc':
+          return b.name.localeCompare(a.name);
+        case 'services-desc':
+          return (parseInt(b.service_count, 10) || 0) - (parseInt(a.service_count, 10) || 0);
+        case 'users-desc':
+          return (parseInt(b.user_count, 10) || 0) - (parseInt(a.user_count, 10) || 0);
+        default:
+          return 0;
+      }
+    });
+
+    return result;
+  }, [departments, statusFilter, searchQuery, sortBy, deptAdminsByDept, services]);
+
+  // Selected department object
+  const activeSelectedDept = useMemo(() => {
+    if (filteredDepartments.length === 0) return null;
+    if (selectedDeptId) {
+      const found = filteredDepartments.find(d => d.id === selectedDeptId);
+      if (found) return found;
+    }
+    return filteredDepartments[0];
+  }, [filteredDepartments, selectedDeptId]);
+
+  // Auto-fetch services when active department changes
+  useEffect(() => {
+    if (activeSelectedDept?.id && !services[activeSelectedDept.id]) {
+      fetchServices(activeSelectedDept.id);
+    }
+  }, [activeSelectedDept?.id, fetchServices, services]);
+
+  // Grouped services for active selected department
+  const activeDepartmentServices = useMemo(() => {
+    if (!activeSelectedDept) return [];
+    return services[activeSelectedDept.id] || [];
+  }, [activeSelectedDept, services]);
+
+  const filteredActiveServices = useMemo(() => {
+    if (!serviceFilterQuery.trim()) return activeDepartmentServices;
+    const q = serviceFilterQuery.toLowerCase().trim();
+    return activeDepartmentServices.filter(s =>
+      s.name.toLowerCase().includes(q) ||
+      (s.group_name && s.group_name.toLowerCase().includes(q))
+    );
+  }, [activeDepartmentServices, serviceFilterQuery]);
+
+  const serviceGroups = useMemo(() => {
+    const groups = {};
+    const ungrouped = [];
+    for (const s of filteredActiveServices) {
+      if (s.group_name && s.group_name.trim()) {
+        const gName = s.group_name.trim();
+        (groups[gName] ||= []).push(s);
+      } else {
+        ungrouped.push(s);
+      }
+    }
+    return { groups, ungrouped };
+  }, [filteredActiveServices]);
+
+  // Executive KPI summary stats
+  const stats = useMemo(() => {
+    const totalDepts = departments.length;
+    const activeDepts = departments.filter(d => d.is_active).length;
+    const totalServices = departments.reduce((acc, d) => acc + (parseInt(d.service_count, 10) || 0), 0);
+    const assignedUsers = allUsers.filter(u => u.department_id != null);
+    const totalUsers = assignedUsers.length;
+    const healthPercent = totalDepts > 0 ? Math.round((activeDepts / totalDepts) * 100) : 100;
+    return {
+      totalDepts,
+      activeDepts,
+      totalServices,
+      totalUsers,
+      healthPercent
+    };
+  }, [departments, allUsers]);
+
+  // ── Handlers ──
+
+  // Add Department (Department Only)
   const handleAddDepartment = async (e) => {
     e.preventDefault();
-    if (!deptName.trim()) return;
+    if (!deptForm.name.trim()) {
+      toast.error('Department name is required');
+      return;
+    }
+
+    // Check Plan Limits
+    if (planQuota && !planQuota.canAddDepartment) {
+      toast.error(
+        `You have reached the department limit (${planQuota.plan.maxDepartments}) for your ${planQuota.plan.displayName} plan. Please upgrade to create more departments.`
+      );
+      return;
+    }
+
     setSubmittingDept(true);
     try {
+      const payload = {
+        name: deptForm.name.trim()
+      };
+
       const res = await fetch('/api/departments', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ name: deptName.trim() }),
+        body: JSON.stringify(payload)
       });
       const data = await res.json();
       if (!res.ok) {
-        toast.error(data.error || 'Failed to create department');
+        if (res.status === 402) {
+          toast.error(data.message || 'Plan limit reached. Please upgrade.');
+        } else {
+          toast.error(data.error || 'Failed to create department');
+        }
         return;
       }
-      toast.success(`Department "${data.name}" created`);
+
+      toast.success(`Department "${data.name}" created successfully!`);
       setAddDeptOpen(false);
-      setDeptName('');
+      setDeptForm({
+        name: '',
+        adminMode: 'new',
+        adminExistingUserId: '',
+        adminName: '',
+        adminEmail: '',
+        adminPassword: '',
+        optionalUsers: []
+      });
       fetchDepartments();
-    } catch {
-      toast.error('Network error');
+      fetchPlanQuota();
+    } catch (err) {
+      toast.error('Failed to create department');
     } finally {
       setSubmittingDept(false);
     }
   };
 
-  // Edit (rename) department
+  // Add optional user row in department form
+  const handleAddOptionalUserRow = () => {
+    const currentSeatsNeeded = (deptForm.adminMode === 'new' ? 1 : 0) + deptForm.optionalUsers.length + 1;
+    if (planQuota && !planQuota.isUnlimitedUsers && currentSeatsNeeded > planQuota.remaining.users) {
+      toast.error(`Cannot add more users: seat quota (${planQuota.remaining.users} available) reached.`);
+      return;
+    }
+    setDeptForm(prev => ({
+      ...prev,
+      optionalUsers: [...prev.optionalUsers, { id: Date.now(), full_name: '', email: '', password: '' }]
+    }));
+  };
+
+  const handleRemoveOptionalUserRow = (id) => {
+    setDeptForm(prev => ({
+      ...prev,
+      optionalUsers: prev.optionalUsers.filter(u => u.id !== id)
+    }));
+  };
+
+  const handleUpdateOptionalUser = (id, field, value) => {
+    setDeptForm(prev => ({
+      ...prev,
+      optionalUsers: prev.optionalUsers.map(u => (u.id === id ? { ...u, [field]: value } : u))
+    }));
+  };
+
+  // Rename department
   const handleEditDepartment = async (e) => {
     e.preventDefault();
     if (!editDeptName.trim() || !editDept) return;
@@ -326,7 +481,7 @@ export default function Departments() {
     }
   };
 
-  // Toggle department active status
+  // Toggle department active
   const handleToggleDeptActive = async (dept) => {
     try {
       const res = await fetch(`/api/departments/${dept.id}`, {
@@ -347,25 +502,28 @@ export default function Departments() {
     }
   };
 
-  // Create service
+  // Add Service (Unlimited)
   const handleAddService = async (e) => {
     e.preventDefault();
-    if (!serviceName.trim() || !addServiceFor) return;
+    if (!serviceForm.name.trim() || !addServiceFor) return;
     setSubmittingService(true);
     try {
       const res = await fetch(`/api/departments/${addServiceFor}/services`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ name: serviceName.trim() }),
+        body: JSON.stringify({
+          name: serviceForm.name.trim(),
+          group_name: serviceForm.group_name.trim() || null,
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
         toast.error(data.error || 'Failed to create service');
         return;
       }
-      toast.success(`Service "${data.name}" created`);
+      toast.success(`Service "${data.name}" registered`);
       setAddServiceFor(null);
-      setServiceName('');
+      setServiceForm({ name: '', group_name: '', assigned_user_id: '' });
       fetchServices(addServiceFor);
       fetchDepartments();
     } catch {
@@ -375,7 +533,50 @@ export default function Departments() {
     }
   };
 
-  // Toggle service active status
+  // Merge Services into Group & Assign Single User
+  const handleMergeServices = async (e) => {
+    e.preventDefault();
+    if (!mergeGroupName.trim()) {
+      toast.error('Group name is required');
+      return;
+    }
+    if (mergeSelectedServiceIds.length === 0) {
+      toast.error('Please select at least one service to merge');
+      return;
+    }
+    if (!activeSelectedDept) return;
+
+    setSubmittingMerge(true);
+    try {
+      const res = await fetch(`/api/departments/${activeSelectedDept.id}/service-groups/merge`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          group_name: mergeGroupName.trim(),
+          service_ids: mergeSelectedServiceIds,
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error || 'Failed to merge services');
+        return;
+      }
+      toast.success(data.message || `Services merged into group "${mergeGroupName.trim()}"`);
+      setMergeModalOpen(false);
+      setMergeGroupName('');
+      setMergeSelectedServiceIds([]);
+      setMergeAssignedUserId('');
+      fetchServices(activeSelectedDept.id);
+      fetchDepartments();
+      fetchUsers();
+    } catch {
+      toast.error('Network error merging services');
+    } finally {
+      setSubmittingMerge(false);
+    }
+  };
+
+  // Toggle service active
   const handleToggleServiceActive = async (departmentId, service) => {
     try {
       const res = await fetch(`/api/services/${service.id}`, {
@@ -395,25 +596,7 @@ export default function Departments() {
     }
   };
 
-  // Open modal triggers
-  const openAddAdmin = (departmentId) => {
-    setPersonForm({ full_name: '', email: '' });
-    setAddAdminFor(departmentId);
-    setMenuAnchor(null);
-  };
-
-  const openAddUser = (departmentId, service) => {
-    setPersonForm({ full_name: '', email: '' });
-    setAddUserFor({ departmentId, categoryId: service.id, categoryName: service.name });
-  };
-
-  const openEditDept = (dept) => {
-    setEditDept(dept);
-    setEditDeptName(dept.name);
-    setMenuAnchor(null);
-  };
-
-  // Add dept admin
+  // Assign Admin directly
   const handleAddAdmin = async (e) => {
     e.preventDefault();
     if (!personForm.full_name.trim() || !personForm.email.trim()) return;
@@ -422,16 +605,23 @@ export default function Departments() {
       const res = await fetch('/api/admin/users', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ ...personForm, role: 'dept_admin', department_id: addAdminFor }),
+        body: JSON.stringify({
+          ...personForm,
+          role: 'dept_admin',
+          department_id: addAdminFor
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
         toast.error(data.error || 'Failed to add admin');
         return;
       }
-      toast.success(`${data.full_name} added as department admin`);
+      toast.success(`${data.full_name} designated as Department Admin`);
       setAddAdminFor(null);
+      setPersonForm({ full_name: '', email: '', password: '' });
       fetchUsers();
+      fetchDepartments();
+      fetchPlanQuota();
     } catch {
       toast.error('Network error');
     } finally {
@@ -439,7 +629,7 @@ export default function Departments() {
     }
   };
 
-  // Add user to service
+  // Add User directly to a service / department
   const handleAddUser = async (e) => {
     e.preventDefault();
     if (!personForm.full_name.trim() || !personForm.email.trim() || !addUserFor) return;
@@ -462,8 +652,10 @@ export default function Departments() {
       }
       toast.success(`${data.full_name} added to ${addUserFor.categoryName}`);
       setAddUserFor(null);
+      setPersonForm({ full_name: '', email: '', password: '' });
       fetchUsers();
       fetchDepartments();
+      fetchPlanQuota();
     } catch {
       toast.error('Network error');
     } finally {
@@ -471,10 +663,10 @@ export default function Departments() {
     }
   };
 
-  // Remove person
+  // Remove member
   const handleRemovePerson = async (u) => {
     if (u.id === user?.id) return;
-    if (!window.confirm(`Remove ${u.full_name} from the system? This cannot be undone.`)) return;
+    if (!(await confirmDialog({ title: 'Remove from roster?', message: `Remove ${u.full_name} from the department roster?`, confirmText: 'Remove', tone: 'danger' }))) return;
     setRemovingUserId(u.id);
     try {
       const res = await fetch(`/api/admin/users/${u.id}`, {
@@ -483,12 +675,13 @@ export default function Departments() {
       });
       const data = await res.json();
       if (!res.ok) {
-        toast.error(data.error || 'Failed to remove');
+        toast.error(data.error || 'Failed to remove user');
         return;
       }
       toast.success(`${u.full_name} removed`);
       fetchUsers();
       fetchDepartments();
+      fetchPlanQuota();
     } catch {
       toast.error('Network error');
     } finally {
@@ -496,1736 +689,910 @@ export default function Departments() {
     }
   };
 
-  // Summary statistics
-  const stats = useMemo(() => {
-    const totalDepts = departments.length;
-    const activeDepts = departments.filter(d => d.is_active).length;
-    const totalServices = departments.reduce((acc, d) => acc + (parseInt(d.service_count, 10) || 0), 0);
-    const assignedUsers = allUsers.filter(u => u.department_id != null);
-    const totalUsers = assignedUsers.length;
-    const healthPercent = totalDepts > 0 ? Math.round((activeDepts / totalDepts) * 100) : 100;
-    return {
-      totalDepts,
-      activeDepts,
-      totalServices,
-      totalUsers,
-      healthPercent
-    };
-  }, [departments, allUsers]);
-
-  // Filtering & Sorting
-  const filteredDepartments = useMemo(() => {
-    let result = [...departments];
-
-    if (statusFilter === 'active') {
-      result = result.filter(d => d.is_active);
-    } else if (statusFilter === 'inactive') {
-      result = result.filter(d => !d.is_active);
-    }
-
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase().trim();
-      result = result.filter(d => {
-        const nameMatch = d.name?.toLowerCase().includes(q);
-        const adminList = deptAdminsByDept[d.id] || [];
-        const adminMatch = adminList.some(a => a.full_name?.toLowerCase().includes(q) || a.email?.toLowerCase().includes(q));
-        const serviceList = services[d.id] || [];
-        const serviceMatch = serviceList.some(s => s.name?.toLowerCase().includes(q));
-        return nameMatch || adminMatch || serviceMatch;
-      });
-    }
-
-    result.sort((a, b) => {
-      if (sortBy === 'name-asc') return (a.name || '').localeCompare(b.name || '');
-      if (sortBy === 'name-desc') return (b.name || '').localeCompare(a.name || '');
-      if (sortBy === 'services') {
-        const sA = parseInt(a.service_count, 10) || 0;
-        const sB = parseInt(b.service_count, 10) || 0;
-        return sB - sA;
-      }
-      if (sortBy === 'users') {
-        const uA = parseInt(a.user_count, 10) || 0;
-        const uB = parseInt(b.user_count, 10) || 0;
-        return uB - uA;
-      }
-      if (sortBy === 'created') {
-        return new Date(b.created_at || 0) - new Date(a.created_at || 0);
-      }
-      return 0;
-    });
-
-    return result;
-  }, [departments, statusFilter, searchQuery, sortBy, deptAdminsByDept, services]);
-
-  // Master Services Catalog Filtering
-  const filteredAllServices = useMemo(() => {
-    let list = [...allServices];
-
-    // Department filter
-    if (servicesDeptFilter !== 'all') {
-      const targetDeptId = Number(servicesDeptFilter);
-      list = list.filter(s => s.department_id === targetDeptId);
-    }
-
-    // Status filter
-    if (servicesStatusFilter === 'active') {
-      list = list.filter(s => s.is_active);
-    } else if (servicesStatusFilter === 'inactive') {
-      list = list.filter(s => !s.is_active);
-    }
-
-    // Search query
-    const q = servicesSearchQuery.trim().toLowerCase();
-    if (q) {
-      list = list.filter(s => {
-        const matchName = s.name.toLowerCase().includes(q);
-        const matchDept = (s.department_name || '').toLowerCase().includes(q);
-        const users = usersByCategory[s.id] || [];
-        const matchUser = users.some(u => (u.full_name || '').toLowerCase().includes(q) || (u.email || '').toLowerCase().includes(q));
-        return matchName || matchDept || matchUser;
-      });
-    }
-
-    return list;
-  }, [allServices, servicesDeptFilter, servicesStatusFilter, servicesSearchQuery, usersByCategory]);
-
-  // Grouped by department for Lanes layout
-  const servicesByDeptGroup = useMemo(() => {
-    const groups = [];
-    for (const dept of departments) {
-      const deptServices = filteredAllServices.filter(s => s.department_id === dept.id);
-      if (deptServices.length > 0 || servicesDeptFilter === String(dept.id)) {
-        groups.push({
-          department: dept,
-          services: deptServices
-        });
-      }
-    }
-    return groups;
-  }, [departments, filteredAllServices, servicesDeptFilter]);
-
-  // Keep selected department valid for split console
-  useEffect(() => {
-    if (filteredDepartments.length > 0) {
-      if (!selectedDeptId || !filteredDepartments.some(d => d.id === selectedDeptId)) {
-        setSelectedDeptId(filteredDepartments[0].id);
-      }
-    }
-  }, [filteredDepartments, selectedDeptId]);
-
-  // Load services for currently selected split-mode department
-  useEffect(() => {
-    if (viewMode === 'split' && selectedDeptId && !services[selectedDeptId]) {
-      fetchServices(selectedDeptId);
-    }
-  }, [viewMode, selectedDeptId, services, fetchServices]);
-
-  const activeSelectedDept = useMemo(() => {
-    return departments.find(d => d.id === selectedDeptId) || filteredDepartments[0] || null;
-  }, [departments, selectedDeptId, filteredDepartments]);
-
-  // Full Skeleton Loader State
-  if (loading) {
-    return (
-      <div className="space-y-6 w-full pb-16 animate-pulse">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-2">
-            <div className="h-6 w-56 bg-slate-200 dark:bg-white/10 rounded-xl" />
-            <div className="h-3.5 w-80 bg-slate-200 dark:bg-white/10 rounded" />
-          </div>
-          <div className="flex gap-3">
-            <div className="h-10 w-40 bg-slate-200 dark:bg-white/10 rounded-xl" />
-            <div className="h-10 w-36 bg-slate-200 dark:bg-white/10 rounded-xl" />
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          {[1, 2, 3, 4].map(i => (
-            <div key={i} className="h-28 rounded-2xl bg-white/50 dark:bg-slate-900/40 border border-slate-200/60 dark:border-white/5 p-4 flex items-center gap-3.5" />
-          ))}
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-          {[1, 2, 3].map(i => (
-            <div key={i} className="h-64 rounded-2xl bg-white/60 dark:bg-slate-900/50 border border-slate-200/70 dark:border-white/10 p-5" />
-          ))}
-        </div>
-      </div>
-    );
-  }
-
-  // Error State
-  if (error && departments.length === 0) {
-    return (
-      <div className="max-w-3xl mx-auto py-16 px-4">
-        <div className="rounded-3xl border border-rose-500/20 bg-rose-50/50 dark:bg-rose-950/20 backdrop-blur-2xl p-8 text-center flex flex-col items-center shadow-xl">
-          <div className="w-14 h-14 rounded-2xl bg-rose-500/10 text-rose-600 dark:text-rose-400 flex items-center justify-center mb-4 border border-rose-500/20 shadow-inner">
-            <AlertCircle className="w-7 h-7" />
-          </div>
-          <h2 className="text-lg font-black text-slate-900 dark:text-white tracking-tight">Unable to Load Fleet Units</h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mt-1.5 mb-6 leading-relaxed">
-            Could not retrieve department hierarchies and team member rosters. Please verify your connection or administrative token.
-          </p>
-          <button
-            onClick={() => { setLoading(true); fetchDepartments(); fetchUsers(); }}
-            className="btn-primary px-6 py-2.5 flex items-center gap-2 text-xs shadow-lg shadow-brand-500/20"
-          >
-            <RefreshCw className="w-4 h-4" />
-            <span>Reconnect System</span>
-          </button>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="space-y-6 w-full pb-20 animate-fade-in">
-      {/* ── 1. Hero Command Deck Header ── */}
-      <div className="relative overflow-hidden rounded-3xl border border-slate-200/80 dark:border-white/10 bg-gradient-to-br from-white/90 via-slate-50/80 to-brand-50/30 dark:from-slate-900/90 dark:via-slate-900/60 dark:to-brand-950/20 backdrop-blur-2xl p-6 sm:p-7 shadow-sm">
-        {/* Subtle Ambient Radial Glow */}
-        <div className="pointer-events-none absolute -right-20 -top-20 w-80 h-80 rounded-full bg-brand-500/10 dark:bg-brand-500/15 blur-3xl" />
-        <div className="pointer-events-none absolute -left-20 -bottom-20 w-72 h-72 rounded-full bg-purple-500/10 dark:bg-purple-500/15 blur-3xl" />
-
-        <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+    <div className="min-h-screen bg-slate-50/70 dark:bg-slate-950 text-slate-900 dark:text-slate-100 p-4 sm:p-6 lg:p-8 space-y-6">
+      {/* ── 1. Top Executive Plan & Capacity Header Bar ── */}
+      <div className="bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl border border-slate-200/80 dark:border-white/10 rounded-3xl p-6 shadow-xl shadow-slate-200/40 dark:shadow-none space-y-5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
           <div className="space-y-1.5 max-w-2xl">
             <div className="flex items-center gap-2.5 flex-wrap">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-brand-500/10 dark:bg-brand-500/20 text-brand-700 dark:text-brand-300 border border-brand-500/30 shadow-xs">
-                <Sparkles className="w-3 h-3 text-brand-500" />
-                Enterprise Fleet Command
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-indigo-500/10 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30">
+                <Crown className="w-3 h-3 text-indigo-500" />
+                {planQuota?.plan?.displayName || 'Active'} Tier Fleet
               </span>
               <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" /> Role-Based Access Active
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" /> Mandatory Admin Guard Active
+              </span>
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2.5 py-0.5 rounded-full border border-emerald-500/20">
+                <Sparkles className="w-3 h-3" /> Unlimited Services
               </span>
             </div>
 
-            <h1 className="text-2xl sm:text-3xl font-black text-slate-950 dark:text-white tracking-tight leading-tight">
+            <h1 className="text-2xl sm:text-3xl font-black text-slate-950 dark:text-white tracking-tight leading-tight flex items-center gap-3">
               Department & Team Hub
             </h1>
 
             <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-              Orchestrate department divisions, service assignment matrices, and team access credentials across all operational units.
+              Orchestrate department divisions, service groups with dedicated single-owner leads, and team rosters tailored to your plan.
             </p>
           </div>
 
-          {/* Action Toolbar */}
-          <div className="flex items-center gap-2.5 self-start lg:self-center flex-shrink-0">
+          {/* Action Toolbar & Plan Meter Pills */}
+          <div className="flex flex-wrap items-center gap-3">
+            {/* Real-time Plan Quota Status Pills */}
+            {planQuota && (
+              <div className="flex items-center gap-2 bg-slate-100/80 dark:bg-slate-800/60 p-1.5 rounded-2xl border border-slate-200/70 dark:border-white/10 text-xs">
+                {/* Department Capacity */}
+                <div className="px-3 py-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/60 dark:border-white/10 flex items-center gap-2 shadow-xs">
+                  <Building2 className="w-3.5 h-3.5 text-indigo-500" />
+                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Depts:</span>
+                  <span className="font-black text-slate-900 dark:text-white">
+                    {planQuota.usage.departments} / {planQuota.isUnlimitedDepartments ? '∞' : planQuota.plan.maxDepartments}
+                  </span>
+                </div>
+
+                {/* Team Seat Capacity */}
+                <div className="px-3 py-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/60 dark:border-white/10 flex items-center gap-2 shadow-xs">
+                  <UsersIcon className="w-3.5 h-3.5 text-violet-500" />
+                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Seats:</span>
+                  <span className="font-black text-slate-900 dark:text-white">
+                    {planQuota.usage.users} / {planQuota.isUnlimitedUsers ? '∞' : planQuota.plan.maxUsers}
+                  </span>
+                  {!planQuota.isUnlimitedUsers && (
+                    <span className="text-[10px] text-slate-400 font-medium">
+                      ({planQuota.remaining.users} free)
+                    </span>
+                  )}
+                </div>
+
+                <Link
+                  to="/billing"
+                  className="px-2.5 py-1 text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 flex items-center gap-1 hover:underline"
+                >
+                  <span>Manage Plan</span>
+                  <ExternalLink className="w-3 h-3" />
+                </Link>
+              </div>
+            )}
+
             {isSuperAdmin && (
               <button
-                onClick={() => setAddDeptOpen(true)}
-                className="btn-primary h-9 flex items-center gap-2 px-4 text-xs font-bold shadow-lg shadow-brand-500/25 hover:shadow-brand-500/35 hover:scale-[1.02] active:scale-[0.98] transition-all"
+                onClick={() => {
+                  if (planQuota && !planQuota.canAddDepartment) {
+                    toast.error(`Department limit of ${planQuota.plan.maxDepartments} reached. Please upgrade your plan.`);
+                    return;
+                  }
+                  setAddDeptOpen(true);
+                }}
+                className={`h-10 flex items-center gap-2 px-5 text-xs font-bold rounded-2xl shadow-lg transition-all ${
+                  planQuota && !planQuota.canAddDepartment
+                    ? 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed'
+                    : 'bg-indigo-600 hover:bg-indigo-500 text-white shadow-indigo-500/25 hover:shadow-indigo-500/35 hover:scale-[1.02] active:scale-[0.98]'
+                }`}
               >
                 <Plus className="w-4 h-4" />
                 <span>Create Department</span>
               </button>
             )}
+
             <NotificationBell />
           </div>
         </div>
 
-        {/* ── 2. Interactive Executive KPI Metric Deck ── */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4.5 mt-6 pt-6 border-t border-slate-200/60 dark:border-white/10">
-          {/* Total Departments */}
-          <div
-            onClick={() => {
-              setKpiFilter('fleet');
-              setStatusFilter('all');
-            }}
-            className={`group relative overflow-hidden rounded-2xl border p-4 transition-all duration-300 cursor-pointer ${
-              kpiFilter === 'fleet' && statusFilter === 'all'
-                ? 'bg-brand-500/10 border-brand-500/50 dark:bg-brand-500/15 shadow-md shadow-brand-500/10 ring-2 ring-brand-500/30'
-                : 'bg-white/70 dark:bg-slate-950/40 border-slate-200/80 dark:border-white/10 hover:border-brand-500/30 hover:bg-white/90'
-            }`}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">Fleet Units</span>
-                {kpiFilter === 'fleet' && (
-                  <span className="px-1.5 py-0.2 rounded-full text-[9px] font-black uppercase tracking-wider bg-brand-500 text-white shadow-xs">
-                    Fleet View
-                  </span>
-                )}
-              </div>
-              <div className="p-2 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 group-hover:scale-110 transition-transform">
+        {/* ── 2. Top Executive Bento Metric Cards ── */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4.5 pt-5 border-t border-slate-200/60 dark:border-white/10">
+          {/* Total Fleet Units */}
+          <div className="p-4 rounded-2xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/80 dark:border-white/10 relative overflow-hidden group">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">Fleet Units</span>
+              <div className="p-2 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
                 <Building2 className="w-4 h-4" />
               </div>
             </div>
-            <div className="mt-2">
-              <div className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight">
-                {stats.totalDepts}
-              </div>
-              <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mt-0.5">
-                {stats.activeDepts} operational departments
-              </p>
+            <div className="mt-2 flex items-baseline gap-2">
+              <span className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white">{stats.totalDepts}</span>
+              <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                ({stats.activeDepts} active)
+              </span>
             </div>
+            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-1">
+              Plan Cap: {planQuota?.isUnlimitedDepartments ? 'Unlimited' : `${planQuota?.plan?.maxDepartments || stats.totalDepts} max`}
+            </p>
           </div>
 
-          {/* Total Services */}
-          <div
-            onClick={() => {
-              setKpiFilter(prev => prev === 'services' ? 'fleet' : 'services');
-              if (allServices.length === 0) fetchAllServices();
-            }}
-            className={`group relative overflow-hidden rounded-2xl border p-4 transition-all duration-300 cursor-pointer ${
-              kpiFilter === 'services'
-                ? 'bg-gradient-to-br from-emerald-500/15 via-emerald-500/10 to-teal-500/5 border-emerald-500/50 shadow-lg shadow-emerald-500/15 ring-2 ring-emerald-500/40'
-                : 'bg-white/70 dark:bg-slate-950/40 border-slate-200/80 dark:border-white/10 hover:border-emerald-500/40 hover:bg-white/90 hover:shadow-md'
-            }`}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">Total Services</span>
-                {kpiFilter === 'services' && (
-                  <span className="px-1.5 py-0.2 rounded-full text-[9px] font-black uppercase tracking-wider bg-emerald-500 text-white shadow-xs animate-pulse">
-                    Active Lens
-                  </span>
-                )}
-              </div>
-              <div className={`p-2 rounded-xl border group-hover:scale-110 transition-transform ${
-                kpiFilter === 'services'
-                  ? 'bg-emerald-500 text-white border-emerald-400 shadow-xs'
-                  : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
-              }`}>
-                <Layers className="w-4 h-4" />
+          {/* Service Offerings (Unlimited) */}
+          <div className="p-4 rounded-2xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/80 dark:border-white/10 relative overflow-hidden group">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">Total Services</span>
+              <div className="p-2 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                <Tag className="w-4 h-4" />
               </div>
             </div>
-            <div className="mt-2">
-              <div className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight flex items-center justify-between">
-                <span>{stats.totalServices}</span>
-                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-lg border transition-all ${
-                  kpiFilter === 'services'
-                    ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
-                    : 'text-slate-400 border-transparent group-hover:border-emerald-500/20 group-hover:text-emerald-600'
-                }`}>
-                  {kpiFilter === 'services' ? 'Showing Catalog' : 'Click to View All →'}
-                </span>
-              </div>
-              <p className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 mt-0.5 flex items-center gap-1">
-                <TrendingUp className="w-3 h-3" /> Across all departments
-              </p>
+            <div className="mt-2 flex items-baseline gap-2">
+              <span className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white">{stats.totalServices}</span>
+              <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
+                Unlimited
+              </span>
             </div>
+            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-1">
+              Grouped & single-lead assignment enabled
+            </p>
           </div>
 
-          {/* Total Assigned Team Members */}
-          <div className="group relative overflow-hidden rounded-2xl border p-4 bg-white/70 dark:bg-slate-950/40 border-slate-200/80 dark:border-white/10 hover:border-purple-500/30 hover:bg-white/90 transition-all duration-300">
-            <div className="flex items-center justify-between gap-2">
+          {/* Team Force / Seats */}
+          <div className="p-4 rounded-2xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/80 dark:border-white/10 relative overflow-hidden group">
+            <div className="flex items-center justify-between">
               <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">Team Force</span>
-              <div className="p-2 rounded-xl bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20 group-hover:scale-110 transition-transform">
+              <div className="p-2 rounded-xl bg-violet-500/10 text-violet-600 dark:text-violet-400 border border-violet-500/20">
                 <UsersIcon className="w-4 h-4" />
               </div>
             </div>
-            <div className="mt-2">
-              <div className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight">
-                {stats.totalUsers}
-              </div>
-              <p className="text-[11px] font-semibold text-purple-600 dark:text-purple-400 mt-0.5">
-                Active credentialed members
-              </p>
+            <div className="mt-2 flex items-baseline gap-2">
+              <span className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white">{stats.totalUsers}</span>
+              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                / {planQuota?.isUnlimitedUsers ? '∞' : (planQuota?.plan?.maxUsers || stats.totalUsers)} seats
+              </span>
             </div>
+            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-1">
+              {planQuota?.remaining?.users ?? 0} seats available to assign
+            </p>
           </div>
 
-          {/* Operational Health */}
-          <div
-            onClick={() => setStatusFilter(statusFilter === 'active' ? 'all' : 'active')}
-            className={`group relative overflow-hidden rounded-2xl border p-4 transition-all duration-300 cursor-pointer ${
-              statusFilter === 'active'
-                ? 'bg-emerald-500/10 border-emerald-500/40 dark:bg-emerald-500/15 shadow-md shadow-emerald-500/10'
-                : 'bg-white/70 dark:bg-slate-950/40 border-slate-200/80 dark:border-white/10 hover:border-emerald-500/30 hover:bg-white/90'
-            }`}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">Health Index</span>
-              <div className="p-2 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 group-hover:scale-110 transition-transform">
+          {/* Operational Health Index */}
+          <div className="p-4 rounded-2xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/80 dark:border-white/10 relative overflow-hidden group">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">Fleet Health</span>
+              <div className="p-2 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
                 <Activity className="w-4 h-4" />
               </div>
             </div>
-            <div className="mt-2">
-              <div className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
-                {stats.healthPercent}%
-                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
-              </div>
-              <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mt-0.5">
-                {stats.activeDepts}/{stats.totalDepts} active units
-              </p>
+            <div className="mt-2 flex items-baseline gap-2">
+              <span className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white">{stats.healthPercent}%</span>
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
             </div>
+            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-1">
+              {stats.activeDepts} of {stats.totalDepts} units operational
+            </p>
           </div>
         </div>
       </div>
 
-      {/* ── 3. High-Tech Toolbar: View Switcher, Search & Filters ── */}
-      <div className="rounded-2xl border border-slate-200/80 dark:border-white/10 bg-white/70 dark:bg-slate-900/50 backdrop-blur-xl p-3.5 sm:p-4 shadow-sm flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3.5">
-        {/* Left: Search input */}
+      {/* ── 3. Search, Filter & View Controls ── */}
+      <div className="bg-white/70 dark:bg-slate-900/70 backdrop-blur-xl border border-slate-200/80 dark:border-white/10 rounded-2xl p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+          <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
-            placeholder="Search by department name, admin lead, or service…"
-            className="w-full pl-10 pr-9 py-2 text-xs rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-950/60 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500/40 focus:border-brand-500 transition-all shadow-xs"
+            placeholder="Search by department name, admin lead, or service..."
+            className="w-full pl-10 pr-4 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-white/10 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
           />
-          {searchQuery && (
-            <button
-              onClick={() => setSearchQuery('')}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-              aria-label="Clear search"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
         </div>
 
-        {/* Right: Status Filters, Sort, and Dual-View Mode Switcher */}
-        <div className="flex items-center gap-2.5 flex-wrap sm:flex-nowrap justify-between md:justify-end">
-          {/* Status Tabs */}
-          <div className="flex items-center rounded-xl border border-slate-200 dark:border-white/10 bg-slate-100/70 dark:bg-slate-950/60 p-1 shadow-xs">
-            <button
-              onClick={() => setStatusFilter('all')}
-              className={`px-3 py-1 text-[11px] font-bold rounded-lg transition-all ${
-                statusFilter === 'all'
-                  ? 'bg-white text-slate-900 dark:bg-slate-800 dark:text-white shadow-xs'
-                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              All ({departments.length})
-            </button>
-            <button
-              onClick={() => setStatusFilter('active')}
-              className={`px-3 py-1 text-[11px] font-bold rounded-lg transition-all ${
-                statusFilter === 'active'
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'text-slate-500 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400'
-              }`}
-            >
-              Active
-            </button>
-            <button
-              onClick={() => setStatusFilter('inactive')}
-              className={`px-3 py-1 text-[11px] font-bold rounded-lg transition-all ${
-                statusFilter === 'inactive'
-                  ? 'bg-rose-600 text-white shadow-xs'
-                  : 'text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400'
-              }`}
-            >
-              Inactive
-            </button>
+        <div className="flex items-center gap-2.5 flex-wrap">
+          {/* Status Filter Pills */}
+          <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200/70 dark:border-white/5 text-xs">
+            {['all', 'active', 'inactive'].map(st => (
+              <button
+                key={st}
+                onClick={() => setStatusFilter(st)}
+                className={`px-3 py-1 rounded-lg font-bold capitalize transition-all ${
+                  statusFilter === st
+                    ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900'
+                }`}
+              >
+                {st}
+              </button>
+            ))}
           </div>
 
-          {/* Sort Selector */}
-          <GlassSelect
+          {/* Sort selector */}
+          <AppSelect
             value={sortBy}
-            onChange={(_, val) => setSortBy(val)}
-            options={[
-              { value: 'name-asc', label: 'Name A → Z' },
-              { value: 'name-desc', label: 'Name Z → A' },
-              { value: 'services', label: 'Most Services' },
-              { value: 'users', label: 'Most Users' },
-              { value: 'created', label: 'Recently Created' },
-            ]}
-            size="sm"
-            searchable={false}
-            className="min-w-[145px]"
-          />
+            onChange={e => setSortBy(e.target.value)}
+            className="text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200/80 dark:border-white/10 rounded-xl px-3 py-1.5 font-semibold text-slate-700 dark:text-slate-300 focus:outline-none"
+          >
+            <option value="name-asc">Name (A → Z)</option>
+            <option value="name-desc">Name (Z → A)</option>
+            <option value="services-desc">Most Services</option>
+            <option value="users-desc">Most Team Members</option>
+          </AppSelect>
 
-          {/* View Mode Switcher */}
-          <div className="flex items-center rounded-xl border border-slate-200 dark:border-white/10 bg-slate-100/70 dark:bg-slate-950/60 p-1 shadow-xs">
-            <button
-              onClick={() => handleSetViewMode('grid')}
-              className={`p-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-                viewMode === 'grid'
-                  ? 'bg-brand-500 text-white shadow-xs'
-                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
-              title="Bento Grid View"
-            >
-              <LayoutGrid className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline text-[11px]">Bento</span>
-            </button>
-
+          {/* View switcher */}
+          <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200/70 dark:border-white/5">
             <button
               onClick={() => handleSetViewMode('split')}
-              className={`p-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
+              className={`p-1.5 rounded-lg transition-all ${
                 viewMode === 'split'
-                  ? 'bg-brand-500 text-white shadow-xs'
-                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-400 shadow-xs'
+                  : 'text-slate-400 hover:text-slate-600'
               }`}
-              title="Command Console View"
+              title="Split Command Console"
             >
-              <Columns className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline text-[11px]">Console</span>
+              <Columns className="w-4 h-4" />
             </button>
-
             <button
-              onClick={() => handleSetViewMode('table')}
-              className={`p-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-                viewMode === 'table'
-                  ? 'bg-brand-500 text-white shadow-xs'
-                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              onClick={() => handleSetViewMode('grid')}
+              className={`p-1.5 rounded-lg transition-all ${
+                viewMode === 'grid'
+                  ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-400 shadow-xs'
+                  : 'text-slate-400 hover:text-slate-600'
               }`}
-              title="Density Table View"
+              title="Bento Matrix View"
             >
-              <List className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline text-[11px]">List</span>
+              <LayoutGrid className="w-4 h-4" />
             </button>
           </div>
         </div>
       </div>
 
-      {/* ── 4. Main Views: Global Services Directory OR Fleet Department Views ── */}
-      {kpiFilter === 'services' ? (
-        <div className="space-y-6">
-          {/* Header Deck */}
-          <div className="rounded-3xl border border-emerald-500/20 bg-gradient-to-br from-white/90 via-emerald-500/[0.03] to-slate-50/80 dark:from-slate-900/90 dark:via-emerald-950/[0.08] dark:to-slate-950/80 backdrop-blur-2xl p-6 sm:p-7 shadow-sm space-y-5">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-slate-200/60 dark:border-white/10">
-              <div className="flex items-center gap-3.5">
-                <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white font-black text-lg flex items-center justify-center shadow-lg shadow-emerald-500/25 flex-shrink-0">
-                  <Layers className="w-6 h-6" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2.5 flex-wrap">
-                    <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight">
-                      Master Services Directory
-                    </h2>
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                      {filteredAllServices.length} Active Offerings
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                    Unified cross-department view of all {allServices.length} service lines across {departments.length} division units.
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2.5 self-start md:self-center flex-wrap">
-                <button
-                  onClick={() => setKpiFilter('fleet')}
-                  className="btn-secondary text-xs px-3.5 py-2 flex items-center gap-1.5"
-                >
-                  <Building2 className="w-3.5 h-3.5 text-blue-500" />
-                  <span>Return to Department Hub</span>
-                </button>
-                {isSuperAdmin && departments.length > 0 && (
-                  <button
-                    onClick={() => setAddServiceFor(departments[0].id)}
-                    className="btn-primary text-xs px-3.5 py-2 flex items-center gap-1.5"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add Service</span>
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Department Filter Chips */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-                  Filter By Department Division:
-                </p>
-                {servicesDeptFilter !== 'all' && (
-                  <button
-                    onClick={() => setServicesDeptFilter('all')}
-                    className="text-[11px] font-bold text-brand-600 dark:text-brand-400 hover:underline"
-                  >
-                    Show All Departments
-                  </button>
-                )}
-              </div>
-              <div className="flex items-center gap-2 overflow-x-auto custom-scrollbar pb-1">
-                <button
-                  onClick={() => setServicesDeptFilter('all')}
-                  className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 flex-shrink-0 ${
-                    servicesDeptFilter === 'all'
-                      ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/20'
-                      : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300'
-                  }`}
-                >
-                  <Layers className="w-3.5 h-3.5" />
-                  <span>All Departments</span>
-                  <span className={`px-1.5 py-0.2 rounded-full text-[10px] ${
-                    servicesDeptFilter === 'all' ? 'bg-white/20 text-white' : 'bg-slate-200 dark:bg-white/10'
-                  }`}>
-                    {allServices.length}
-                  </span>
-                </button>
-
-                {departments.map(dept => {
-                  const isSelected = String(dept.id) === String(servicesDeptFilter);
-                  const count = allServices.filter(s => s.department_id === dept.id).length;
-                  return (
-                    <button
-                      key={dept.id}
-                      onClick={() => setServicesDeptFilter(isSelected ? 'all' : String(dept.id))}
-                      className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 flex-shrink-0 ${
-                        isSelected
-                          ? 'bg-brand-600 text-white shadow-md shadow-brand-600/20'
-                          : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300'
-                      }`}
-                    >
-                      <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                      <span>{dept.name}</span>
-                      <span className={`px-1.5 py-0.2 rounded-full text-[10px] ${
-                        isSelected ? 'bg-white/20 text-white' : 'bg-slate-200 dark:bg-white/10'
-                      }`}>
-                        {count}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Sub-toolbar: Search & Layout Mode Switcher */}
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-3 border-t border-slate-100 dark:border-white/5">
-              <div className="relative flex-1 max-w-sm">
-                <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  value={servicesSearchQuery}
-                  onChange={e => setServicesSearchQuery(e.target.value)}
-                  placeholder="Filter by service, department, or member..."
-                  className="w-full pl-9 pr-8 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-950/60 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
-                />
-                {servicesSearchQuery && (
-                  <button
-                    onClick={() => setServicesSearchQuery('')}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-
-              {/* Layout Switcher (Grid | Lanes | Table) */}
-              <div className="flex items-center gap-1.5 self-end sm:self-center p-1 rounded-xl bg-slate-100 dark:bg-slate-950/60 border border-slate-200/60 dark:border-white/5">
-                <button
-                  onClick={() => setServicesLayoutMode('grid')}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-                    servicesLayoutMode === 'grid'
-                      ? 'bg-white text-slate-900 dark:bg-slate-800 dark:text-white shadow-xs'
-                      : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                  title="Card Matrix"
-                >
-                  <LayoutGrid className="w-3.5 h-3.5" />
-                  <span>Cards</span>
-                </button>
-                <button
-                  onClick={() => setServicesLayoutMode('lanes')}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-                    servicesLayoutMode === 'lanes'
-                      ? 'bg-white text-slate-900 dark:bg-slate-800 dark:text-white shadow-xs'
-                      : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                  title="Department Lanes"
-                >
-                  <Columns className="w-3.5 h-3.5" />
-                  <span>Lanes</span>
-                </button>
-                <button
-                  onClick={() => setServicesLayoutMode('table')}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-                    servicesLayoutMode === 'table'
-                      ? 'bg-white text-slate-900 dark:bg-slate-800 dark:text-white shadow-xs'
-                      : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                  title="Density List"
-                >
-                  <List className="w-3.5 h-3.5" />
-                  <span>Table</span>
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Directory Body Content */}
-          {allServicesLoading ? (
-            <div className="py-16 text-center rounded-3xl bg-white/60 dark:bg-slate-900/50 border border-slate-200/60 dark:border-white/10">
-              <Loader2 className="w-8 h-8 animate-spin text-emerald-500 mx-auto mb-3" />
-              <p className="text-sm font-bold text-slate-700 dark:text-slate-300">Cataloging organizational services…</p>
-            </div>
-          ) : filteredAllServices.length === 0 ? (
-            <div className="py-16 text-center rounded-3xl bg-white/60 dark:bg-slate-900/50 border border-slate-200/60 dark:border-white/10 p-6">
-              <EmptyState
-                icon={Tag}
-                title="No services match your filters"
-                description="Try clearing your search query or selecting a different department division."
-                action={
-                  <button
-                    onClick={() => { setServicesSearchQuery(''); setServicesDeptFilter('all'); }}
-                    className="btn-secondary text-xs px-4 py-2 mt-3 mx-auto"
-                  >
-                    Reset Filters
-                  </button>
-                }
-              />
-            </div>
-          ) : servicesLayoutMode === 'grid' ? (
-            /* Cards Grid */
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4.5">
-              {filteredAllServices.map(svc => {
-                const svcUsers = usersByCategory[svc.id] || [];
-                return (
-                  <div
-                    key={svc.id}
-                    className="group relative rounded-2xl border border-slate-200/80 dark:border-white/10 bg-white/80 dark:bg-slate-900/60 p-5 flex flex-col justify-between space-y-4 shadow-sm hover:border-emerald-500/40 hover:shadow-lg hover:-translate-y-0.5 transition-all"
-                  >
-                    {/* Top gradient accent line */}
-                    <div className="absolute top-0 left-0 right-0 h-1 rounded-t-2xl bg-gradient-to-r from-emerald-500 to-teal-400 opacity-80" />
-
-                    <div className="space-y-2">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <button
-                            onClick={() => setServicesDeptFilter(String(svc.department_id))}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 dark:bg-white/10 hover:bg-brand-500/10 hover:text-brand-600 text-slate-600 dark:text-slate-300 transition-colors truncate max-w-full"
-                            title={`Filter to ${svc.department_name}`}
-                          >
-                            <Building2 className="w-3 h-3 text-brand-500 flex-shrink-0" />
-                            <span className="truncate">{svc.department_name}</span>
-                          </button>
-                          <h4 className="text-base font-black text-slate-900 dark:text-white mt-1.5 truncate group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
-                            {svc.name}
-                          </h4>
-                        </div>
-
-                        <span className="flex-shrink-0 w-2 h-2 rounded-full bg-emerald-500 animate-pulse mt-1" title="Active Service" />
-                      </div>
-
-                      {/* Renewal badge */}
-                      <div className="flex items-center gap-2 text-[11px] text-slate-400 font-medium">
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-bold text-[10px]">
-                          <FilePlus className="w-3 h-3" />
-                          {svc.renewal_count || 0} renewals
-                        </span>
-                        <span>•</span>
-                        <span>{svcUsers.length} assigned member{svcUsers.length === 1 ? '' : 's'}</span>
-                      </div>
-                    </div>
-
-                    {/* Assigned Personnel Stack */}
-                    <div className="pt-3 border-t border-slate-100 dark:border-white/5 space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Team Force:</span>
-                        <button
-                          onClick={() => openAddUser(svc.department_id, svc)}
-                          className="text-[10px] font-bold text-brand-600 dark:text-brand-400 hover:underline flex items-center gap-0.5"
-                        >
-                          <Plus className="w-3 h-3" /> Assign
-                        </button>
-                      </div>
-
-                      {svcUsers.length === 0 ? (
-                        <p className="text-[11px] text-slate-400 italic">No operators assigned.</p>
-                      ) : (
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          {svcUsers.slice(0, 4).map(u => (
-                            <div
-                              key={u.id}
-                              className="w-7 h-7 rounded-xl flex items-center justify-center font-bold text-white text-[10px] ring-2 ring-white dark:ring-slate-900 shadow-xs"
-                              style={{ background: u.avatar_color || '#10b981' }}
-                              title={`${u.full_name} (${u.email})`}
-                            >
-                              {getInitials(u.full_name)}
-                            </div>
-                          ))}
-                          {svcUsers.length > 4 && (
-                            <span className="text-[10px] font-bold text-slate-400">
-                              +{svcUsers.length - 4} more
-                            </span>
-                          )}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Action Deck */}
-                    <div className="pt-3 border-t border-slate-100 dark:border-white/5 flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1">
-                        <button
-                          onClick={() => setAddRenewalFor({ departmentId: svc.department_id, categoryId: svc.id })}
-                          className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20 text-[11px] font-bold flex items-center gap-1 px-2.5 transition-colors"
-                          title="Record Renewal"
-                        >
-                          <FilePlus className="w-3.5 h-3.5" />
-                          <span>Record</span>
-                        </button>
-                        <button
-                          onClick={() => openAddUser(svc.department_id, svc)}
-                          className="p-1.5 rounded-lg bg-brand-500/10 text-brand-600 dark:text-brand-400 hover:bg-brand-500/20 text-[11px] font-bold flex items-center gap-1 px-2.5 transition-colors"
-                          title="Add Member"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>User</span>
-                        </button>
-                      </div>
-
-                      <button
-                        onClick={() => {
-                          setSelectedDeptId(svc.department_id);
-                          handleSetViewMode('split');
-                          setKpiFilter('fleet');
-                        }}
-                        className="text-[11px] font-bold text-slate-500 hover:text-brand-600 dark:hover:text-brand-400 flex items-center gap-1 transition-colors"
-                        title="Inspect in Command Console"
-                      >
-                        <span>Manage</span>
-                        <ArrowRight className="w-3 h-3" />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          ) : servicesLayoutMode === 'lanes' ? (
-            /* Lanes View: Grouped by Department */
-            <div className="space-y-6">
-              {servicesByDeptGroup.map(({ department: dept, services: deptServices }) => (
-                <div
-                  key={dept.id}
-                  className="rounded-3xl border border-slate-200/80 dark:border-white/10 bg-white/70 dark:bg-slate-900/50 backdrop-blur-xl p-5 sm:p-6 space-y-4"
-                >
-                  <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-200/60 dark:border-white/10">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-brand-500/20 to-purple-500/20 text-brand-600 dark:text-brand-400 font-black text-sm flex items-center justify-center border border-brand-500/25">
-                        {dept.name.charAt(0)}
-                      </div>
-                      <div>
-                        <h3 className="text-base font-black text-slate-900 dark:text-white">
-                          {dept.name}
-                        </h3>
-                        <p className="text-xs text-slate-400">
-                          {deptServices.length} service{deptServices.length === 1 ? '' : 's'} registered
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => setAddServiceFor(dept.id)}
-                        className="text-xs font-bold text-brand-600 dark:text-brand-400 hover:underline flex items-center gap-1"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Add Service</span>
-                      </button>
-                      <button
-                        onClick={() => {
-                          setSelectedDeptId(dept.id);
-                          handleSetViewMode('split');
-                          setKpiFilter('fleet');
-                        }}
-                        className="btn-secondary text-xs px-3 py-1.5 flex items-center gap-1"
-                      >
-                        <span>Open Console</span>
-                        <ArrowRight className="w-3 h-3" />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                    {deptServices.map(svc => {
-                      const svcUsers = usersByCategory[svc.id] || [];
-                      return (
-                        <div
-                          key={svc.id}
-                          className="rounded-2xl border border-slate-200/60 dark:border-white/5 bg-slate-50/60 dark:bg-slate-950/40 p-4 flex flex-col justify-between space-y-2.5"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-2 min-w-0">
-                              <Tag className="w-3.5 h-3.5 text-emerald-500 flex-shrink-0" />
-                              <h4 className="text-xs font-bold text-slate-900 dark:text-white truncate">{svc.name}</h4>
-                            </div>
-                            <span className="text-[10px] text-slate-400 font-semibold">{svcUsers.length} users</span>
-                          </div>
-
-                          <div className="flex items-center justify-between pt-2 border-t border-slate-200/40 dark:border-white/5 text-[10px]">
-                            <div className="flex items-center gap-1">
-                              <button
-                                onClick={() => setAddRenewalFor({ departmentId: dept.id, categoryId: svc.id })}
-                                className="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-bold hover:bg-emerald-500/20"
-                              >
-                                Record
-                              </button>
-                              <button
-                                onClick={() => openAddUser(dept.id, svc)}
-                                className="px-2 py-0.5 rounded bg-brand-500/10 text-brand-600 dark:text-brand-400 font-bold hover:bg-brand-500/20"
-                              >
-                                User
-                              </button>
-                            </div>
-                            <span className="text-slate-400">{svc.renewal_count || 0} renewals</span>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            /* Table View */
-            <div className="rounded-3xl border border-slate-200/80 dark:border-white/10 bg-white/75 dark:bg-slate-900/60 backdrop-blur-xl overflow-hidden shadow-sm">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead>
-                    <tr className="bg-slate-100/70 dark:bg-white/[0.03] text-slate-500 dark:text-slate-400 font-bold border-b border-slate-200/60 dark:border-white/5">
-                      <th className="py-3 px-4 w-12 text-center">#</th>
-                      <th className="py-3 px-4">Service Offering</th>
-                      <th className="py-3 px-4">Department Division</th>
-                      <th className="py-3 px-4">Assigned Personnel</th>
-                      <th className="py-3 px-4 text-center">Renewals Linked</th>
-                      <th className="py-3 px-4 text-center">Status</th>
-                      <th className="py-3 px-4 text-right">Quick Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-white/5">
-                    {filteredAllServices.map(svc => {
-                      const svcUsers = usersByCategory[svc.id] || [];
-                      return (
-                        <tr key={svc.id} className="hover:bg-slate-50/70 dark:hover:bg-white/[0.02] transition-colors">
-                          <td className="py-3.5 px-4 text-center font-mono text-slate-400">{svc.id}</td>
-                          <td className="py-3.5 px-4 font-bold text-slate-900 dark:text-white">
-                            <div className="flex items-center gap-2">
-                              <Tag className="w-3.5 h-3.5 text-emerald-500" />
-                              <span>{svc.name}</span>
-                            </div>
-                          </td>
-                          <td className="py-3.5 px-4">
-                            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-300">
-                              <Building2 className="w-3 h-3 text-brand-500" />
-                              {svc.department_name}
-                            </span>
-                          </td>
-                          <td className="py-3.5 px-4">
-                            {svcUsers.length === 0 ? (
-                              <span className="text-slate-400 italic text-[11px]">Unassigned</span>
-                            ) : (
-                              <div className="flex items-center gap-1">
-                                {svcUsers.slice(0, 3).map(u => (
-                                  <div
-                                    key={u.id}
-                                    className="w-6 h-6 rounded-lg flex items-center justify-center font-bold text-white text-[9px]"
-                                    style={{ background: u.avatar_color || '#10b981' }}
-                                    title={`${u.full_name} (${u.email})`}
-                                  >
-                                    {getInitials(u.full_name)}
-                                  </div>
-                                ))}
-                                {svcUsers.length > 3 && (
-                                  <span className="text-[10px] text-slate-400">+{svcUsers.length - 3}</span>
-                                )}
-                              </div>
-                            )}
-                          </td>
-                          <td className="py-3.5 px-4 text-center font-mono font-semibold">
-                            {svc.renewal_count || 0}
-                          </td>
-                          <td className="py-3.5 px-4 text-center">
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-600">
-                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                              Active
-                            </span>
-                          </td>
-                          <td className="py-3.5 px-4 text-right">
-                            <div className="flex items-center justify-end gap-1.5">
-                              <button
-                                onClick={() => setAddRenewalFor({ departmentId: svc.department_id, categoryId: svc.id })}
-                                className="px-2 py-1 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20 text-[10px] font-bold"
-                              >
-                                Record
-                              </button>
-                              <button
-                                onClick={() => openAddUser(svc.department_id, svc)}
-                                className="px-2 py-1 rounded-md bg-brand-500/10 text-brand-600 dark:text-brand-400 hover:bg-brand-500/20 text-[10px] font-bold"
-                              >
-                                User
-                              </button>
-                              <button
-                                onClick={() => {
-                                  setSelectedDeptId(svc.department_id);
-                                  handleSetViewMode('split');
-                                  setKpiFilter('fleet');
-                                }}
-                                className="p-1 text-slate-400 hover:text-brand-600 transition-colors"
-                                title="Inspect Department"
-                              >
-                                <ArrowRight className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
+      {/* ── 4. Main Body: Split Console or Bento Matrix View ── */}
+      {loading ? (
+        <div className="flex flex-col items-center justify-center py-24 text-slate-400">
+          <Loader2 className="w-8 h-8 animate-spin text-indigo-500 mb-3" />
+          <p className="text-xs font-semibold">Loading Department Hub fleet...</p>
         </div>
-      ) : departments.length === 0 ? (
-        <div className="rounded-3xl border border-slate-200/80 dark:border-white/10 bg-white/75 dark:bg-slate-900/60 backdrop-blur-xl p-12 text-center shadow-sm">
+      ) : filteredDepartments.length === 0 ? (
+        <div className="bg-white/80 dark:bg-slate-900/80 rounded-3xl p-12 border border-slate-200/80 dark:border-white/10 text-center">
           <EmptyState
             icon={Building2}
-            title="No departments initialized"
-            description="Create your first department division to begin deploying services and assigning credentialed operators."
+            title="No departments found"
+            description={searchQuery ? 'Try adjusting your search criteria.' : 'Create your first department with a mandatory admin to begin.'}
             action={
               isSuperAdmin && (
                 <button
                   onClick={() => setAddDeptOpen(true)}
-                  className="btn-primary mt-3 flex items-center gap-2 px-5 py-2.5 mx-auto"
+                  className="mt-4 px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-bold shadow-md hover:bg-indigo-500"
                 >
-                  <Plus className="w-4 h-4" />
-                  <span>Create Department</span>
+                  Create Department
                 </button>
               )
             }
           />
         </div>
-      ) : filteredDepartments.length === 0 ? (
-        <div className="rounded-3xl border border-slate-200/80 dark:border-white/10 bg-white/75 dark:bg-slate-900/60 backdrop-blur-xl p-12 text-center shadow-sm">
-          <EmptyState
-            icon={Search}
-            title="No matching departments found"
-            description="No departments meet your current search query or filter constraints."
-            action={
-              <button
-                onClick={() => { setSearchQuery(''); setStatusFilter('all'); }}
-                className="btn-secondary mt-3 text-xs px-4 py-2 mx-auto"
-              >
-                Reset Search Filters
-              </button>
-            }
-          />
-        </div>
-      ) : viewMode === 'grid' ? (
-        /* ── VIEW 1: BENTO MATRIX (Modular Spatial Cards) ── */
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-          {filteredDepartments.map(dept => {
-            const deptAdmins = deptAdminsByDept[dept.id] || [];
-            const deptUsers = usersByDept[dept.id] || [];
-            const deptServices = services[dept.id] || [];
-            const isExpanded = expanded === dept.id;
-
-            return (
-              <div
-                key={dept.id}
-                className={`group relative overflow-hidden rounded-3xl border transition-all duration-300 flex flex-col justify-between ${
-                  dept.is_active
-                    ? 'border-slate-200/80 dark:border-white/10 bg-white/80 dark:bg-slate-900/70 hover:border-brand-500/40 hover:shadow-xl hover:shadow-brand-500/5'
-                    : 'border-slate-200/60 dark:border-white/5 bg-slate-50/50 dark:bg-slate-950/40 opacity-80'
-                } backdrop-blur-xl`}
-              >
-                {/* Top Status Ambient Gradient Line */}
-                <div
-                  className={`h-1.5 w-full bg-gradient-to-r ${
-                    dept.is_active
-                      ? 'from-brand-500 via-emerald-500 to-teal-400'
-                      : 'from-slate-400 to-slate-600 dark:from-slate-700 dark:to-slate-800'
-                  }`}
-                />
-
-                <div className="p-5 sm:p-6 space-y-4">
-                  {/* Card Header: Icon + Name + Status + Menu */}
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-brand-500/15 to-purple-500/15 text-brand-600 dark:text-brand-400 border border-brand-500/25 flex items-center justify-center font-black text-sm shadow-inner flex-shrink-0">
-                        {dept.name.charAt(0).toUpperCase()}
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <h3 className="text-base font-black text-slate-900 dark:text-white tracking-tight truncate group-hover:text-brand-600 dark:group-hover:text-brand-400 transition-colors">
-                            {dept.name}
-                          </h3>
-                          {isSuperAdmin && (
-                            <button
-                              onClick={() => openEditDept(dept)}
-                              className="opacity-0 group-hover:opacity-100 p-1 rounded-lg text-slate-400 hover:text-brand-600 transition-all"
-                              title="Rename Department"
-                            >
-                              <Edit2 className="w-3 h-3" />
-                            </button>
-                          )}
-                        </div>
-                        <p className="text-[11px] font-medium text-slate-400 flex items-center gap-1.5 mt-0.5">
-                          <span>Unit #{dept.id}</span>
-                          <span>•</span>
-                          <span>{dept.service_count || 0} services registered</span>
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 flex-shrink-0">
-                      {/* Active Status Toggle Pill */}
-                      <button
-                        onClick={() => isSuperAdmin && handleToggleDeptActive(dept)}
-                        disabled={!isSuperAdmin}
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider transition-all ${
-                          dept.is_active
-                            ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20 hover:bg-emerald-500/20'
-                            : 'bg-rose-500/10 text-rose-700 dark:text-rose-400 border border-rose-500/20 hover:bg-rose-500/20'
-                        } ${isSuperAdmin ? 'cursor-pointer' : 'cursor-default'}`}
-                        title={isSuperAdmin ? 'Click to toggle status' : undefined}
-                      >
-                        <span className={`w-1.5 h-1.5 rounded-full ${dept.is_active ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'}`} />
-                        {dept.is_active ? 'Active' : 'Inactive'}
-                      </button>
-
-                      {/* Context Menu Button */}
-                      <button
-                        type="button"
-                        data-actions-trigger="true"
-                        onClick={e => {
-                          e.stopPropagation();
-                          const btn = e.currentTarget;
-                          setMenuAnchor(prev => {
-                            if (prev?.dept?.id === dept.id) return null;
-                            const rect = btn.getBoundingClientRect();
-                            return {
-                              dept,
-                              top: rect.bottom + 6,
-                              right: Math.max(10, window.innerWidth - rect.right),
-                            };
-                          });
-                        }}
-                        className="p-1.5 rounded-xl border border-slate-200/80 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10 text-slate-500 dark:text-slate-400 transition-colors"
-                      >
-                        <MoreVertical className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Department Leadership Banner */}
-                  <div className="p-3 rounded-2xl bg-slate-100/70 dark:bg-slate-950/40 border border-slate-200/60 dark:border-white/5 flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      {deptAdmins.length > 0 ? (
-                        <>
-                          <div
-                            className="w-8 h-8 rounded-xl flex items-center justify-center text-[10px] font-black text-white flex-shrink-0 shadow-xs ring-2 ring-white dark:ring-slate-900"
-                            style={{ background: deptAdmins[0].avatar_color || '#4f91a8' }}
-                          >
-                            {getInitials(deptAdmins[0].full_name)}
-                          </div>
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <Crown className="w-3 h-3 text-amber-500 flex-shrink-0" />
-                              <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                                {deptAdmins[0].full_name}
-                              </p>
-                            </div>
-                            <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                              Department Admin {deptAdmins.length > 1 ? `(+${deptAdmins.length - 1})` : ''}
-                            </p>
-                          </div>
-                        </>
-                      ) : (
-                        <div className="flex items-center gap-2 text-slate-400 dark:text-slate-500 text-xs">
-                          <Shield className="w-4 h-4 text-slate-400 opacity-60" />
-                          <span className="italic text-[11px]">No assigned admin</span>
-                        </div>
-                      )}
-                    </div>
-
-                    {isSuperAdmin && (
-                      <button
-                        onClick={() => openAddAdmin(dept.id)}
-                        className="text-[10px] font-bold px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 hover:border-brand-500 text-slate-700 dark:text-slate-300 hover:text-brand-600 transition-colors flex-shrink-0"
-                      >
-                        {deptAdmins.length > 0 ? '+ Add Admin' : '+ Assign'}
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Team Avatars Cluster & Capacity Meter */}
-                  <div className="flex items-center justify-between gap-3 pt-1">
-                    <div className="flex items-center gap-1">
-                      <div className="flex -space-x-2 overflow-hidden py-1">
-                        {deptUsers.slice(0, 4).map(u => (
-                          <div
-                            key={u.id}
-                            title={`${u.full_name} (${u.role})`}
-                            className="w-7 h-7 rounded-full flex items-center justify-center text-[9px] font-black text-white ring-2 ring-white dark:ring-slate-900 shadow-xs"
-                            style={{ background: u.avatar_color || '#3b82f6' }}
-                          >
-                            {getInitials(u.full_name)}
-                          </div>
-                        ))}
-                        {deptUsers.length > 4 && (
-                          <div className="w-7 h-7 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[9px] font-bold flex items-center justify-center ring-2 ring-white dark:ring-slate-900">
-                            +{deptUsers.length - 4}
-                          </div>
-                        )}
-                      </div>
-                      <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 ml-1.5">
-                        {deptUsers.length} member{deptUsers.length === 1 ? '' : 's'}
-                      </span>
-                    </div>
-
-                    <div className="text-[11px] font-bold text-slate-600 dark:text-slate-300 px-2.5 py-1 rounded-lg bg-slate-100/70 dark:bg-white/5 border border-slate-200/50 dark:border-white/5 flex items-center gap-1">
-                      <Tag className="w-3 h-3 text-brand-500" />
-                      <span>{dept.service_count || 0} Service Units</span>
-                    </div>
-                  </div>
-
-                  {/* Expandable Services Drawer */}
-                  {isExpanded && (
-                    <div className="pt-3 border-t border-slate-200/60 dark:border-white/10 space-y-3 animate-fade-in">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[11px] font-black uppercase tracking-wider text-slate-500">Service Ecosystem</span>
-                        <button
-                          onClick={() => setAddServiceFor(dept.id)}
-                          className="text-[10px] font-bold text-brand-600 dark:text-brand-400 hover:underline flex items-center gap-1"
-                        >
-                          <Plus className="w-3 h-3" /> Add Service
-                        </button>
-                      </div>
-
-                      {servicesLoading[dept.id] ? (
-                        <div className="flex items-center justify-center py-4 text-slate-400">
-                          <Loader2 className="w-4 h-4 animate-spin mr-2" />
-                          <span className="text-xs">Loading services…</span>
-                        </div>
-                      ) : (services[dept.id]?.length ?? 0) === 0 ? (
-                        <div className="text-center py-4 bg-slate-100/50 dark:bg-slate-950/30 rounded-xl p-3">
-                          <p className="text-xs text-slate-400">No services configured yet.</p>
-                        </div>
-                      ) : (
-                        <div className="space-y-2 max-h-48 overflow-y-auto custom-scrollbar pr-1">
-                          {services[dept.id].map(svc => {
-                            const svcUsers = usersByCategory[svc.id] || [];
-                            return (
-                              <div
-                                key={svc.id}
-                                className="p-2.5 rounded-xl bg-white dark:bg-slate-950/60 border border-slate-200/60 dark:border-white/5 flex items-center justify-between gap-2 shadow-xs"
-                              >
-                                <div className="min-w-0">
-                                  <p className="text-xs font-bold text-slate-900 dark:text-white truncate">{svc.name}</p>
-                                  <p className="text-[10px] text-slate-400">{svcUsers.length} assigned member{svcUsers.length === 1 ? '' : 's'}</p>
-                                </div>
-                                <div className="flex items-center gap-1.5">
-                                  <button
-                                    onClick={() => setAddRenewalFor({ departmentId: dept.id, categoryId: svc.id })}
-                                    className="p-1 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20 text-[10px] font-bold flex items-center gap-1 px-2"
-                                    title="Add Renewal Record"
-                                  >
-                                    <FilePlus className="w-3 h-3" /> Record
-                                  </button>
-                                  <button
-                                    onClick={() => openAddUser(dept.id, svc)}
-                                    className="p-1 rounded bg-brand-500/10 text-brand-600 dark:text-brand-400 hover:bg-brand-500/20 text-[10px] font-bold flex items-center gap-1 px-2"
-                                    title="Add Member"
-                                  >
-                                    <Plus className="w-3 h-3" /> Member
-                                  </button>
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {/* Card Footer Bar */}
-                <div className="px-5 py-3 bg-slate-50/70 dark:bg-white/[0.02] border-t border-slate-200/60 dark:border-white/5 flex items-center justify-between gap-3">
-                  <button
-                    onClick={() => toggleExpand(dept)}
-                    className="text-xs font-bold text-brand-600 dark:text-brand-400 hover:text-brand-700 flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <span>{isExpanded ? 'Hide Ecosystem' : 'Inspect Ecosystem'}</span>
-                    <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${isExpanded ? 'rotate-180' : ''}`} />
-                  </button>
-
-                  <button
-                    onClick={() => {
-                      setSelectedDeptId(dept.id);
-                      handleSetViewMode('split');
-                    }}
-                    className="text-[11px] font-bold px-3 py-1.5 rounded-xl bg-slate-200/60 dark:bg-white/10 hover:bg-brand-500 hover:text-white dark:hover:bg-brand-500 transition-all flex items-center gap-1"
-                  >
-                    <span>Command Deck</span>
-                    <ArrowRight className="w-3 h-3" />
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
       ) : viewMode === 'split' ? (
-        /* ── VIEW 2: COMMAND CONSOLE (Master-Detail Split Pane) ── */
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          {/* Left Column: Department Fleet Navigator (4 Cols) */}
-          <div className="lg:col-span-4 rounded-3xl border border-slate-200/80 dark:border-white/10 bg-white/80 dark:bg-slate-900/70 backdrop-blur-xl p-4 shadow-sm space-y-2.5 max-h-[750px] overflow-y-auto custom-scrollbar">
-            <div className="px-2 py-1 flex items-center justify-between border-b border-slate-200/60 dark:border-white/5 pb-2.5">
-              <span className="text-[11px] font-black uppercase tracking-wider text-slate-500">Fleet Units ({filteredDepartments.length})</span>
-              <span className="text-[10px] text-brand-500 font-bold">Select to Inspect</span>
+        /* ── SPLIT CONSOLE VIEW ── */
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Left Column: Department Roster List (4 cols) */}
+          <div className="lg:col-span-4 space-y-3">
+            <div className="flex items-center justify-between px-1">
+              <span className="text-[11px] font-black uppercase tracking-wider text-slate-400">
+                Fleet Units ({filteredDepartments.length})
+              </span>
+              <span className="text-[10px] text-slate-400">Select to inspect</span>
             </div>
 
-            {filteredDepartments.map(dept => {
-              const isSelected = activeSelectedDept?.id === dept.id;
-              const deptAdmins = deptAdminsByDept[dept.id] || [];
+            <div className="space-y-2.5 max-h-[calc(100vh-280px)] overflow-y-auto pr-1">
+              {filteredDepartments.map(dept => {
+                const isSelected = activeSelectedDept?.id === dept.id;
+                const adminList = deptAdminsByDept[dept.id] || [];
+                const primaryAdmin = adminList[0];
 
-              return (
-                <div
-                  key={dept.id}
-                  onClick={() => setSelectedDeptId(dept.id)}
-                  className={`p-3.5 rounded-2xl border transition-all cursor-pointer flex items-center justify-between gap-3 ${
-                    isSelected
-                      ? 'border-brand-500 bg-brand-50/70 dark:bg-brand-950/40 shadow-md shadow-brand-500/10 ring-1 ring-brand-500/30'
-                      : 'border-slate-200/60 dark:border-white/5 bg-white/60 dark:bg-slate-950/30 hover:border-slate-300 dark:hover:border-white/15'
-                  }`}
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      className={`w-9 h-9 rounded-xl flex items-center justify-center font-black text-xs flex-shrink-0 transition-colors ${
-                        isSelected
-                          ? 'bg-brand-500 text-white shadow-xs'
-                          : 'bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-300'
-                      }`}
-                    >
-                      {dept.name.charAt(0).toUpperCase()}
+                return (
+                  <div
+                    key={dept.id}
+                    onClick={() => setSelectedDeptId(dept.id)}
+                    className={`p-4 rounded-2xl border transition-all duration-200 cursor-pointer text-left relative group ${
+                      isSelected
+                        ? 'bg-white dark:bg-slate-900 border-indigo-500 shadow-md shadow-indigo-500/10 ring-2 ring-indigo-500/20'
+                        : 'bg-white/60 dark:bg-slate-900/40 border-slate-200/80 dark:border-white/5 hover:border-slate-300 dark:hover:border-white/15 hover:bg-white/90'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <div
+                          className={`w-10 h-10 rounded-xl font-black text-sm flex items-center justify-center border shadow-xs ${
+                            isSelected
+                              ? 'bg-indigo-600 text-white border-indigo-500'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-white/10'
+                          }`}
+                        >
+                          {getInitials(dept.name)}
+                        </div>
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <h3 className="text-sm font-black text-slate-900 dark:text-white leading-tight">
+                              {dept.name}
+                            </h3>
+                            <span
+                              className={`w-2 h-2 rounded-full ${
+                                dept.is_active ? 'bg-emerald-500' : 'bg-slate-400'
+                              }`}
+                            />
+                          </div>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                            {dept.service_count} services • {dept.user_count} users
+                          </p>
+                        </div>
+                      </div>
+
+                      <ChevronRight
+                        className={`w-4 h-4 transition-transform ${
+                          isSelected ? 'text-indigo-600 rotate-90 lg:rotate-0' : 'text-slate-300 group-hover:text-slate-500'
+                        }`}
+                      />
                     </div>
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-slate-900 dark:text-white truncate">{dept.name}</p>
-                      <p className="text-[10px] text-slate-400 mt-0.5">
-                        {dept.service_count || 0} services • {dept.user_count || 0} users
-                      </p>
+
+                    {/* Department Admin Lead Chip */}
+                    <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-white/5 flex items-center justify-between text-[11px]">
+                      <div className="flex items-center gap-1.5 truncate">
+                        <Shield className="w-3 h-3 text-indigo-500 flex-shrink-0" />
+                        <span className="text-slate-400">Admin:</span>
+                        <span className="font-semibold text-slate-700 dark:text-slate-300 truncate">
+                          {primaryAdmin ? primaryAdmin.full_name : 'No Admin Assigned'}
+                        </span>
+                      </div>
+                      <span className="text-[10px] text-slate-400 font-mono">#{dept.id}</span>
                     </div>
                   </div>
-
-                  <div className="flex items-center gap-1.5 flex-shrink-0">
-                    <span className={`w-2 h-2 rounded-full ${dept.is_active ? 'bg-emerald-500' : 'bg-rose-500'}`} />
-                    <ChevronRight className={`w-4 h-4 ${isSelected ? 'text-brand-500' : 'text-slate-400'}`} />
-                  </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
 
-          {/* Right Column: Active Department Detail Deck (8 Cols) */}
-          <div className="lg:col-span-8 space-y-5">
+          {/* Right Column: Detailed Department Inspector Console (8 cols) */}
+          <div className="lg:col-span-8 bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl border border-slate-200/80 dark:border-white/10 rounded-3xl p-6 shadow-xl space-y-6">
             {activeSelectedDept ? (
-              <div className="rounded-3xl border border-slate-200/80 dark:border-white/10 bg-white/80 dark:bg-slate-900/70 backdrop-blur-xl p-6 sm:p-7 shadow-sm space-y-6">
-                {/* Active Dept Header */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-slate-200/60 dark:border-white/10">
+              <>
+                {/* Header of Active Department */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-200/60 dark:border-white/10">
                   <div className="flex items-center gap-4">
-                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-brand-500 to-indigo-600 text-white font-black text-xl flex items-center justify-center shadow-lg shadow-brand-500/25">
-                      {activeSelectedDept.name.charAt(0).toUpperCase()}
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-indigo-600 to-violet-500 text-white font-black text-xl flex items-center justify-center shadow-lg shadow-indigo-500/25">
+                      {getInitials(activeSelectedDept.name)}
                     </div>
                     <div>
                       <div className="flex items-center gap-2.5 flex-wrap">
-                        <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight">
+                        <h2 className="text-xl sm:text-2xl font-black text-slate-950 dark:text-white">
                           {activeSelectedDept.name}
                         </h2>
-                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
-                          activeSelectedDept.is_active
-                            ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20'
-                            : 'bg-rose-500/10 text-rose-700 dark:text-rose-400 border border-rose-500/20'
-                        }`}>
-                          <span className={`w-1.5 h-1.5 rounded-full ${activeSelectedDept.is_active ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'}`} />
-                          {activeSelectedDept.is_active ? 'Active Unit' : 'Inactive Unit'}
+                        <span
+                          className={`text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full border ${
+                            activeSelectedDept.is_active
+                              ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                              : 'bg-slate-500/10 text-slate-500 border-slate-500/20'
+                          }`}
+                        >
+                          {activeSelectedDept.is_active ? 'Active Fleet Unit' : 'Inactive'}
                         </span>
                       </div>
                       <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                        Division ID #{activeSelectedDept.id} • Created {new Date(activeSelectedDept.created_at || Date.now()).toLocaleDateString()}
+                        Division ID #{activeSelectedDept.id} • Created{' '}
+                        {new Date(activeSelectedDept.created_at).toLocaleDateString()}
                       </p>
                     </div>
                   </div>
 
-                  {/* Header Actions */}
+                  {/* Actions for this department */}
                   <div className="flex items-center gap-2 flex-wrap">
+                    {/* Add Service (Unlimited) */}
                     <button
-                      onClick={() => setAddServiceFor(activeSelectedDept.id)}
-                      className="btn-primary text-xs px-3.5 py-2 flex items-center gap-1.5"
+                      onClick={() => {
+                        setServiceForm({ name: '', group_name: '', assigned_user_id: '' });
+                        setAddServiceFor(activeSelectedDept.id);
+                      }}
+                      className="px-3 py-2 text-xs font-bold rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white shadow-sm flex items-center gap-1.5 transition-all"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>New Service</span>
                     </button>
+
+                    {/* Merge Services into Group */}
+                    <button
+                      onClick={() => {
+                        setMergeGroupName('');
+                        setMergeSelectedServiceIds([]);
+                        setMergeAssignedUserId('');
+                        setMergeModalOpen(true);
+                      }}
+                      className="px-3 py-2 text-xs font-bold rounded-xl bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-500/30 hover:bg-violet-100 flex items-center gap-1.5 transition-all"
+                    >
+                      <FolderKanban className="w-3.5 h-3.5" />
+                      <span>Merge into Group</span>
+                    </button>
+
+                    {/* Create Renewal Button */}
+                    <button
+                      onClick={() => setAddRenewalFor({ departmentId: activeSelectedDept.id })}
+                      className="px-3 py-2 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm flex items-center gap-1.5 transition-all"
+                    >
+                      <FilePlus className="w-3.5 h-3.5" />
+                      <span>Create Renewal</span>
+                    </button>
+
+                    {/* Context menu for edit/deactivate */}
                     {isSuperAdmin && (
                       <button
-                        onClick={() => openAddAdmin(activeSelectedDept.id)}
-                        className="btn-secondary text-xs px-3 py-2 flex items-center gap-1.5"
+                        onClick={(e) => {
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          setMenuAnchor({ top: rect.bottom + 6, right: window.innerWidth - rect.right, dept: activeSelectedDept });
+                        }}
+                        className="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400"
                       >
-                        <ShieldCheck className="w-3.5 h-3.5 text-amber-500" />
-                        <span>Assign Admin</span>
+                        <MoreVertical className="w-4 h-4" />
                       </button>
                     )}
                   </div>
                 </div>
 
-                {/* Sub-tabs: Services vs Admins */}
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between gap-3 flex-wrap">
-                    <div className="flex items-center gap-2 p-1 rounded-xl bg-slate-100/70 dark:bg-slate-950/60 border border-slate-200/60 dark:border-white/5">
-                      <button
-                        onClick={() => setDeptTab(p => ({ ...p, [activeSelectedDept.id]: 'services' }))}
-                        className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-2 ${
-                          (deptTab[activeSelectedDept.id] || 'services') === 'services'
-                            ? 'bg-white text-slate-900 dark:bg-slate-800 dark:text-white shadow-xs'
-                            : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                      >
-                        <Tag className="w-3.5 h-3.5 text-brand-500" />
-                        <span>Services & Products</span>
-                        <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-slate-200 dark:bg-white/10">
-                          {activeSelectedDept.service_count || 0}
-                        </span>
-                      </button>
+                {/* Sub-Navigation Tabs */}
+                <div className="flex items-center justify-between border-b border-slate-200/60 dark:border-white/10 pb-2">
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => setDeptTab(p => ({ ...p, [activeSelectedDept.id]: 'services' }))}
+                      className={`px-4 py-2 rounded-xl text-xs font-black transition-all flex items-center gap-2 ${
+                        (deptTab[activeSelectedDept.id] || 'services') === 'services'
+                          ? 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20'
+                          : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      <Tag className="w-3.5 h-3.5" />
+                      <span>Services & Groups ({activeDepartmentServices.length})</span>
+                    </button>
 
-                      <button
-                        onClick={() => setDeptTab(p => ({ ...p, [activeSelectedDept.id]: 'admins' }))}
-                        className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-2 ${
-                          deptTab[activeSelectedDept.id] === 'admins'
-                            ? 'bg-white text-slate-900 dark:bg-slate-800 dark:text-white shadow-xs'
-                            : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                      >
-                        <ShieldCheck className="w-3.5 h-3.5 text-amber-500" />
-                        <span>Leadership & Admins</span>
-                        <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-slate-200 dark:bg-white/10">
-                          {(deptAdminsByDept[activeSelectedDept.id] || []).length}
-                        </span>
-                      </button>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      {/* Services Navigation / Scroll Controls */}
-                      {(deptTab[activeSelectedDept.id] || 'services') === 'services' && (services[activeSelectedDept.id]?.length || 0) > 4 && (
-                        <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-950/60 p-1 rounded-xl border border-slate-200/60 dark:border-white/5">
-                          <button
-                            type="button"
-                            onClick={() => scrollServices('up')}
-                            className="p-1 rounded-lg hover:bg-white dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors"
-                            title="Scroll services up"
-                          >
-                            <ChevronUp className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => scrollServices('down')}
-                            className="p-1 rounded-lg hover:bg-white dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors"
-                            title="Scroll services down"
-                          >
-                            <ChevronDown className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setIsServicesExpanded(p => !p)}
-                            className="px-2 py-0.5 rounded-lg text-[10px] font-bold hover:bg-white dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors border-l border-slate-200 dark:border-white/10 ml-0.5 pl-2"
-                            title={isServicesExpanded ? "Lock to 2-3 rows scrollable" : "Expand all rows"}
-                          >
-                            {isServicesExpanded ? 'Compact (3 Rows)' : 'Expand All'}
-                          </button>
-                        </div>
-                      )}
-
-                      <button
-                        onClick={() => setAddRenewalFor({ departmentId: activeSelectedDept.id })}
-                        className="text-xs font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/20 px-3 py-1.5 rounded-xl transition-colors flex items-center gap-1.5"
-                      >
-                        <FilePlus className="w-3.5 h-3.5" />
-                        <span>Create Renewal</span>
-                      </button>
-                    </div>
+                    <button
+                      onClick={() => setDeptTab(p => ({ ...p, [activeSelectedDept.id]: 'admins' }))}
+                      className={`px-4 py-2 rounded-xl text-xs font-black transition-all flex items-center gap-2 ${
+                        deptTab[activeSelectedDept.id] === 'admins'
+                          ? 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20'
+                          : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      <UsersIcon className="w-3.5 h-3.5" />
+                      <span>Team Roster ({usersByDept[activeSelectedDept.id]?.length || 0})</span>
+                    </button>
                   </div>
 
-                  {/* Tab 1 Content: Services Grid */}
+                  {/* Filter services within department */}
                   {(deptTab[activeSelectedDept.id] || 'services') === 'services' && (
-                    <div>
-                      {servicesLoading[activeSelectedDept.id] ? (
-                        <div className="flex flex-col items-center justify-center py-12 text-slate-400">
-                          <Loader2 className="w-6 h-6 animate-spin text-brand-500 mb-2" />
-                          <p className="text-xs font-semibold">Retrieving service hierarchy…</p>
-                        </div>
-                      ) : (services[activeSelectedDept.id]?.length ?? 0) === 0 ? (
-                        <div className="py-12 text-center rounded-2xl bg-slate-50/50 dark:bg-slate-950/30 border border-slate-200/60 dark:border-white/5 p-6">
-                          <EmptyState
-                            icon={Tag}
-                            title="No services in this department"
-                            description="Add service offerings to organize renewal timelines and team permissions."
-                            compact
-                            action={
-                              <button
-                                onClick={() => setAddServiceFor(activeSelectedDept.id)}
-                                className="btn-primary text-xs px-4 py-2 mt-3 flex items-center gap-1.5 mx-auto"
-                              >
-                                <Plus className="w-4 h-4" />
-                                <span>Add Service</span>
-                              </button>
-                            }
-                          />
-                        </div>
-                      ) : (
-                        <div className="space-y-3">
-                          <div
-                            ref={servicesScrollRef}
-                            className={`rounded-2xl transition-all ${
-                              isServicesExpanded
-                                ? 'max-h-none'
-                                : 'max-h-[390px] overflow-y-auto custom-scrollbar pr-1.5'
-                            }`}
-                          >
+                    <div className="relative w-48 hidden sm:block">
+                      <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                      <input
+                        type="text"
+                        value={serviceFilterQuery}
+                        onChange={e => setServiceFilterQuery(e.target.value)}
+                        placeholder="Filter services..."
+                        className="w-full pl-8 pr-3 py-1 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 focus:outline-none"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* ── TAB 1: Services & Service Groups ── */}
+                {(deptTab[activeSelectedDept.id] || 'services') === 'services' && (
+                  <div className="space-y-6">
+                    {servicesLoading[activeSelectedDept.id] ? (
+                      <div className="flex flex-col items-center justify-center py-12 text-slate-400">
+                        <Loader2 className="w-6 h-6 animate-spin text-indigo-500 mb-2" />
+                        <p className="text-xs font-semibold">Loading services...</p>
+                      </div>
+                    ) : activeDepartmentServices.length === 0 ? (
+                      <div className="py-12 text-center rounded-2xl bg-slate-50/50 dark:bg-slate-950/30 border border-slate-200/60 dark:border-white/5 p-6">
+                        <EmptyState
+                          icon={Tag}
+                          title="No services in this department"
+                          description="Adding services is unlimited. Register services and group them with dedicated lead users."
+                          compact
+                          action={
+                            <button
+                              onClick={() => {
+                                setServiceForm({ name: '', group_name: '', assigned_user_id: '' });
+                                setAddServiceFor(activeSelectedDept.id);
+                              }}
+                              className="mt-3 px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-bold hover:bg-indigo-500 shadow-sm"
+                            >
+                              Add First Service
+                            </button>
+                          }
+                        />
+                      </div>
+                    ) : (
+                      <>
+                        {/* 1. Grouped Services Section */}
+                        {Object.keys(serviceGroups.groups).length > 0 && (
+                          <div className="space-y-4">
+                            <h3 className="text-xs font-black uppercase tracking-wider text-slate-400 flex items-center gap-2">
+                              <FolderKanban className="w-4 h-4 text-violet-500" />
+                              <span>Merged Service Groups</span>
+                            </h3>
+
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                              {services[activeSelectedDept.id].map(svc => {
-                                const svcUsers = usersByCategory[svc.id] || [];
+                              {Object.entries(serviceGroups.groups).map(([groupName, groupServices]) => {
                                 return (
                                   <div
-                                    key={svc.id}
-                                    className="rounded-2xl border border-slate-200/80 dark:border-white/10 bg-white/70 dark:bg-slate-950/40 p-4 flex flex-col justify-between space-y-3 shadow-xs hover:border-brand-500/30 transition-all"
+                                    key={groupName}
+                                    className="p-4 rounded-2xl bg-gradient-to-br from-violet-50/80 to-indigo-50/50 dark:from-slate-800/60 dark:to-slate-900/60 border border-violet-200/70 dark:border-violet-500/20 shadow-xs space-y-3"
                                   >
                                     <div className="flex items-start justify-between gap-2">
-                                      <div className="min-w-0">
+                                      <div>
                                         <div className="flex items-center gap-2">
-                                          <Tag className="w-4 h-4 text-brand-500 flex-shrink-0" />
-                                          <h4 className="text-sm font-bold text-slate-900 dark:text-white truncate">{svc.name}</h4>
+                                          <span className="p-1.5 rounded-lg bg-violet-500/10 text-violet-600 dark:text-violet-400">
+                                            <FolderPlus className="w-4 h-4" />
+                                          </span>
+                                          <h4 className="text-sm font-black text-slate-900 dark:text-white">
+                                            {groupName}
+                                          </h4>
                                         </div>
-                                        <p className="text-[11px] text-slate-400 mt-1">
-                                          {svcUsers.length} assigned member{svcUsers.length === 1 ? '' : 's'}
-                                        </p>
+                                        <span className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 inline-block">
+                                          {groupServices.length} merged services
+                                        </span>
                                       </div>
 
-                                      <div className="flex items-center gap-1">
-                                        <button
-                                          onClick={() => setAddRenewalFor({ departmentId: activeSelectedDept.id, categoryId: svc.id })}
-                                          className="p-1 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20 text-[10px] font-bold px-2 flex items-center gap-1"
-                                          title="New Renewal"
-                                        >
-                                          <FilePlus className="w-3 h-3" /> Record
-                                        </button>
-                                        <button
-                                          onClick={() => openAddUser(activeSelectedDept.id, svc)}
-                                          className="p-1 rounded bg-brand-500/10 text-brand-600 dark:text-brand-400 hover:bg-brand-500/20 text-[10px] font-bold px-2 flex items-center gap-1"
-                                          title="Add Member"
-                                        >
-                                          <Plus className="w-3 h-3" /> User
-                                        </button>
-                                      </div>
                                     </div>
 
-                                    {/* Assigned Users List */}
-                                    <div className="pt-2 border-t border-slate-100 dark:border-white/5 space-y-1.5">
-                                      {svcUsers.length === 0 ? (
-                                        <p className="text-[10px] text-slate-400 italic">No operators assigned to this category.</p>
-                                      ) : (
-                                        svcUsers.map(u => (
-                                          <PersonRow
-                                            key={u.id}
-                                            person={u}
-                                            onRemove={handleRemovePerson}
-                                            removing={removingUserId === u.id}
-                                            disableRemove={u.id === user?.id}
-                                          />
-                                        ))
-                                      )}
+                                    {/* Services inside this group */}
+                                    <div className="space-y-1.5 pt-1">
+                                      {groupServices.map(s => (
+                                        <div
+                                          key={s.id}
+                                          className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/60 dark:border-white/5 flex items-center justify-between text-xs"
+                                        >
+                                          <div className="flex items-center gap-2">
+                                            <span
+                                              className={`w-2 h-2 rounded-full ${
+                                                s.is_active ? 'bg-emerald-500' : 'bg-slate-300'
+                                              }`}
+                                            />
+                                            <span className="font-bold text-slate-800 dark:text-slate-200">
+                                              {s.name}
+                                            </span>
+                                          </div>
+
+                                          <div className="flex items-center gap-2">
+                                            <span className="text-[11px] text-slate-400 font-mono">
+                                              {s.renewal_count || 0} renewals
+                                            </span>
+                                            <button
+                                              onClick={() =>
+                                                setAddRenewalFor({
+                                                  departmentId: activeSelectedDept.id,
+                                                  categoryId: s.id
+                                                })
+                                              }
+                                              className="p-1 rounded-lg text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
+                                              title="Create Renewal for this service"
+                                            >
+                                              <FilePlus className="w-3.5 h-3.5" />
+                                            </button>
+                                          </div>
+                                        </div>
+                                      ))}
                                     </div>
                                   </div>
                                 );
                               })}
                             </div>
                           </div>
+                        )}
 
-                          {/* Footer hint & scroll actions when more than 4 services */}
-                          {(services[activeSelectedDept.id]?.length || 0) > 4 && !isServicesExpanded && (
-                            <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50/80 dark:bg-slate-950/40 border border-slate-200/60 dark:border-white/5 text-xs text-slate-500 dark:text-slate-400">
-                              <div className="flex items-center gap-2">
-                                <span className="w-1.5 h-1.5 rounded-full bg-brand-500 animate-pulse" />
-                                <span className="text-[11px] font-medium">
-                                  Showing 2–3 rows of {services[activeSelectedDept.id].length} services • Scroll container to view all
-                                </span>
-                              </div>
-                              <div className="flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => scrollServices('up')}
-                                  className="p-1 rounded-lg hover:bg-white dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors shadow-2xs"
-                                  title="Scroll Up"
-                                >
-                                  <ChevronUp className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => scrollServices('down')}
-                                  className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-bold transition-all shadow-xs flex items-center gap-1 border border-slate-200/60 dark:border-white/5"
-                                  title="Scroll down"
-                                >
-                                  <span>Scroll More</span>
-                                  <ChevronDown className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  )}
+                        {/* 2. Individual / Ungrouped Services */}
+                        <div className="space-y-3">
+                          <h3 className="text-xs font-black uppercase tracking-wider text-slate-400 flex items-center gap-2">
+                            <Tag className="w-4 h-4 text-indigo-500" />
+                            <span>Individual Services ({serviceGroups.ungrouped.length})</span>
+                          </h3>
 
-                  {/* Tab 2 Content: Leadership & Admins */}
-                  {deptTab[activeSelectedDept.id] === 'admins' && (
-                    <div className="space-y-3">
-                      {(deptAdminsByDept[activeSelectedDept.id] || []).length === 0 ? (
-                        <div className="text-center py-10 rounded-2xl bg-slate-50/50 dark:bg-slate-950/30 border border-slate-200/60 dark:border-white/5 p-6">
-                          <p className="text-xs text-slate-500 dark:text-slate-400">No designated administrators assigned to this department yet.</p>
-                          {isSuperAdmin && (
-                            <button
-                              onClick={() => openAddAdmin(activeSelectedDept.id)}
-                              className="btn-primary text-xs px-4 py-2 mt-3 flex items-center gap-1.5 mx-auto"
-                            >
-                              <ShieldCheck className="w-4 h-4" />
-                              <span>Assign Department Admin</span>
-                            </button>
-                          )}
-                        </div>
-                      ) : (
-                        <div className="max-h-[390px] overflow-y-auto custom-scrollbar pr-1.5">
-                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                            {deptAdminsByDept[activeSelectedDept.id].map(adm => (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                            {serviceGroups.ungrouped.map(s => (
                               <div
-                                key={adm.id}
-                                className="p-3.5 rounded-2xl border border-slate-200/80 dark:border-white/10 bg-white/70 dark:bg-slate-950/40 flex items-center justify-between gap-3 shadow-xs"
+                                key={s.id}
+                                className="p-4 rounded-2xl bg-slate-50/70 dark:bg-slate-800/40 border border-slate-200/70 dark:border-white/10 hover:border-indigo-500/30 transition-all space-y-3 group"
                               >
-                                <div className="flex items-center gap-3 min-w-0">
-                                  <div
-                                    className="w-9 h-9 rounded-xl flex items-center justify-center font-black text-white text-xs ring-2 ring-white dark:ring-slate-900 shadow-xs flex-shrink-0"
-                                    style={{ background: adm.avatar_color || '#d97706' }}
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="flex items-center gap-2.5">
+                                    <div className="p-2 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
+                                      <Tag className="w-4 h-4" />
+                                    </div>
+                                    <div>
+                                      <h4 className="text-sm font-black text-slate-900 dark:text-white">
+                                        {s.name}
+                                      </h4>
+                                      <span className="text-[10px] font-mono text-slate-400">
+                                        {s.renewal_count || 0} renewals • {s.user_count || 0} users
+                                      </span>
+                                    </div>
+                                  </div>
+
+                                  <span
+                                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                      s.is_active
+                                        ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                                        : 'bg-slate-500/10 text-slate-400'
+                                    }`}
                                   >
-                                    {getInitials(adm.full_name)}
-                                  </div>
-                                  <div className="min-w-0">
-                                    <p className="text-xs font-bold text-slate-900 dark:text-white truncate">{adm.full_name}</p>
-                                    <p className="text-[11px] text-slate-400 font-mono truncate">{adm.email}</p>
-                                  </div>
+                                    {s.is_active ? 'Active' : 'Inactive'}
+                                  </span>
                                 </div>
 
-                                <button
-                                  onClick={() => handleRemovePerson(adm)}
-                                  disabled={adm.id === user?.id || removingUserId === adm.id}
-                                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-500/10 transition-colors disabled:opacity-30"
-                                  title="Remove Admin"
-                                >
-                                  {removingUserId === adm.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
-                                </button>
+                                <div className="pt-2 border-t border-slate-200/60 dark:border-white/5 flex items-center justify-end text-[11px]">
+                                  <div className="flex items-center gap-1">
+                                    <button
+                                      onClick={() =>
+                                        setAddRenewalFor({
+                                          departmentId: activeSelectedDept.id,
+                                          categoryId: s.id
+                                        })
+                                      }
+                                      className="px-2 py-1 rounded-lg text-[10px] font-bold bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400 hover:bg-emerald-100"
+                                      title="Create Renewal"
+                                    >
+                                      + Renewal
+                                    </button>
+                                  </div>
+                                </div>
                               </div>
                             ))}
                           </div>
                         </div>
+                      </>
+                    )}
+                  </div>
+                )}
+
+                {/* ── TAB 2: Leadership & Team Roster ── */}
+                {deptTab[activeSelectedDept.id] === 'admins' && (
+                  <div className="space-y-6">
+                    {/* Primary Admin Showcase Card */}
+                    <div className="p-5 rounded-2xl bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-transparent border border-amber-500/20 space-y-4">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <ShieldCheck className="w-5 h-5 text-amber-500" />
+                          <h3 className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-wider">
+                            Department Leadership (Mandatory Admin)
+                          </h3>
+                        </div>
+                        <button
+                          onClick={() => openAddAdmin(activeSelectedDept.id)}
+                          className="px-3 py-1.5 text-xs font-bold rounded-xl bg-amber-600 hover:bg-amber-500 text-white shadow-xs transition-all"
+                        >
+                          Change / Assign Admin
+                        </button>
+                      </div>
+
+                      {deptAdminsByDept[activeSelectedDept.id]?.length > 0 ? (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          {deptAdminsByDept[activeSelectedDept.id].map(adm => (
+                            <div
+                              key={adm.id}
+                              className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-white/10 flex items-center justify-between shadow-xs"
+                            >
+                              <div className="flex items-center gap-3">
+                                <div
+                                  className="w-10 h-10 rounded-full flex items-center justify-center font-black text-sm text-white shadow-xs"
+                                  style={{ backgroundColor: adm.avatar_color || '#f59e0b' }}
+                                >
+                                  {getInitials(adm.full_name)}
+                                </div>
+                                <div>
+                                  <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+                                    {adm.full_name}
+                                  </h4>
+                                  <p className="text-xs text-slate-500 dark:text-slate-400">{adm.email}</p>
+                                </div>
+                              </div>
+                              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                                Dept Admin
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="p-4 rounded-xl bg-amber-50/50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-500/20 text-xs text-amber-700 dark:text-amber-300">
+                          ⚠️ No department admin currently assigned. Department admin is mandatory for operational authorization.
+                        </div>
                       )}
                     </div>
-                  )}
-                </div>
-              </div>
+
+                    {/* Team Members List */}
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between">
+                        <h4 className="text-xs font-black uppercase tracking-wider text-slate-400">
+                          Team Members Roster ({usersByDept[activeSelectedDept.id]?.length || 0})
+                        </h4>
+                        <span className="text-[11px] text-slate-400">
+                          Governed by plan seat quota
+                        </span>
+                      </div>
+
+                      {(!usersByDept[activeSelectedDept.id] || usersByDept[activeSelectedDept.id].length === 0) ? (
+                        <div className="p-8 rounded-2xl bg-slate-50/50 dark:bg-slate-800/20 border border-dashed border-slate-200 dark:border-white/10 text-center text-xs text-slate-400">
+                          No team members registered yet in this department. Users can be added per service offering.
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          {usersByDept[activeSelectedDept.id].map(u => (
+                            <div
+                              key={u.id}
+                              className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-white/10 flex items-center justify-between shadow-xs hover:border-slate-300 transition-all"
+                            >
+                              <div className="flex items-center gap-3 truncate">
+                                <div
+                                  className="w-9 h-9 rounded-full flex items-center justify-center font-black text-xs text-white shadow-xs flex-shrink-0"
+                                  style={{ backgroundColor: u.avatar_color || '#6366f1' }}
+                                >
+                                  {getInitials(u.full_name)}
+                                </div>
+                                <div className="truncate">
+                                  <h5 className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                                    {u.full_name}
+                                  </h5>
+                                  <p className="text-[11px] text-slate-400 truncate">{u.email}</p>
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-2 flex-shrink-0">
+                                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                                  {u.role}
+                                </span>
+                                {isSuperAdmin && u.id !== user?.id && (
+                                  <button
+                                    onClick={() => handleRemovePerson(u)}
+                                    className="p-1 rounded-lg text-slate-300 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30"
+                                    title="Remove user"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </>
             ) : null}
           </div>
         </div>
       ) : (
-        /* ── VIEW 3: DENSITY TABLE VIEW ── */
-        <div className="rounded-3xl border border-slate-200/80 dark:border-white/10 bg-white/80 dark:bg-slate-900/70 backdrop-blur-xl overflow-hidden shadow-sm">
-          <table className="w-full text-left text-xs border-collapse">
-            <thead>
-              <tr className="bg-slate-100/70 dark:bg-white/[0.03] text-slate-500 dark:text-slate-400 font-bold border-b border-slate-200/60 dark:border-white/5">
-                <th className="py-3 px-4 w-12 text-center">#</th>
-                <th className="py-3 px-4">Department</th>
-                <th className="py-3 px-4">Status</th>
-                <th className="py-3 px-4">Services</th>
-                <th className="py-3 px-4">Team Force</th>
-                <th className="py-3 px-4">Lead Admin</th>
-                <th className="py-3 px-4 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-white/5">
-              {filteredDepartments.map(dept => {
-                const deptAdmins = deptAdminsByDept[dept.id] || [];
-                return (
-                  <tr key={dept.id} className="hover:bg-slate-50/70 dark:hover:bg-white/[0.02] transition-colors">
-                    <td className="py-3.5 px-4 text-center font-mono text-slate-400">{dept.id}</td>
-                    <td className="py-3.5 px-4 font-bold text-slate-900 dark:text-white">
-                      <div className="flex items-center gap-2.5">
-                        <div className="w-7 h-7 rounded-lg bg-brand-500/10 text-brand-600 dark:text-brand-400 font-black flex items-center justify-center text-[10px]">
-                          {dept.name.charAt(0)}
-                        </div>
-                        <span>{dept.name}</span>
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                        dept.is_active ? 'bg-emerald-500/10 text-emerald-600' : 'bg-rose-500/10 text-rose-600'
-                      }`}>
-                        <span className={`w-1.5 h-1.5 rounded-full ${dept.is_active ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'}`} />
-                        {dept.is_active ? 'Active' : 'Inactive'}
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-4 font-semibold text-slate-700 dark:text-slate-300">
-                      {dept.service_count || 0} services
-                    </td>
-                    <td className="py-3.5 px-4 font-semibold text-slate-700 dark:text-slate-300">
-                      {dept.user_count || 0} members
-                    </td>
-                    <td className="py-3.5 px-4 text-slate-600 dark:text-slate-300">
-                      {deptAdmins.length > 0 ? deptAdmins[0].full_name : <span className="text-slate-400 italic">Unassigned</span>}
-                    </td>
-                    <td className="py-3.5 px-4 text-right">
-                      <button
-                        onClick={() => {
-                          setSelectedDeptId(dept.id);
-                          handleSetViewMode('split');
-                        }}
-                        className="text-xs font-bold text-brand-600 dark:text-brand-400 hover:underline inline-flex items-center gap-1"
-                      >
-                        <span>Manage</span>
-                        <ArrowRight className="w-3 h-3" />
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+        /* ── BENTO MATRIX VIEW (Full Grid) ── */
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {filteredDepartments.map(dept => {
+            const adminList = deptAdminsByDept[dept.id] || [];
+            const primaryAdmin = adminList[0];
+
+            return (
+              <div
+                key={dept.id}
+                className="bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl border border-slate-200/80 dark:border-white/10 rounded-3xl p-5 shadow-lg space-y-4 hover:shadow-xl transition-all relative group"
+              >
+                <div className="flex items-start justify-between">
+                  <div className="flex items-center gap-3">
+                    <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-indigo-600 to-violet-500 text-white font-black text-lg flex items-center justify-center shadow-md">
+                      {getInitials(dept.name)}
+                    </div>
+                    <div>
+                      <h3 className="text-base font-black text-slate-900 dark:text-white leading-tight">
+                        {dept.name}
+                      </h3>
+                      <p className="text-[11px] text-slate-400 mt-0.5">Division ID #{dept.id}</p>
+                    </div>
+                  </div>
+
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border ${
+                      dept.is_active
+                        ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                        : 'bg-slate-500/10 text-slate-400 border-slate-500/20'
+                    }`}
+                  >
+                    {dept.is_active ? 'Active' : 'Inactive'}
+                  </span>
+                </div>
+
+                {/* KPI metrics in Card */}
+                <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100 dark:border-white/5">
+                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 text-center">
+                    <span className="text-[10px] uppercase font-bold text-slate-400 block">Services</span>
+                    <span className="text-base font-black text-slate-900 dark:text-white">
+                      {dept.service_count}
+                    </span>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 text-center">
+                    <span className="text-[10px] uppercase font-bold text-slate-400 block">Users</span>
+                    <span className="text-base font-black text-slate-900 dark:text-white">
+                      {dept.user_count}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Mandatory Admin Info */}
+                <div className="p-3 rounded-xl bg-amber-500/5 border border-amber-500/15 flex items-center justify-between text-xs">
+                  <div className="flex items-center gap-2 truncate">
+                    <ShieldCheck className="w-4 h-4 text-amber-500 flex-shrink-0" />
+                    <span className="text-slate-500 dark:text-slate-400">Admin:</span>
+                    <span className="font-bold text-slate-800 dark:text-slate-200 truncate">
+                      {primaryAdmin ? primaryAdmin.full_name : 'Mandatory Admin Missing'}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Card Actions */}
+                <div className="pt-2 flex items-center gap-2">
+                  <button
+                    onClick={() => {
+                      setSelectedDeptId(dept.id);
+                      setViewMode('split');
+                    }}
+                    className="flex-1 py-2 text-xs font-bold rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950/40 dark:text-indigo-400 hover:bg-indigo-100 text-center transition-all"
+                  >
+                    Open Console
+                  </button>
+                  <button
+                    onClick={() => setAddRenewalFor({ departmentId: dept.id })}
+                    className="px-3 py-2 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs transition-all"
+                    title="Create Renewal"
+                  >
+                    <FilePlus className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
 
-      {/* ── MODALS (Polished Glassmorphism) ── */}
+      {/* ── 5. MODALS ── */}
 
-      {/* Add Department Modal */}
+      {/* CREATE DEPARTMENT MODAL (Mandatory Admin, Optional Users, Seat & Plan Quota Checked) */}
       {addDeptOpen && createPortal(
-        <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
           <div className="absolute inset-0 bg-black/60 backdrop-blur-md" onClick={() => setAddDeptOpen(false)} />
-          <div className="relative w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200/80 dark:border-white/15 overflow-hidden animate-in fade-in-50 zoom-in-95">
-            <div className="flex items-center justify-between px-6 py-4.5 border-b border-slate-200/60 dark:border-white/10">
+          <div className="relative w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200/80 dark:border-white/15 overflow-hidden animate-in fade-in-50 zoom-in-95 flex flex-col text-left">
+            <div className="flex items-center justify-between px-6 py-4.5 border-b border-slate-200/60 dark:border-white/10 flex-shrink-0">
               <div className="flex items-center gap-3">
-                <div className="p-2.5 rounded-2xl bg-brand-500/10 text-brand-600 dark:text-brand-400 border border-brand-500/20">
+                <div className="p-2.5 rounded-2xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
                   <Building2 className="w-5 h-5" />
                 </div>
                 <div>
                   <h3 className="text-base font-black text-slate-900 dark:text-white">Create Department</h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Establish a new divisional fleet unit.</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Plan Quota: {planQuota?.usage?.departments || 0} / {planQuota?.isUnlimitedDepartments ? '∞' : (planQuota?.plan?.maxDepartments || 1)} departments used
+                  </p>
                 </div>
               </div>
               <button onClick={() => setAddDeptOpen(false)} className="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 text-slate-400">
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <form onSubmit={handleAddDepartment} className="p-6 space-y-4">
+
+            <form onSubmit={handleAddDepartment} className="p-6 space-y-4 text-left">
               <div>
-                <label className="label">Department Name</label>
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                  Department Name <span className="text-red-500">*</span>
+                </label>
                 <input
                   type="text"
-                  value={deptName}
-                  onChange={e => setDeptName(e.target.value)}
-                  placeholder="e.g. Cloud Infrastructure"
-                  className="input-field mt-1"
-                  autoFocus
                   required
+                  value={deptForm.name}
+                  onChange={e => setDeptForm(p => ({ ...p, name: e.target.value }))}
+                  placeholder="e.g. Cloud Infrastructure, Marketing, Sales"
+                  className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 focus:ring-2 focus:ring-indigo-500/30 font-semibold"
+                  autoFocus
                 />
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5 leading-relaxed">
+                  Creates an organizational department unit. Team members and department admins can be added and assigned under <strong>User Management</strong>.
+                </p>
               </div>
-              <div className="flex gap-3 pt-2">
-                <button type="button" onClick={() => setAddDeptOpen(false)} className="btn-secondary flex-1 py-2.5">
+
+              {/* Form Buttons */}
+              <div className="flex gap-3 pt-3 border-t border-slate-200/60 dark:border-white/10">
+                <button
+                  type="button"
+                  onClick={() => setAddDeptOpen(false)}
+                  className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 flex-1"
+                >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={submittingDept}
-                  className="btn-primary flex-1 py-2.5 flex items-center justify-center gap-2"
+                  className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-lg shadow-indigo-500/25 flex-1 flex items-center justify-center gap-2"
                 >
                   {submittingDept && <Loader2 className="w-4 h-4 animate-spin" />}
-                  <span>{submittingDept ? 'Creating…' : 'Create Unit'}</span>
+                  <span>{submittingDept ? 'Creating…' : 'Create Department'}</span>
                 </button>
               </div>
             </form>
@@ -2234,48 +1601,94 @@ export default function Departments() {
         document.body
       )}
 
-      {/* Edit Department Modal */}
-      {editDept && createPortal(
-        <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/60 backdrop-blur-md" onClick={() => setEditDept(null)} />
-          <div className="relative w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200/80 dark:border-white/15 overflow-hidden animate-in fade-in-50 zoom-in-95">
+      {/* MERGE SERVICES INTO GROUP MODAL */}
+      {mergeModalOpen && activeSelectedDept && createPortal(
+        <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-black/60 backdrop-blur-md" onClick={() => setMergeModalOpen(false)} />
+          <div className="relative w-full max-w-lg bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200/80 dark:border-white/15 overflow-hidden animate-in fade-in-50 zoom-in-95 text-left">
             <div className="flex items-center justify-between px-6 py-4.5 border-b border-slate-200/60 dark:border-white/10">
               <div className="flex items-center gap-3">
-                <div className="p-2.5 rounded-2xl bg-brand-500/10 text-brand-600 dark:text-brand-400 border border-brand-500/20">
-                  <Edit2 className="w-5 h-5" />
+                <div className="p-2.5 rounded-2xl bg-violet-500/10 text-violet-600 dark:text-violet-400 border border-violet-500/20">
+                  <FolderKanban className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-base font-black text-slate-900 dark:text-white">Rename Department</h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Modify unit identification.</p>
+                  <h3 className="text-base font-black text-slate-900 dark:text-white">Merge Services into Group</h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Cluster multiple services together and assign a dedicated single user lead.
+                  </p>
                 </div>
               </div>
-              <button onClick={() => setEditDept(null)} className="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 text-slate-400">
+              <button onClick={() => setMergeModalOpen(false)} className="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 text-slate-400">
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <form onSubmit={handleEditDepartment} className="p-6 space-y-4">
+
+            <form onSubmit={handleMergeServices} className="p-6 space-y-4">
               <div>
-                <label className="label">Department Name</label>
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                  Group Name <span className="text-red-500">*</span>
+                </label>
                 <input
                   type="text"
-                  value={editDeptName}
-                  onChange={e => setEditDeptName(e.target.value)}
-                  className="input-field mt-1"
-                  autoFocus
                   required
+                  value={mergeGroupName}
+                  onChange={e => setMergeGroupName(e.target.value)}
+                  placeholder="e.g. Cloud Hosting & DevOps, SaaS Subscriptions"
+                  className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 font-medium"
                 />
               </div>
-              <div className="flex gap-3 pt-2">
-                <button type="button" onClick={() => setEditDept(null)} className="btn-secondary flex-1 py-2.5">
+
+              <div>
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                  Select Services to Merge <span className="text-red-500">*</span>
+                </label>
+                <div className="max-h-48 overflow-y-auto space-y-1.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10">
+                  {activeDepartmentServices.length === 0 ? (
+                    <p className="text-xs text-slate-400">No services available in this department.</p>
+                  ) : (
+                    activeDepartmentServices.map(s => {
+                      const isChecked = mergeSelectedServiceIds.includes(s.id);
+                      return (
+                        <label
+                          key={s.id}
+                          className="flex items-center gap-2.5 text-xs text-slate-800 dark:text-slate-200 p-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-700 cursor-pointer"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => {
+                              setMergeSelectedServiceIds(prev =>
+                                isChecked ? prev.filter(id => id !== s.id) : [...prev, s.id]
+                              );
+                            }}
+                            className="rounded border-slate-300 text-violet-600 focus:ring-violet-500"
+                          />
+                          <span className="font-semibold">{s.name}</span>
+                          {s.group_name && (
+                            <span className="text-[10px] text-slate-400">({s.group_name})</span>
+                          )}
+                        </label>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+
+              <div className="flex gap-3 pt-3 border-t border-slate-200/60 dark:border-white/10">
+                <button
+                  type="button"
+                  onClick={() => setMergeModalOpen(false)}
+                  className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 flex-1"
+                >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={submittingEditDept}
-                  className="btn-primary flex-1 py-2.5 flex items-center justify-center gap-2"
+                  disabled={submittingMerge}
+                  className="px-5 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold shadow-lg shadow-violet-500/25 flex-1 flex items-center justify-center gap-2"
                 >
-                  {submittingEditDept && <Loader2 className="w-4 h-4 animate-spin" />}
-                  <span>{submittingEditDept ? 'Saving…' : 'Save Changes'}</span>
+                  {submittingMerge && <Loader2 className="w-4 h-4 animate-spin" />}
+                  <span>{submittingMerge ? 'Merging…' : 'Merge into Group'}</span>
                 </button>
               </div>
             </form>
@@ -2284,49 +1697,72 @@ export default function Departments() {
         document.body
       )}
 
-      {/* Add Service Modal */}
+      {/* ADD SERVICE MODAL (Unlimited Services) */}
       {addServiceFor && createPortal(
-        <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
           <div className="absolute inset-0 bg-black/60 backdrop-blur-md" onClick={() => setAddServiceFor(null)} />
-          <div className="relative w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200/80 dark:border-white/15 overflow-hidden animate-in fade-in-50 zoom-in-95">
+          <div className="relative w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200/80 dark:border-white/15 overflow-hidden animate-in fade-in-50 zoom-in-95 text-left">
             <div className="flex items-center justify-between px-6 py-4.5 border-b border-slate-200/60 dark:border-white/10">
               <div className="flex items-center gap-3">
-                <div className="p-2.5 rounded-2xl bg-brand-500/10 text-brand-600 dark:text-brand-400 border border-brand-500/20">
+                <div className="p-2.5 rounded-2xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
                   <Tag className="w-5 h-5" />
                 </div>
                 <div>
                   <h3 className="text-base font-black text-slate-900 dark:text-white">Add Service Offering</h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Register a renewed product or service.</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Adding services is unlimited across all subscription plans.
+                  </p>
                 </div>
               </div>
               <button onClick={() => setAddServiceFor(null)} className="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 text-slate-400">
                 <X className="w-4 h-4" />
               </button>
             </div>
+
             <form onSubmit={handleAddService} className="p-6 space-y-4">
               <div>
-                <label className="label">Service Name</label>
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                  Service Name <span className="text-red-500">*</span>
+                </label>
                 <input
                   type="text"
-                  value={serviceName}
-                  onChange={e => setServiceName(e.target.value)}
-                  placeholder="e.g. AWS Cloud, Microsoft 365"
-                  className="input-field mt-1"
-                  autoFocus
                   required
+                  value={serviceForm.name}
+                  onChange={e => setServiceForm(p => ({ ...p, name: e.target.value }))}
+                  placeholder="e.g. AWS Cloud, Microsoft 365, Cisco Hardware"
+                  className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 font-semibold"
+                  autoFocus
                 />
               </div>
-              <div className="flex gap-3 pt-2">
-                <button type="button" onClick={() => setAddServiceFor(null)} className="btn-secondary flex-1 py-2.5">
+
+              <div>
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                  Service Group (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={serviceForm.group_name}
+                  onChange={e => setServiceForm(p => ({ ...p, group_name: e.target.value }))}
+                  placeholder="e.g. Cloud Infrastructure"
+                  className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 font-medium"
+                />
+              </div>
+
+              <div className="flex gap-3 pt-3 border-t border-slate-200/60 dark:border-white/10">
+                <button
+                  type="button"
+                  onClick={() => setAddServiceFor(null)}
+                  className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 flex-1"
+                >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={submittingService}
-                  className="btn-primary flex-1 py-2.5 flex items-center justify-center gap-2"
+                  className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-lg shadow-indigo-500/25 flex-1 flex items-center justify-center gap-2"
                 >
                   {submittingService && <Loader2 className="w-4 h-4 animate-spin" />}
-                  <span>{submittingService ? 'Creating…' : 'Add Service'}</span>
+                  <span>{submittingService ? 'Registering…' : 'Add Service'}</span>
                 </button>
               </div>
             </form>
@@ -2335,60 +1771,108 @@ export default function Departments() {
         document.body
       )}
 
-      {/* Add Department Admin Modal */}
-      {addAdminFor && createPortal(
-        <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/60 backdrop-blur-md" onClick={() => setAddAdminFor(null)} />
-          <div className="relative w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200/80 dark:border-white/15 overflow-hidden animate-in fade-in-50 zoom-in-95">
-            <div className="flex items-center justify-between px-6 py-4.5 border-b border-slate-200/60 dark:border-white/10">
-              <div className="flex items-center gap-3">
-                <div className="p-2.5 rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
-                  <ShieldCheck className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-black text-slate-900 dark:text-white">Assign Department Admin</h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Delegate divisional leadership permissions.</p>
-                </div>
+      {/* RENAME DEPARTMENT MODAL */}
+      {editDept && createPortal(
+        <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-black/60 backdrop-blur-md" onClick={() => setEditDept(null)} />
+          <div className="relative w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200/80 dark:border-white/15 overflow-hidden animate-in fade-in-50 zoom-in-95 text-left">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200/60 dark:border-white/10">
+              <h3 className="text-base font-black text-slate-900 dark:text-white">Rename Department</h3>
+              <button onClick={() => setEditDept(null)} className="p-2 text-slate-400 hover:text-slate-600">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleEditDepartment} className="p-6 space-y-4">
+              <div>
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                  Department Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editDeptName}
+                  onChange={e => setEditDeptName(e.target.value)}
+                  className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 font-semibold"
+                  autoFocus
+                />
               </div>
-              <button onClick={() => setAddAdminFor(null)} className="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 text-slate-400">
+              <div className="flex gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditDept(null)}
+                  className="px-4 py-2 text-xs font-bold rounded-xl border border-slate-200 dark:border-white/10 flex-1"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={submittingEditDept}
+                  className="px-4 py-2 text-xs font-bold rounded-xl bg-indigo-600 text-white flex-1"
+                >
+                  {submittingEditDept ? 'Saving…' : 'Save'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* ASSIGN DEPARTMENT ADMIN MODAL */}
+      {addAdminFor && createPortal(
+        <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-black/60 backdrop-blur-md" onClick={() => setAddAdminFor(null)} />
+          <div className="relative w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200/80 dark:border-white/15 overflow-hidden animate-in fade-in-50 zoom-in-95 text-left">
+            <div className="flex items-center justify-between px-6 py-4.5 border-b border-slate-200/60 dark:border-white/10">
+              <div className="flex items-center gap-2.5">
+                <ShieldCheck className="w-5 h-5 text-amber-500" />
+                <h3 className="text-base font-black text-slate-900 dark:text-white">Designate Department Admin</h3>
+              </div>
+              <button onClick={() => setAddAdminFor(null)} className="p-2 text-slate-400">
                 <X className="w-4 h-4" />
               </button>
             </div>
             <form onSubmit={handleAddAdmin} className="p-6 space-y-4">
               <div>
-                <label className="label">Full Name</label>
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                  Full Name <span className="text-red-500">*</span>
+                </label>
                 <input
                   type="text"
+                  required
                   value={personForm.full_name}
                   onChange={e => setPersonForm(p => ({ ...p, full_name: e.target.value }))}
                   placeholder="e.g. Aditi Sharma"
-                  className="input-field mt-1"
-                  autoFocus
-                  required
+                  className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10"
                 />
               </div>
               <div>
-                <label className="label">Email Address</label>
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                  Email Address <span className="text-red-500">*</span>
+                </label>
                 <input
                   type="email"
+                  required
                   value={personForm.email}
                   onChange={e => setPersonForm(p => ({ ...p, email: e.target.value }))}
-                  placeholder="name@company.com"
-                  className="input-field mt-1"
-                  required
+                  placeholder="admin@company.com"
+                  className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10"
                 />
               </div>
               <div className="flex gap-3 pt-2">
-                <button type="button" onClick={() => setAddAdminFor(null)} className="btn-secondary flex-1 py-2.5">
+                <button
+                  type="button"
+                  onClick={() => setAddAdminFor(null)}
+                  className="px-4 py-2 text-xs font-bold rounded-xl border border-slate-200 dark:border-white/10 flex-1"
+                >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={submittingPerson}
-                  className="btn-primary flex-1 py-2.5 flex items-center justify-center gap-2"
+                  className="px-4 py-2 text-xs font-bold rounded-xl bg-amber-600 hover:bg-amber-500 text-white flex-1"
                 >
-                  {submittingPerson && <Loader2 className="w-4 h-4 animate-spin" />}
-                  <span>{submittingPerson ? 'Assigning…' : 'Assign Admin'}</span>
+                  {submittingPerson ? 'Assigning…' : 'Assign Admin'}
                 </button>
               </div>
             </form>
@@ -2397,62 +1881,64 @@ export default function Departments() {
         document.body
       )}
 
-      {/* Add User Modal */}
+      {/* ADD MEMBER TO SERVICE MODAL */}
       {addUserFor && createPortal(
-        <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
           <div className="absolute inset-0 bg-black/60 backdrop-blur-md" onClick={() => setAddUserFor(null)} />
-          <div className="relative w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200/80 dark:border-white/15 overflow-hidden animate-in fade-in-50 zoom-in-95">
+          <div className="relative w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200/80 dark:border-white/15 overflow-hidden animate-in fade-in-50 zoom-in-95 text-left">
             <div className="flex items-center justify-between px-6 py-4.5 border-b border-slate-200/60 dark:border-white/10">
-              <div className="flex items-center gap-3">
-                <div className="p-2.5 rounded-2xl bg-brand-500/10 text-brand-600 dark:text-brand-400 border border-brand-500/20">
-                  <UsersIcon className="w-5 h-5" />
-                </div>
+              <div className="flex items-center gap-2.5">
+                <UserPlus className="w-5 h-5 text-indigo-500" />
                 <div>
                   <h3 className="text-base font-black text-slate-900 dark:text-white">Add Team Member</h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Assigning to <span className="font-bold text-brand-600 dark:text-brand-400">{addUserFor.categoryName}</span>
-                  </p>
+                  <p className="text-xs text-slate-400">To {addUserFor.categoryName}</p>
                 </div>
               </div>
-              <button onClick={() => setAddUserFor(null)} className="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 text-slate-400">
+              <button onClick={() => setAddUserFor(null)} className="p-2 text-slate-400">
                 <X className="w-4 h-4" />
               </button>
             </div>
             <form onSubmit={handleAddUser} className="p-6 space-y-4">
               <div>
-                <label className="label">Full Name</label>
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                  Full Name <span className="text-red-500">*</span>
+                </label>
                 <input
                   type="text"
+                  required
                   value={personForm.full_name}
                   onChange={e => setPersonForm(p => ({ ...p, full_name: e.target.value }))}
                   placeholder="e.g. Rohan Mehta"
-                  className="input-field mt-1"
-                  autoFocus
-                  required
+                  className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10"
                 />
               </div>
               <div>
-                <label className="label">Email Address</label>
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                  Email Address <span className="text-red-500">*</span>
+                </label>
                 <input
                   type="email"
+                  required
                   value={personForm.email}
                   onChange={e => setPersonForm(p => ({ ...p, email: e.target.value }))}
-                  placeholder="name@company.com"
-                  className="input-field mt-1"
-                  required
+                  placeholder="member@company.com"
+                  className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10"
                 />
               </div>
               <div className="flex gap-3 pt-2">
-                <button type="button" onClick={() => setAddUserFor(null)} className="btn-secondary flex-1 py-2.5">
+                <button
+                  type="button"
+                  onClick={() => setAddUserFor(null)}
+                  className="px-4 py-2 text-xs font-bold rounded-xl border border-slate-200 dark:border-white/10 flex-1"
+                >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={submittingPerson}
-                  className="btn-primary flex-1 py-2.5 flex items-center justify-center gap-2"
+                  className="px-4 py-2 text-xs font-bold rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white flex-1"
                 >
-                  {submittingPerson && <Loader2 className="w-4 h-4 animate-spin" />}
-                  <span>{submittingPerson ? 'Adding…' : 'Add Member'}</span>
+                  {submittingPerson ? 'Adding…' : 'Add Member'}
                 </button>
               </div>
             </form>
@@ -2461,121 +1947,33 @@ export default function Departments() {
         document.body
       )}
 
-      {/* Context Menu Portal */}
+      {/* CONTEXT MENU PORTAL */}
       {menuAnchor && createPortal(
         <div
           ref={menuRef}
-          style={{
-            position: 'fixed',
-            top: `${menuAnchor.top}px`,
-            right: `${menuAnchor.right}px`,
-            zIndex: 99999,
-          }}
-          className="w-56 bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl rounded-2xl shadow-2xl border border-slate-200/80 dark:border-white/15 py-1.5 animate-in fade-in-50 zoom-in-95"
+          style={{ position: 'fixed', top: `${menuAnchor.top}px`, right: `${menuAnchor.right}px`, zIndex: 99999 }}
+          className="w-48 bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200/80 dark:border-white/10 py-1.5 animate-in fade-in-50 zoom-in-95 text-left"
           onClick={e => e.stopPropagation()}
         >
           <button
-            type="button"
-            onClick={e => {
-              e.stopPropagation();
-              const targetDept = menuAnchor.dept;
-              setMenuAnchor(null);
-              setSelectedDeptId(targetDept.id);
-              handleSetViewMode('split');
-            }}
-            className="w-full px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 flex items-center gap-2 text-left transition-colors"
+            onClick={() => openEditDept(menuAnchor.dept)}
+            className="w-full px-4 py-2 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2"
           >
-            <Columns className="w-4 h-4 text-brand-500" />
-            <span>Open Command Console</span>
+            <Edit2 className="w-3.5 h-3.5 text-indigo-500" />
+            <span>Rename Department</span>
           </button>
-
-          {isSuperAdmin && (
-            <button
-              type="button"
-              onClick={e => {
-                e.stopPropagation();
-                const targetDept = menuAnchor.dept;
-                setMenuAnchor(null);
-                openEditDept(targetDept);
-              }}
-              className="w-full px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 flex items-center gap-2 text-left transition-colors"
-            >
-              <Edit2 className="w-4 h-4 text-slate-400" />
-              <span>Rename Department</span>
-            </button>
-          )}
-
-          {isSuperAdmin && (
-            <button
-              type="button"
-              onClick={e => {
-                e.stopPropagation();
-                const targetDeptId = menuAnchor.dept.id;
-                setMenuAnchor(null);
-                openAddAdmin(targetDeptId);
-              }}
-              className="w-full px-4 py-2.5 text-xs font-semibold text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-500/10 flex items-center gap-2 text-left transition-colors"
-            >
-              <ShieldCheck className="w-4 h-4" />
-              <span>Assign Admin</span>
-            </button>
-          )}
-
           <button
-            type="button"
-            onClick={e => {
-              e.stopPropagation();
-              const targetDeptId = menuAnchor.dept.id;
-              setMenuAnchor(null);
-              setAddServiceFor(targetDeptId);
-            }}
-            className="w-full px-4 py-2.5 text-xs font-semibold text-brand-600 dark:text-brand-400 hover:bg-brand-50 dark:hover:bg-brand-500/10 flex items-center gap-2 text-left transition-colors"
+            onClick={() => handleToggleDeptActive(menuAnchor.dept)}
+            className="w-full px-4 py-2 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2"
           >
-            <Plus className="w-4 h-4" />
-            <span>Add Service</span>
+            <Power className="w-3.5 h-3.5 text-amber-500" />
+            <span>{menuAnchor.dept.is_active ? 'Deactivate' : 'Activate'}</span>
           </button>
-
-          <button
-            type="button"
-            onClick={e => {
-              e.stopPropagation();
-              const targetDeptId = menuAnchor.dept.id;
-              setMenuAnchor(null);
-              setAddRenewalFor({ departmentId: targetDeptId });
-            }}
-            className="w-full px-4 py-2.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 flex items-center gap-2 text-left transition-colors"
-          >
-            <FilePlus className="w-4 h-4" />
-            <span>Add Renewal Record</span>
-          </button>
-
-          {isSuperAdmin && (
-            <>
-              <div className="my-1 border-t border-slate-100 dark:border-white/10" />
-              <button
-                type="button"
-                onClick={e => {
-                  e.stopPropagation();
-                  const targetDept = menuAnchor.dept;
-                  setMenuAnchor(null);
-                  handleToggleDeptActive(targetDept);
-                }}
-                className={`w-full px-4 py-2.5 text-xs font-bold flex items-center gap-2 text-left transition-colors ${
-                  menuAnchor.dept.is_active
-                    ? 'text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10'
-                    : 'text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/10'
-                }`}
-              >
-                <Power className="w-4 h-4" />
-                <span>{menuAnchor.dept.is_active ? 'Deactivate Department' : 'Activate Department'}</span>
-              </button>
-            </>
-          )}
         </div>,
         document.body
       )}
 
-      {/* Renewal Form Modal */}
+      {/* MASTER RENEWAL CREATE RENEWAL FORM */}
       {addRenewalFor && (
         <RenewalForm
           initialDepartmentId={addRenewalFor.departmentId}
@@ -2583,52 +1981,13 @@ export default function Departments() {
           onClose={() => setAddRenewalFor(null)}
           onSuccess={() => {
             setAddRenewalFor(null);
-            toast.success('Renewal record registered.');
+            fetchDepartments();
+            if (activeSelectedDept?.id) {
+              fetchServices(activeSelectedDept.id);
+            }
           }}
         />
       )}
-    </div>
-  );
-}
-
-// Reusable Person Row Component
-function PersonRow({ person, onRemove, removing, disableRemove, badgeText = null }) {
-  return (
-    <div className="flex items-center justify-between gap-3 px-3 py-2 hover:bg-slate-50 dark:hover:bg-white/[0.04] transition-colors rounded-xl group border border-transparent hover:border-slate-200/50 dark:hover:border-white/5">
-      <div className="flex items-center gap-2.5 min-w-0">
-        <div
-          className="w-7 h-7 rounded-lg flex items-center justify-center text-[10px] font-black text-white flex-shrink-0 shadow-xs ring-1 ring-white/20"
-          style={{ background: person.avatar_color || '#4f91a8' }}
-        >
-          {getInitials(person.full_name)}
-        </div>
-        <div className="min-w-0">
-          <div className="flex items-center gap-1.5">
-            <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
-              {person.full_name}
-            </p>
-            {badgeText && (
-              <span className="px-1.5 py-0.2 rounded text-[9px] font-black uppercase tracking-wider bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-slate-300">
-                {badgeText}
-              </span>
-            )}
-          </div>
-          <p className="text-[10px] font-mono text-slate-500 dark:text-slate-400 truncate">
-            {person.email}
-          </p>
-        </div>
-      </div>
-
-      <button
-        type="button"
-        onClick={() => onRemove(person)}
-        disabled={removing || disableRemove}
-        className="p-1.5 rounded-lg border border-transparent hover:border-rose-500/20 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 transition-colors disabled:opacity-30 disabled:cursor-not-allowed flex-shrink-0"
-        title={disableRemove ? 'Cannot remove currently signed-in account' : `Remove ${person.full_name}`}
-        aria-label={`Remove ${person.full_name}`}
-      >
-        {removing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
-      </button>
     </div>
   );
 }

@@ -14,14 +14,14 @@ import {
 } from 'lucide-react';
 
 const ceoNavItems = [
-  { name: 'Executive Overview', path: '/ceo/dashboard', icon: LayoutDashboard },
+  { name: 'Executive Dashboard', path: '/ceo/dashboard', icon: LayoutDashboard },
   { name: 'Company Performance', path: '/ceo/performance', icon: TrendingUp },
   { name: 'Departments', path: '/ceo/departments', icon: Building2 },
   { name: 'Products & Services', path: '/ceo/services', icon: Package },
   { name: 'Vendors', path: '/ceo/vendors', icon: Store },
   { name: 'Renewals', path: '/ceo/renewals', icon: Calendar },
   { name: 'Forecast & Outlook', path: '/ceo/forecast', icon: LineChart },
-  { name: 'Risks & Attention', path: '/ceo/attention', icon: AlertOctagon },
+  { name: 'Risk & Attention', path: '/ceo/attention', icon: AlertOctagon },
   { name: 'Reports', path: '/ceo/reports', icon: FileBarChart },
 ];
 

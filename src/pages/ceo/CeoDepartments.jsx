@@ -50,8 +50,8 @@ export default function CeoDepartments() {
         title="Department Performance & Intelligence"
         subtitle="Comparative performance, operational health indices, renewal execution, and risk exposure by operating division"
         backTo="/ceo/dashboard"
-        backLabel="Back to Executive Overview"
-        breadcrumbs={['Executive Overview', 'Departments']}
+        backLabel="Back to Executive Dashboard"
+        breadcrumbs={['Executive Dashboard', 'Departments']}
       />
 
       {/* Top Performer vs Attention Banner */}

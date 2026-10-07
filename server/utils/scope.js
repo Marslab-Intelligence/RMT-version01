@@ -6,16 +6,11 @@
 //   super_admin -> no restriction (sees everything).
 //   dept_admin  -> department_id must match (sees every record/user in
 //                  their own department, regardless of who owns it).
-//   user        -> category_id must match AND (owner or sales_email must
-//                  match) — category alone is not sufficient. This is
-//                  deliberate: the brief asks both for "a user only sees
-//                  records assigned to their service" (category) AND "a
-//                  user cannot see another user's records even inside the
-//                  same service, unless they own it" (owner/assignment) —
-//                  satisfying both means ANDing the two checks, which
-//                  strictly narrows visibility versus either check alone
-//                  and never widens what the pre-existing owner-scoping
-//                  already protected.
+//   user        -> owner or sales_email must match (a user sees the
+//                  renewals they own). Users are NOT bound to a service;
+//                  they add/choose services themselves per renewal. The
+//                  tenant setting user_visibility = 'department' widens
+//                  this to the whole department.
 //
 // `user` here is always a decoded JWT payload (req.user) — departmentId/
 // categoryId are camelCase there (see issueSession in routes/auth.js);
@@ -32,7 +27,7 @@ export function isRecordVisibleToUser(record, user, tenant = null) {
     return record.department_id != null && record.department_id === user.departmentId;
   }
   if (user.role === 'user') {
-    const visibility = tenant?.user_visibility || 'service';
+    const visibility = tenant?.user_visibility === 'department' ? 'department' : 'assigned_only';
     const ownerMatch = (record.owner || '').toLowerCase() === (user.fullName || '').toLowerCase();
     const emailMatch = (record.sales_email || '').toLowerCase() === (user.email || '').toLowerCase();
     const isAssigned = ownerMatch || emailMatch;
@@ -43,9 +38,8 @@ export function isRecordVisibleToUser(record, user, tenant = null) {
     if (visibility === 'assigned_only') {
       return isAssigned;
     }
-    // Default: 'service'
-    const categoryMatch = record.category_id != null && record.category_id === user.categoryId;
-    return categoryMatch && isAssigned;
+    // Default: renewals the user owns
+    return isAssigned;
   }
   return false; // unknown role - fail closed
 }
@@ -86,7 +80,7 @@ export function buildScopeClause(user, nextParamIndex, tableAlias = '', tenant =
     };
   }
   if (user.role === 'user') {
-    const visibility = tenant?.user_visibility || 'service';
+    const visibility = tenant?.user_visibility === 'department' ? 'department' : 'assigned_only';
     if (visibility === 'department') {
       return {
         clause: `${tenantClause} AND ${p}department_id = $${idx}`,
@@ -99,10 +93,10 @@ export function buildScopeClause(user, nextParamIndex, tableAlias = '', tenant =
         params: [...tenantParams, user.fullName || '', user.email || ''],
       };
     }
-    // Default 'service'
+    // Default: renewals the user owns
     return {
-      clause: `${tenantClause} AND ${p}category_id = $${idx} AND (LOWER(${p}owner) = LOWER($${idx + 1}) OR LOWER(${p}sales_email) = LOWER($${idx + 2}))`,
-      params: [...tenantParams, user.categoryId, user.fullName || '', user.email || ''],
+      clause: `${tenantClause} AND (LOWER(${p}owner) = LOWER($${idx}) OR LOWER(${p}sales_email) = LOWER($${idx + 1}))`,
+      params: [...tenantParams, user.fullName || '', user.email || ''],
     };
   }
   return { clause: ' AND 1=0', params: [] }; // unknown role - fail closed
@@ -124,7 +118,7 @@ export async function filterIdsByScope(db, ids, user, tenant = null) {
     return rows.map(r => r.id);
   }
   if (user.role === 'user') {
-    const visibility = tenant?.user_visibility || 'service';
+    const visibility = tenant?.user_visibility === 'department' ? 'department' : 'assigned_only';
     if (visibility === 'department') {
       const { rows } = await db.query(
         `SELECT id FROM renewals WHERE id = ANY($1) AND department_id = $2`,
@@ -140,8 +134,8 @@ export async function filterIdsByScope(db, ids, user, tenant = null) {
       return rows.map(r => r.id);
     }
     const { rows } = await db.query(
-      `SELECT id FROM renewals WHERE id = ANY($1) AND category_id = $2 AND (LOWER(owner) = LOWER($3) OR LOWER(sales_email) = LOWER($4))`,
-      [ids, user.categoryId, user.fullName || '', user.email || '']
+      `SELECT id FROM renewals WHERE id = ANY($1) AND (LOWER(owner) = LOWER($2) OR LOWER(sales_email) = LOWER($3))`,
+      [ids, user.fullName || '', user.email || '']
     );
     return rows.map(r => r.id);
   }

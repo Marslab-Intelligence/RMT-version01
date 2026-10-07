@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import toast from 'react-hot-toast';
 import { useParams, useNavigate } from 'react-router-dom';
 import { 
   CheckCircle, 
@@ -150,7 +151,7 @@ export default function ClientPortal() {
         setConsentChecked(false);
       }, 3000);
     } catch (err) {
-      alert(err.message);
+      toast.error(err.message);
     } finally {
       setSubmittingApproval(false);
     }
@@ -171,7 +172,7 @@ export default function ClientPortal() {
 
       setPayLinkInfo(data);
     } catch (err) {
-      alert(err.message);
+      toast.error(err.message);
     } finally {
       setGeneratingPay(false);
     }
@@ -202,7 +203,7 @@ export default function ClientPortal() {
         setChangeMessage('');
       }, 2500);
     } catch (err) {
-      alert(err.message);
+      toast.error(err.message);
     } finally {
       setSubmittingChange(false);
     }

@@ -101,8 +101,8 @@ export default function CeoForecastOutlook() {
         title="Forecast & Corporate Outlook Command"
         subtitle="Statistical projection models, multi-scenario planning, and department trajectory matrices"
         backTo="/ceo/dashboard"
-        backLabel="Back to Executive Overview"
-        breadcrumbs={['Executive Overview', 'Forecast & Outlook']}
+        backLabel="Back to Executive Dashboard"
+        breadcrumbs={['Executive Dashboard', 'Forecast & Outlook']}
         actions={
           <button
             onClick={() => setIsRegistryOpen(true)}

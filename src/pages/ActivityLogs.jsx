@@ -653,9 +653,6 @@ export default function ActivityLogs() {
                     <Building2 className="w-3.5 h-3.5" />
                     {selectedUser.department_name || 'General Operations'}
                   </span>
-                  {selectedUser.category_name && (
-                    <span>• {selectedUser.category_name}</span>
-                  )}
                   {selectedUser.email && (
                     <span className="font-mono text-[11px] opacity-75">
                       {selectedUser.email}

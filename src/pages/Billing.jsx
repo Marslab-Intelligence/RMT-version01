@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import AppSelect from '../components/AppSelect';
 import { useAuth } from '../context/AuthContext';
 import toast from 'react-hot-toast';
 import {
@@ -25,7 +26,10 @@ import {
   X,
   HelpCircle,
   Eye,
-  Printer
+  Printer,
+  PauseCircle,
+  XCircle,
+  Crown
 } from 'lucide-react';
 
 export default function Billing() {
@@ -50,6 +54,11 @@ export default function Billing() {
   const [targetDowngradePlan, setTargetDowngradePlan] = useState(null);
   const [downgrading, setDowngrading] = useState(false);
 
+  // Master Console Plan Change Request States
+  const [planChangeRequest, setPlanChangeRequest] = useState(null);
+  const [changeReason, setChangeReason] = useState('');
+  const [cancellingRequest, setCancellingRequest] = useState(false);
+
   const [showCardModal, setShowCardModal] = useState(false);
   const [cardForm, setCardForm] = useState({ network: 'Visa', last_four: '4242' });
   const [savingCard, setSavingCard] = useState(false);
@@ -57,16 +66,23 @@ export default function Billing() {
   const [togglingAutoRenew, setTogglingAutoRenew] = useState(false);
   const [simulatingPayment, setSimulatingPayment] = useState(false);
 
+  // Stop / Cancel Plan Modal States
+  const [showCancelModal, setShowCancelModal] = useState(false);
+  const [cancelOption, setCancelOption] = useState('end_of_period'); // 'end_of_period' | 'immediate'
+  const [cancelReason, setCancelReason] = useState('Unable to pay / Budget constraints');
+  const [cancellingSub, setCancellingSub] = useState(false);
+
   // Fetch all billing data
   const fetchData = useCallback(async () => {
     if (!token) return;
     setLoading(true);
     try {
-      const [subRes, usageRes, plansRes, invRes] = await Promise.all([
+      const [subRes, usageRes, plansRes, invRes, reqRes] = await Promise.all([
         fetch('/api/billing/subscription', { headers: { Authorization: `Bearer ${token}` } }),
         fetch('/api/billing/usage', { headers: { Authorization: `Bearer ${token}` } }),
         fetch('/api/billing/plans'),
         fetch('/api/billing/invoices?limit=20', { headers: { Authorization: `Bearer ${token}` } }),
+        fetch('/api/billing/plan-change-request', { headers: { Authorization: `Bearer ${token}` } }),
       ]);
 
       if (subRes.ok) {
@@ -80,6 +96,10 @@ export default function Billing() {
         const invData = await invRes.json();
         setInvoices(invData.invoices || []);
         setInvoicesTotal(invData.total || 0);
+      }
+      if (reqRes?.ok) {
+        const reqData = await reqRes.json();
+        setPlanChangeRequest(reqData.request || null);
       }
     } catch (err) {
       console.error('Failed to fetch billing data:', err);
@@ -120,9 +140,40 @@ export default function Billing() {
     }
   };
 
+  // Handle Stop / Cancel Subscription
+  const handleCancelSubscription = async () => {
+    setCancellingSub(true);
+    try {
+      const res = await fetch('/api/billing/cancel-subscription', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          reason: cancelReason,
+          immediate: cancelOption === 'immediate',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error || 'Failed to update subscription');
+        return;
+      }
+      toast.success(data.message || 'Subscription updated');
+      setShowCancelModal(false);
+      fetchData();
+    } catch (err) {
+      toast.error('Network error processing cancellation.');
+    } finally {
+      setCancellingSub(false);
+    }
+  };
+
   // Open Upgrade Modal and fetch Proration Preview
   const handleOpenUpgrade = async (plan) => {
     setTargetUpgradePlan(plan);
+    setChangeReason('');
     setShowUpgradeModal(true);
     setProrationLoading(true);
     setProrationData(null);
@@ -143,29 +194,34 @@ export default function Billing() {
     }
   };
 
-  // Execute Upgrade
+  // Submit Plan Upgrade Request (raises concern in Master Console)
   const handleConfirmUpgrade = async () => {
     if (!targetUpgradePlan || upgrading) return;
     setUpgrading(true);
     try {
-      const res = await fetch('/api/billing/upgrade', {
+      const res = await fetch('/api/billing/request-change', {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ planName: targetUpgradePlan.name }),
+        body: JSON.stringify({
+          planName: targetUpgradePlan.name,
+          billingCycle,
+          reason: changeReason,
+        }),
       });
       const data = await res.json();
       if (res.ok) {
-        toast.success(data.message || `Upgraded to ${targetUpgradePlan.display_name}!`);
+        toast.success(data.message || `Upgrade request submitted to Master Console!`);
         setShowUpgradeModal(false);
+        setChangeReason('');
         fetchData();
       } else {
-        toast.error(data.error || 'Failed to upgrade plan.');
+        toast.error(data.error || 'Failed to submit upgrade request.');
       }
     } catch (err) {
-      toast.error('Network error during upgrade.');
+      toast.error('Network error during upgrade request.');
     } finally {
       setUpgrading(false);
     }
@@ -174,38 +230,67 @@ export default function Billing() {
   // Open Downgrade Modal
   const handleOpenDowngrade = (plan) => {
     setTargetDowngradePlan(plan);
+    setChangeReason('');
     setShowDowngradeModal(true);
   };
 
-  // Confirm Downgrade
+  // Submit Plan Downgrade Request (raises concern in Master Console)
   const handleConfirmDowngrade = async () => {
     if (!targetDowngradePlan || downgrading) return;
     setDowngrading(true);
     try {
-      const res = await fetch('/api/billing/downgrade', {
+      const res = await fetch('/api/billing/request-change', {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ planName: targetDowngradePlan.name }),
+        body: JSON.stringify({
+          planName: targetDowngradePlan.name,
+          billingCycle,
+          reason: changeReason,
+        }),
       });
       const data = await res.json();
       if (res.ok) {
-        toast.success(data.message);
+        toast.success(data.message || `Downgrade request submitted to Master Console!`);
         setShowDowngradeModal(false);
+        setChangeReason('');
         fetchData();
       } else {
         if (data.violations && data.violations.length > 0) {
           toast.error(data.violations[0].message, { duration: 6000 });
         } else {
-          toast.error(data.error || 'Failed to schedule downgrade.');
+          toast.error(data.error || 'Failed to submit downgrade request.');
         }
       }
     } catch (err) {
-      toast.error('Network error during downgrade.');
+      toast.error('Network error during downgrade request.');
     } finally {
       setDowngrading(false);
+    }
+  };
+
+  // Cancel Pending Plan Request
+  const handleCancelPlanRequest = async () => {
+    if (cancellingRequest) return;
+    setCancellingRequest(true);
+    try {
+      const res = await fetch('/api/billing/cancel-plan-request', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (res.ok) {
+        toast.success('Plan change request withdrawn.');
+        fetchData();
+      } else {
+        toast.error(data.error || 'Failed to cancel plan request.');
+      }
+    } catch (err) {
+      toast.error('Network error.');
+    } finally {
+      setCancellingRequest(false);
     }
   };
 
@@ -311,7 +396,7 @@ export default function Billing() {
         <div>
           <div className="flex items-center gap-3">
             <h1 className="text-2xl font-bold text-surface-900 dark:text-surface-50 tracking-tight">
-              Subscription & Billing
+              Subscriptions & Billing
             </h1>
             <span
               className={`px-3 py-1 rounded-full text-xs font-semibold uppercase tracking-wider ${
@@ -350,25 +435,67 @@ export default function Billing() {
         </div>
       </div>
 
-      {/* ── Scheduled Downgrade Notice Banner ───────────────────── */}
-      {subscription?.scheduled_plan_name && (
+      {/* ── Pending Plan Change Request Banner ───────────────────── */}
+      {planChangeRequest?.status === 'pending' && (
         <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <AlertTriangle className="w-5 h-5 text-amber-500 flex-shrink-0" />
+            <Clock className="w-5 h-5 text-amber-500 flex-shrink-0 animate-pulse" />
             <div>
-              <p className="text-sm font-semibold text-amber-800 dark:text-amber-200">
-                Scheduled Downgrade to {subscription.scheduled_plan_display_name || subscription.scheduled_plan_name.toUpperCase()}
-              </p>
+              <div className="flex items-center gap-2">
+                <p className="text-sm font-bold text-amber-800 dark:text-amber-200">
+                  Plan {planChangeRequest.request_type === 'upgrade' ? 'Upgrade' : 'Downgrade'} Request Pending Approval
+                </p>
+                <span className="px-2 py-0.2 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-500 text-white">
+                  Master Review
+                </span>
+              </div>
               <p className="text-xs text-amber-700 dark:text-amber-300 mt-0.5">
-                Takes effect on {new Date(subscription.downgrade_effective_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })} at cycle renewal.
+                Concern raised in Master Console to switch to <strong>{planChangeRequest.target_plan_display_name}</strong> ({planChangeRequest.billing_cycle}). Once approved, the new plan will start automatically after your current plan completes on{' '}
+                <strong>
+                  {planChangeRequest.effective_date
+                    ? new Date(planChangeRequest.effective_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+                    : 'cycle completion'}
+                </strong>.
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={handleCancelPlanRequest}
+            disabled={cancellingRequest}
+            className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-surface-200 dark:bg-surface-800 hover:bg-surface-300 dark:hover:bg-surface-700 text-surface-800 dark:text-surface-200 border border-surface-300 dark:border-surface-700 transition-all shadow-sm self-start sm:self-auto"
+          >
+            {cancellingRequest ? 'Withdrawing...' : 'Withdraw Request'}
+          </button>
+        </div>
+      )}
+
+      {/* ── Scheduled Downgrade / Plan Change Notice Banner ─────────────── */}
+      {subscription?.scheduled_plan_name && (
+        <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <CheckCircle2 className="w-5 h-5 text-emerald-500 flex-shrink-0" />
+            <div>
+              <div className="flex items-center gap-2">
+                <p className="text-sm font-semibold text-emerald-800 dark:text-emerald-200">
+                  Scheduled Plan Change to {subscription.scheduled_plan_display_name || subscription.scheduled_plan_name.toUpperCase()}
+                </p>
+                <span className="px-2 py-0.2 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-500 text-white">
+                  Approved
+                </span>
+              </div>
+              <p className="text-xs text-emerald-700 dark:text-emerald-300 mt-0.5">
+                Approved by Master Console. Your new plan will automatically start after your current plan completes on{' '}
+                <strong>
+                  {new Date(subscription.downgrade_effective_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+                </strong>.
               </p>
             </div>
           </div>
           <button
             onClick={handleCancelDowngrade}
-            className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500 hover:bg-amber-600 text-white transition-all shadow-sm self-start sm:self-auto"
+            className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white transition-all shadow-sm self-start sm:self-auto"
           >
-            Cancel Downgrade
+            Cancel Change
           </button>
         </div>
       )}
@@ -453,6 +580,18 @@ export default function Billing() {
                   subscription?.auto_renew ? 'translate-x-6' : 'translate-x-1'
                 }`}
               />
+            </button>
+          </div>
+
+          <div className="mt-3 pt-3 border-t border-surface-200/40 dark:border-surface-800/40 flex items-center justify-between text-xs">
+            <span className="text-surface-400 text-[11px]">Need to pause or cancel?</span>
+            <button
+              type="button"
+              onClick={() => setShowCancelModal(true)}
+              className="font-medium text-rose-500 hover:text-rose-600 dark:text-rose-400 hover:underline flex items-center gap-1 cursor-pointer transition text-xs"
+            >
+              <XCircle className="w-3.5 h-3.5" />
+              Stop / Cancel Plan
             </button>
           </div>
         </div>
@@ -541,7 +680,7 @@ export default function Billing() {
             <div className="p-4 rounded-xl bg-surface-50/80 dark:bg-surface-800/40 border border-surface-200/60 dark:border-surface-800/60">
               <div className="flex justify-between text-xs mb-2">
                 <span className="font-semibold text-surface-700 dark:text-surface-300 flex items-center gap-1.5">
-                  <Users className="w-3.5 h-3.5 text-emerald-500" /> Team Seats
+                  <Users className="w-3.5 h-3.5 text-emerald-500" /> Active Users
                 </span>
                 <span className="font-mono text-surface-600 dark:text-surface-400">
                   {usage.resources.users.used} / {usage.resources.users.unlimited ? '∞' : usage.resources.users.limit}
@@ -560,7 +699,7 @@ export default function Billing() {
                 />
               </div>
               <div className="text-[11px] text-surface-400 mt-2 text-right">
-                {usage.resources.users.unlimited ? 'Unlimited' : `${usage.resources.users.pct}% seats filled`}
+                {usage.resources.users.unlimited ? 'Unlimited' : `${usage.resources.users.pct}% users filled`}
               </div>
             </div>
 
@@ -688,7 +827,7 @@ export default function Billing() {
                       <li className="flex items-center gap-2">
                         <Check className="w-3.5 h-3.5 text-emerald-500 flex-shrink-0" />
                         <span>
-                          <strong>{plan.max_users ? `${plan.max_users} team` : 'Unlimited'}</strong> seats
+                          <strong>{plan.max_users ? `${plan.max_users}` : 'Unlimited'}</strong> users
                         </span>
                       </li>
                       <li className="flex items-center gap-2">
@@ -722,6 +861,14 @@ export default function Billing() {
                     {isCurrent ? (
                       <div className="w-full py-2.5 rounded-xl text-center text-xs font-semibold bg-surface-100 dark:bg-surface-800 text-surface-500">
                         Active Plan
+                      </div>
+                    ) : planChangeRequest?.target_plan_name === plan.name && planChangeRequest?.status === 'pending' ? (
+                      <div className="w-full py-2.5 rounded-xl text-center text-xs font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 flex items-center justify-center gap-1.5">
+                        <Clock className="w-3.5 h-3.5 animate-pulse" /> Request Pending Review
+                      </div>
+                    ) : isScheduled ? (
+                      <div className="w-full py-2.5 rounded-xl text-center text-xs font-semibold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 flex items-center justify-center gap-1.5">
+                        <CheckCircle2 className="w-3.5 h-3.5" /> Scheduled for Next Cycle
                       </div>
                     ) : (
                       <div className="flex gap-2">
@@ -840,14 +987,14 @@ export default function Billing() {
         )}
       </div>
 
-      {/* ── Upgrade Modal with Proration Preview ─────────────────── */}
+      {/* ── Upgrade Modal with Master Console Request ───────────────── */}
       {showUpgradeModal && targetUpgradePlan && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-fade-in">
           <div className="bg-white dark:bg-surface-900 rounded-3xl p-6 max-w-md w-full border border-surface-200 dark:border-surface-800 shadow-2xl space-y-5">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-bold text-surface-900 dark:text-surface-50 flex items-center gap-2">
                 <Sparkles className="w-5 h-5 text-brand-500" />
-                Upgrade to {targetUpgradePlan.display_name}
+                Request Upgrade to {targetUpgradePlan.display_name}
               </h3>
               <button
                 onClick={() => setShowUpgradeModal(false)}
@@ -857,43 +1004,33 @@ export default function Billing() {
               </button>
             </div>
 
-            <p className="text-xs text-surface-500 dark:text-surface-400">
-              Your tier upgrade takes effect immediately. The charge is prorated based on remaining days in your current billing cycle.
-            </p>
+            <div className="bg-brand-500/10 border border-brand-500/20 rounded-2xl p-4 text-xs text-brand-900 dark:text-brand-200 space-y-1.5">
+              <div className="flex items-center gap-1.5 font-bold">
+                <Crown className="w-4 h-4 text-brand-500" />
+                <span>Master Console Approval Workflow</span>
+              </div>
+              <p className="text-[11px] leading-relaxed text-surface-600 dark:text-surface-300">
+                This request will raise a concern in the <strong>Master Console</strong>. Once approved by the Master Administrator, your new <strong>{targetUpgradePlan.display_name}</strong> plan will automatically start after your current plan completes on{' '}
+                <strong>
+                  {subscription?.current_period_end
+                    ? new Date(subscription.current_period_end).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+                    : 'the end of your current cycle'}
+                </strong>.
+              </p>
+            </div>
 
-            {prorationLoading ? (
-              <div className="py-8 text-center text-xs text-surface-400 flex items-center justify-center gap-2">
-                <RefreshCw className="w-4 h-4 animate-spin text-brand-500" /> Calculating prorated charge...
-              </div>
-            ) : prorationData ? (
-              <div className="bg-surface-50 dark:bg-surface-800/50 rounded-2xl p-4 space-y-3 text-xs">
-                <div className="flex justify-between">
-                  <span className="text-surface-400">Cycle Days Remaining:</span>
-                  <span className="font-semibold text-surface-800 dark:text-surface-200">
-                    {prorationData.remainingDays} of {prorationData.totalDays} days
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-surface-400">Unused Credit ({prorationData.currentPlan}):</span>
-                  <span className="font-mono text-emerald-600 dark:text-emerald-400">
-                    -₹{Number(prorationData.oldPlanCredit).toLocaleString('en-IN')}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-surface-400">Prorated Cost ({targetUpgradePlan.name}):</span>
-                  <span className="font-mono text-surface-800 dark:text-surface-200">
-                    ₹{Number(prorationData.newPlanCharge).toLocaleString('en-IN')}
-                  </span>
-                </div>
-                <div className="border-t border-surface-200 dark:border-surface-700 pt-3 flex justify-between text-sm font-bold">
-                  <span className="text-surface-900 dark:text-surface-50">Amount Due Today:</span>
-                  <span className="font-mono text-brand-600 dark:text-brand-400">
-                    ₹{Number(prorationData.proratedAmount).toLocaleString('en-IN')}
-                    <span className="text-[10px] font-normal text-surface-400 block text-right">+ 18% GST</span>
-                  </span>
-                </div>
-              </div>
-            ) : null}
+            <div>
+              <label className="block text-xs font-semibold text-surface-700 dark:text-surface-300 mb-1.5">
+                Note or Reason for Master Administrator (Optional)
+              </label>
+              <textarea
+                value={changeReason}
+                onChange={e => setChangeReason(e.target.value)}
+                placeholder="e.g., Scaling team and expanding client renewals portfolio..."
+                className="w-full px-3 py-2 text-xs rounded-xl bg-surface-50 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 text-surface-900 dark:text-surface-100 resize-none focus:outline-none focus:ring-1 focus:ring-brand-500"
+                rows={3}
+              />
+            </div>
 
             <div className="flex gap-3 pt-2">
               <button
@@ -906,25 +1043,25 @@ export default function Billing() {
               <button
                 type="button"
                 onClick={handleConfirmUpgrade}
-                disabled={upgrading || prorationLoading}
+                disabled={upgrading}
                 className="flex-1 py-2.5 rounded-xl text-xs font-semibold bg-brand-500 hover:bg-brand-600 text-white transition-all shadow-md flex items-center justify-center gap-1.5"
               >
                 {upgrading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-                {upgrading ? 'Processing...' : 'Confirm Upgrade'}
+                {upgrading ? 'Submitting...' : 'Submit Upgrade Request'}
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* ── Downgrade Confirmation Modal ────────────────────────── */}
+      {/* ── Downgrade Confirmation Modal with Master Console Request ── */}
       {showDowngradeModal && targetDowngradePlan && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-fade-in">
           <div className="bg-white dark:bg-surface-900 rounded-3xl p-6 max-w-md w-full border border-surface-200 dark:border-surface-800 shadow-2xl space-y-5">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-bold text-surface-900 dark:text-surface-50 flex items-center gap-2">
                 <AlertTriangle className="w-5 h-5 text-amber-500" />
-                Downgrade to {targetDowngradePlan.display_name}
+                Request Downgrade to {targetDowngradePlan.display_name}
               </h3>
               <button
                 onClick={() => setShowDowngradeModal(false)}
@@ -934,19 +1071,39 @@ export default function Billing() {
               </button>
             </div>
 
-            <p className="text-xs text-surface-500 dark:text-surface-400">
-              Downgrades are scheduled to take effect at the end of your current cycle (
-              {subscription?.current_period_end
-                ? new Date(subscription.current_period_end).toLocaleDateString('en-IN')
-                : 'next renewal'}
-              ). You will continue to have full access to your current plan until then.
-            </p>
-
-            <div className="bg-amber-500/10 border border-amber-500/20 rounded-2xl p-4 text-xs text-amber-800 dark:text-amber-200 space-y-1">
-              <strong>Usage Check Notice:</strong>
-              <p>
-                Your active renewals ({usage?.resources?.renewals?.used || 0}), seats ({usage?.resources?.users?.used || 0}), and departments must not exceed {targetDowngradePlan.display_name}'s limits.
+            <div className="bg-amber-500/10 border border-amber-500/20 rounded-2xl p-4 text-xs text-amber-900 dark:text-amber-200 space-y-1.5">
+              <div className="flex items-center gap-1.5 font-bold">
+                <Crown className="w-4 h-4 text-amber-500" />
+                <span>Master Console Approval Workflow</span>
+              </div>
+              <p className="text-[11px] leading-relaxed text-surface-600 dark:text-surface-300">
+                This request will raise a concern in the <strong>Master Console</strong>. Once approved by the Master Administrator, your downgrade to <strong>{targetDowngradePlan.display_name}</strong> will take effect after your current plan completes on{' '}
+                <strong>
+                  {subscription?.current_period_end
+                    ? new Date(subscription.current_period_end).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+                    : 'next renewal'}
+                </strong>.
               </p>
+            </div>
+
+            <div className="bg-surface-50 dark:bg-surface-800/60 border border-surface-200 dark:border-surface-700/60 rounded-2xl p-4 text-xs space-y-1">
+              <strong className="text-surface-800 dark:text-surface-200">Usage Limit Check:</strong>
+              <p className="text-surface-500 dark:text-surface-400 text-[11px]">
+                Your active renewals ({usage?.resources?.renewals?.used || 0}), active users ({usage?.resources?.users?.used || 0}), and departments must remain within {targetDowngradePlan.display_name}'s quotas.
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-surface-700 dark:text-surface-300 mb-1.5">
+                Note or Reason for Master Administrator (Optional)
+              </label>
+              <textarea
+                value={changeReason}
+                onChange={e => setChangeReason(e.target.value)}
+                placeholder="e.g., Right-sizing user licenses for upcoming fiscal period..."
+                className="w-full px-3 py-2 text-xs rounded-xl bg-surface-50 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 text-surface-900 dark:text-surface-100 resize-none focus:outline-none focus:ring-1 focus:ring-amber-500"
+                rows={3}
+              />
             </div>
 
             <div className="flex gap-3 pt-2">
@@ -964,7 +1121,7 @@ export default function Billing() {
                 className="flex-1 py-2.5 rounded-xl text-xs font-semibold bg-amber-500 hover:bg-amber-600 text-white transition-all shadow-md flex items-center justify-center gap-1.5"
               >
                 {downgrading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : null}
-                {downgrading ? 'Checking...' : 'Schedule Downgrade'}
+                {downgrading ? 'Submitting...' : 'Submit Downgrade Request'}
               </button>
             </div>
           </div>
@@ -999,7 +1156,7 @@ export default function Billing() {
             <div className="space-y-3 text-xs">
               <div>
                 <label className="block text-surface-500 dark:text-surface-400 mb-1">Card Network</label>
-                <select
+                <AppSelect
                   value={cardForm.network}
                   onChange={e => setCardForm(prev => ({ ...prev, network: e.target.value }))}
                   className="w-full px-3 py-2 rounded-xl bg-surface-50 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 text-surface-800 dark:text-surface-200 text-xs"
@@ -1008,7 +1165,7 @@ export default function Billing() {
                   <option value="MasterCard">MasterCard</option>
                   <option value="RuPay">RuPay</option>
                   <option value="Amex">American Express</option>
-                </select>
+                </AppSelect>
               </div>
 
               <div>
@@ -1128,6 +1285,156 @@ export default function Billing() {
               >
                 <Printer className="w-3.5 h-3.5" /> Print / Save PDF
               </a>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Stop / Cancel Subscription Modal ──────────────────────── */}
+      {showCancelModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in">
+          <div className="bg-white dark:bg-surface-900 rounded-3xl p-6 max-w-lg w-full border border-surface-200 dark:border-surface-800 shadow-2xl space-y-5">
+            <div className="flex items-center justify-between border-b border-surface-200 dark:border-surface-800 pb-3">
+              <div className="flex items-center gap-2">
+                <div className="w-9 h-9 rounded-xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-500">
+                  <XCircle className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-surface-900 dark:text-surface-50">
+                    Stop or Cancel Subscription
+                  </h3>
+                  <p className="text-xs text-surface-400">Manage your active plan status</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCancelModal(false)}
+                className="p-1.5 rounded-full hover:bg-surface-100 dark:hover:bg-surface-800 text-surface-400"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Mode selection radio cards */}
+            <div className="space-y-3">
+              <label className="block text-xs font-semibold text-surface-700 dark:text-surface-300">
+                Choose Cancellation Mode:
+              </label>
+
+              {/* Option A: Stop Auto-Renew */}
+              <div
+                onClick={() => setCancelOption('end_of_period')}
+                className={`p-3.5 rounded-2xl border cursor-pointer transition ${
+                  cancelOption === 'end_of_period'
+                    ? 'border-brand-500 bg-brand-50/40 dark:bg-brand-500/10 ring-1 ring-brand-500'
+                    : 'border-surface-200 dark:border-surface-800 hover:border-surface-300 dark:hover:border-surface-700'
+                }`}
+              >
+                <div className="flex items-start gap-3">
+                  <input
+                    type="radio"
+                    checked={cancelOption === 'end_of_period'}
+                    onChange={() => setCancelOption('end_of_period')}
+                    className="mt-1 text-brand-600 focus:ring-brand-500"
+                  />
+                  <div>
+                    <div className="text-xs font-bold text-surface-900 dark:text-surface-100 flex items-center gap-2">
+                      <span>Stop Auto-Renew at Period End</span>
+                      <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                        Recommended
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-surface-500 dark:text-surface-400 mt-0.5">
+                      Keep full access to all features until your current paid billing period concludes. No unexpected renewal charges.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Option B: Immediate Cancellation */}
+              <div
+                onClick={() => setCancelOption('immediate')}
+                className={`p-3.5 rounded-2xl border cursor-pointer transition ${
+                  cancelOption === 'immediate'
+                    ? 'border-rose-500 bg-rose-50/40 dark:bg-rose-500/10 ring-1 ring-rose-500'
+                    : 'border-surface-200 dark:border-surface-800 hover:border-surface-300 dark:hover:border-surface-700'
+                }`}
+              >
+                <div className="flex items-start gap-3">
+                  <input
+                    type="radio"
+                    checked={cancelOption === 'immediate'}
+                    onChange={() => setCancelOption('immediate')}
+                    className="mt-1 text-rose-600 focus:ring-rose-500"
+                  />
+                  <div>
+                    <div className="text-xs font-bold text-surface-900 dark:text-surface-100 flex items-center gap-2">
+                      <span>Cancel & Stop Plan Immediately</span>
+                      <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-rose-500/10 text-rose-600 dark:text-rose-400">
+                        Immediate
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-surface-500 dark:text-surface-400 mt-0.5">
+                      Immediately pause workspace operations (e.g. if unable to pay or terminating service now).
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Reason selector */}
+            <div className="space-y-2">
+              <label className="block text-xs font-semibold text-surface-700 dark:text-surface-300">
+                Reason for stopping or cancelling:
+              </label>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  'Unable to pay / Budget constraints',
+                  'Temporary project pause',
+                  'No longer need service',
+                  'Switching to alternative tool',
+                  'Other'
+                ].map((reason) => (
+                  <button
+                    key={reason}
+                    type="button"
+                    onClick={() => setCancelReason(reason)}
+                    className={`px-2.5 py-1 rounded-xl text-xs border transition cursor-pointer ${
+                      cancelReason === reason
+                        ? 'bg-brand-500 text-white border-brand-500 shadow-sm'
+                        : 'bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-300 border-surface-200 dark:border-surface-700 hover:bg-surface-200'
+                    }`}
+                  >
+                    {reason}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-3 pt-3 border-t border-surface-200 dark:border-surface-800">
+              <button
+                type="button"
+                onClick={() => setShowCancelModal(false)}
+                className="px-4 py-2 rounded-xl text-xs font-semibold bg-surface-100 hover:bg-surface-200 dark:bg-surface-800 dark:hover:bg-surface-700 text-surface-700 dark:text-surface-300"
+              >
+                Keep My Plan
+              </button>
+              <button
+                type="button"
+                disabled={cancellingSub}
+                onClick={handleCancelSubscription}
+                className={`px-4 py-2 rounded-xl text-xs font-bold text-white transition cursor-pointer shadow-sm ${
+                  cancelOption === 'immediate'
+                    ? 'bg-rose-600 hover:bg-rose-700'
+                    : 'bg-amber-600 hover:bg-amber-700'
+                }`}
+              >
+                {cancellingSub
+                  ? 'Processing...'
+                  : cancelOption === 'immediate'
+                  ? 'Confirm Immediate Cancellation'
+                  : 'Stop Auto-Renew'}
+              </button>
             </div>
           </div>
         </div>

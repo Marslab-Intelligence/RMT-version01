@@ -30,16 +30,19 @@ export async function seed() {
       ['sameerulrahman.f@marslab.work', 'sameerulrahman.f@marslab.work', adminPassword, 'Sameerul Rahman', 'super_admin', '#f59e0b', null, null]
     ];
 
+    const { rows: [primaryTenant] } = await db.query("SELECT id FROM tenants ORDER BY created_at ASC LIMIT 1");
+    const tenantId = primaryTenant?.id;
+
     for (const user of users) {
       await db.query(`
-        INSERT INTO users (username, email, password, full_name, role, avatar_color, department_id, category_id)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        INSERT INTO users (username, email, password, full_name, role, avatar_color, department_id, category_id, tenant_id)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
         ON CONFLICT (tenant_id, email) DO UPDATE SET
           full_name = EXCLUDED.full_name,
           role = EXCLUDED.role,
           department_id = COALESCE(users.department_id, EXCLUDED.department_id),
           category_id = COALESCE(users.category_id, EXCLUDED.category_id)
-      `, user);
+      `, [...user, tenantId]);
     }
 
     console.log('Baseline demo users verified successfully!');

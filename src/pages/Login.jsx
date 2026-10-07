@@ -1,91 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Eye, EyeOff, Lock, Mail, ShieldCheck, TrendingUp, Building2, User, Sparkles, ArrowRight, CheckCircle2 } from 'lucide-react';
+import { Eye, EyeOff, Lock, Mail, Shield, AlertTriangle, CheckCircle2, ArrowLeft, KeyRound, Smartphone } from 'lucide-react';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
-import { BlackHoleHeroSection } from '@/components/ui/blackhole-hero-section';
 import { useAuth } from '../context/AuthContext';
-
-const DEMO_PERSONAS = [
-  {
-    role: 'super_admin',
-    roleLabel: 'Master / Super Admin',
-    name: 'Sameerul Rahman (Master)',
-    email: 'sameerulrahman.f@marslab.work',
-    password: 'admin123',
-    icon: ShieldCheck,
-    badgeBg: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40',
-    accentColor: '#6366f1',
-    description: 'Master managing user: full control of all departments, users, billing, renewals & platform governance'
-  },
-  {
-    role: 'ceo',
-    roleLabel: 'CEO / Executive',
-    name: 'Executive Leadership',
-    email: 'ceo.demo@marslab.work',
-    password: 'admin123',
-    icon: TrendingUp,
-    badgeBg: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40',
-    accentColor: '#06b6d4',
-    description: 'Executive dashboard, Margin Guard, portfolio analytics & forecast KPIs'
-  },
-  {
-    role: 'dept_admin',
-    roleLabel: 'Dept Admin',
-    name: 'Mustafa (Software)',
-    email: 'mustafa@demo.com',
-    password: 'admin123',
-    icon: Building2,
-    badgeBg: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
-    accentColor: '#f59e0b',
-    description: 'Departmental renewals oversight, approval workflows & team management'
-  },
-  {
-    role: 'user',
-    roleLabel: 'Sales / User',
-    name: 'Ranjith Kumar',
-    email: 'ranjithkumar.v@marslab.work',
-    password: 'sales123',
-    icon: User,
-    badgeBg: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
-    accentColor: '#10b981',
-    description: 'Field renewals pipeline, client quotes, daily tasks & activity tracking'
-  }
-];
-
-function useNarrow(query = '(max-width: 767px)') {
-  const [narrow, setNarrow] = useState(false);
-  useEffect(() => {
-    const m = window.matchMedia(query);
-    const sync = () => setNarrow(m.matches);
-    sync();
-    m.addEventListener('change', sync);
-    return () => m.removeEventListener('change', sync);
-  }, [query]);
-  return narrow;
-}
-
-class BackgroundErrorBoundary extends React.Component {
-  constructor(props) {
-    super(props);
-    this.state = { hasError: false };
-  }
-  static getDerivedStateFromError() {
-    return { hasError: true };
-  }
-  componentDidCatch(err) {
-    console.warn('[Login] Background render failed, falling back to plain background:', err);
-  }
-  render() {
-    if (this.state.hasError) return <div className="absolute inset-0 bg-black" />;
-    return this.props.children;
-  }
-}
+import MfaStep from '../components/auth/MfaStep';
+import CodeSignIn from '../components/auth/CodeSignIn';
+import ResetWithCode from '../components/auth/ResetWithCode';
 
 export default function Login() {
   const navigate = useNavigate();
   const { login } = useAuth();
-  const narrow = useNarrow();
   const [searchParams, setSearchParams] = useSearchParams();
   const [errorMessage, setErrorMessage] = useState('');
 
@@ -93,7 +18,37 @@ export default function Login() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [activePersonaEmail, setActivePersonaEmail] = useState('');
+
+  // Demo sandbox logins (served by /api/auth/demo-accounts when a live sandbox exists)
+  const [demo, setDemo] = useState({ accounts: [] });
+  useEffect(() => {
+    fetch('/api/auth/demo-accounts')
+      .then((r) => (r.ok ? r.json() : { accounts: [] }))
+      .then(setDemo)
+      .catch(() => {});
+  }, []);
+
+  // Second-factor (authenticator app) challenge returned by the server after a correct password
+  const [mfaChallenge, setMfaChallenge] = useState(null);
+  // 'password' (default) or 'code' = sign in with just the authenticator code
+  const [signInMode, setSignInMode] = useState('password');
+  // forgot-password method: emailed link or authenticator code
+  const [resetMethod, setResetMethod] = useState('email');
+
+  // Forgot password flow state
+  const [forgotPasswordOpen, setForgotPasswordOpen] = useState(false);
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [submittingForgot, setSubmittingForgot] = useState(false);
+  const [forgotSuccess, setForgotSuccess] = useState(false);
+  const [forgotError, setForgotError] = useState('');
+
+  // First-login permanent password setup state
+  const [firstLoginData, setFirstLoginData] = useState(null);
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [submittingFirstLogin, setSubmittingFirstLogin] = useState(false);
+  const [firstLoginError, setFirstLoginError] = useState('');
 
   useEffect(() => {
     const err = searchParams.get('error');
@@ -105,14 +60,21 @@ export default function Login() {
 
   const handleLoginSuccess = (data) => {
     login(data);
-    if (data.user?.role === 'ceo') {
+    if (data.mfa && data.mfa.required && !data.mfa.enrolled && data.mfa.graceUntil) {
+      toast(`Set up your authenticator app in Settings before ${new Date(data.mfa.graceUntil).toLocaleDateString()}.`, { icon: '🔐', duration: 7000 });
+    }
+    if (data.user?.role === 'master_admin' || data.user?.role === 'master') {
+      toast.success(`Welcome, ${data.user?.fullName || 'Master Administrator'}`);
+      navigate('/master/dashboard', { replace: true });
+    } else if (data.user?.role === 'ceo') {
       navigate('/ceo/dashboard', { replace: true });
     } else {
+      toast.success(`Signed in as ${data.user?.fullName || data.user?.username || 'User'}`);
       navigate('/', { replace: true });
     }
   };
 
-  const executeLogin = async (targetEmail, targetPassword, personaLabel = null) => {
+  const executeLogin = async (targetEmail, targetPassword) => {
     setErrorMessage('');
     setSubmitting(true);
     try {
@@ -124,12 +86,22 @@ export default function Login() {
       });
       const data = await res.json();
       if (!res.ok) {
-        setErrorMessage(data.error || 'Login failed. Please try again.');
+        setErrorMessage(data.error || 'Login failed. Please check your credentials.');
         return;
       }
-      if (personaLabel) {
-        toast.success(`Logged in as ${personaLabel}`);
+
+      // Correct password, but a second step (enter or set up the authenticator code) is still needed
+      if (data.requiresMfa && data.mfaToken) {
+        setMfaChallenge(data);
+        return;
       }
+
+      // Check if user is logging in with temporary password and must set permanent password
+      if (data.mustChangePassword) {
+        setFirstLoginData(data);
+        return;
+      }
+
       handleLoginSuccess(data);
     } catch (err) {
       setErrorMessage('Could not reach the server. Please try again.');
@@ -143,282 +115,491 @@ export default function Login() {
     await executeLogin(email, password);
   };
 
-  const handleQuickPersonaSelect = (persona) => {
-    setEmail(persona.email);
-    setPassword(persona.password);
-    setActivePersonaEmail(persona.email);
+  const handleForgotSubmit = async (e) => {
+    e.preventDefault();
+    setForgotError('');
+    if (!forgotEmail.trim()) {
+      setForgotError('Please enter your registered email address.');
+      return;
+    }
+    setSubmittingForgot(true);
+    try {
+      const res = await fetch('/api/auth/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: forgotEmail.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setForgotError(data.error || 'Failed to request password reset.');
+        return;
+      }
+      setForgotSuccess(true);
+    } catch (err) {
+      setForgotError('Could not reach the server. Please check your network connection.');
+    } finally {
+      setSubmittingForgot(false);
+    }
   };
 
-  const handleQuickPersonaLogin = async (persona) => {
-    handleQuickPersonaSelect(persona);
-    await executeLogin(persona.email, persona.password, `${persona.name} (${persona.roleLabel})`);
+  const handleFirstLoginSubmit = async (e) => {
+    e.preventDefault();
+    setFirstLoginError('');
+
+    if (newPassword.length < 12) {
+      setFirstLoginError('Password must be at least 12 characters long.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setFirstLoginError('Passwords do not match.');
+      return;
+    }
+
+    setSubmittingFirstLogin(true);
+    try {
+      const res = await fetch('/api/auth/first-login-password', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${firstLoginData.token}`
+        },
+        body: JSON.stringify({
+          currentPassword: password,
+          newPassword
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setFirstLoginError(data.error || 'Failed to update permanent password.');
+        return;
+      }
+
+      toast.success('Permanent password established! Welcome.');
+      handleLoginSuccess({
+        ...firstLoginData,
+        token: data.token,
+        user: data.user,
+        mustChangePassword: false,
+      });
+    } catch (err) {
+      setFirstLoginError('Could not reach the server. Please try again.');
+    } finally {
+      setSubmittingFirstLogin(false);
+    }
   };
+
+  const isLockedError = errorMessage && errorMessage.toLowerCase().includes('locked');
 
   return (
-    <div className="relative min-h-screen w-full overflow-hidden bg-black font-sans">
-      {/* Full-bleed animated black-hole background */}
-      <div className="absolute inset-0 z-0 pointer-events-none">
-        <BackgroundErrorBoundary>
-          <BlackHoleHeroSection
-            focus={narrow ? [0.5, 0.78] : [0.82, 0.46]}
-            scrim={narrow ? "top" : "left"}
-            scrimStrength={narrow ? 0.85 : 0.90}
-            distance={24}
-            elevation={narrow ? -7 : -5.5}
-            fov={narrow ? 56 : 42}
-            glow={narrow ? 0.85 : 1}
-            steps={narrow ? 200 : 300}
-            resolution={narrow ? 0.6 : 0.75}
-            className="w-full h-full"
-          />
-        </BackgroundErrorBoundary>
-      </div>
+    <div className="relative min-h-screen w-full bg-[#0a0a0f] font-sans flex items-center justify-center p-4">
+      {/* Foreground content — Centered Single Card */}
+      <div className="relative z-10 w-full max-w-md">
+        <motion.div
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.3, ease: 'easeOut' }}
+          className="flex flex-col items-center"
+        >
+          {/* Logo & Header */}
+          <div className="mb-7 flex flex-col items-center text-center">
+            <img
+              src="/Marslab_RName_Alpha_BG-1.svg"
+              alt="MarsLab Logo"
+              className="h-12 sm:h-14 w-auto object-contain drop-shadow-[0_4px_24px_rgba(168,85,247,0.25)]"
+            />
+            <p className="mt-2 text-xs sm:text-sm font-medium text-zinc-400 tracking-wide">
+              Enterprise Renewal Management System
+            </p>
+          </div>
 
-      {/* Foreground content */}
-      <div className="relative z-10 min-h-screen flex items-center py-10 px-4 sm:px-8 lg:px-12 xl:px-16">
-        <div className="w-full max-w-6xl mx-auto">
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.15 }}
-            className="flex flex-col lg:flex-row items-center lg:items-start justify-center gap-8 lg:gap-10"
-          >
-            {/* Primary Sign In Card */}
-            <div className="w-full max-w-md flex flex-col items-center shrink-0">
-              <div className="mb-6 flex flex-col items-center text-center">
-                <img
-                  src="/Marslab_RName_Alpha_BG-1.svg"
-                  alt="MarsLab Logo"
-                  className="h-12 sm:h-14 w-auto object-contain"
-                />
-                <p className="mt-2 text-xs sm:text-sm font-medium text-zinc-400 tracking-wide">
-                  Enterprise Renewal Management System
+          {/* 0. SECOND FACTOR: authenticator code / first-time QR setup */}
+          {mfaChallenge ? (
+            <MfaStep
+              challenge={mfaChallenge}
+              onSuccess={(data) => {
+                setMfaChallenge(null);
+                if (data.mustChangePassword) { setFirstLoginData(data); return; }
+                handleLoginSuccess(data);
+              }}
+              onCancel={(msg) => {
+                setMfaChallenge(null);
+                setPassword('');
+                if (msg) setErrorMessage(msg);
+              }}
+            />
+          ) : /* 1. FIRST-TIME LOGIN / MANDATORY PASSWORD CHANGE CARD */ firstLoginData ? (
+            <div className="w-full py-8 px-6 sm:px-8 rounded-2xl shadow-2xl bg-zinc-900/90 border border-purple-500/30">
+              <div className="text-center mb-6">
+                <div className="w-12 h-12 mx-auto rounded-full bg-purple-500/10 border border-purple-500/30 flex items-center justify-center mb-3">
+                  <KeyRound className="w-6 h-6 text-purple-400" />
+                </div>
+                <h2 className="text-xl font-bold text-white tracking-tight">Set Permanent Password</h2>
+                <p className="mt-1 text-xs text-zinc-400">
+                  You logged in with a temporary password. You must set your permanent password to activate your account.
                 </p>
               </div>
 
-              <div
-                className="w-full py-7 px-6 sm:px-8 rounded-2xl shadow-2xl transition-all"
-                style={{
-                  background: 'rgba(9, 9, 11, 0.88)',
-                  backdropFilter: 'blur(28px)',
-                  WebkitBackdropFilter: 'blur(28px)',
-                  border: '1px solid rgba(255, 255, 255, 0.09)',
-                }}
-              >
-                <div className="text-center mb-5">
-                  <h3 className="text-lg font-semibold text-white tracking-tight">Sign in</h3>
-                  <p className="mt-1 text-xs text-zinc-400">Enter your credentials or choose a demo persona below.</p>
+              <div className="p-3 mb-5 rounded-xl bg-purple-950/30 border border-purple-800/40 text-xs text-purple-200 flex items-center justify-between">
+                <div>
+                  <div className="font-semibold text-white">{firstLoginData.user?.fullName || 'User'}</div>
+                  <div className="text-[11px] text-zinc-400">{firstLoginData.user?.email}</div>
+                </div>
+                <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-purple-900/60 text-purple-300 border border-purple-700/50">
+                  First Login
+                </span>
+              </div>
+
+              {firstLoginError && (
+                <div className="mb-5 bg-red-950/50 border border-red-800/70 text-red-300 text-xs p-3.5 rounded-xl text-center leading-relaxed">
+                  {firstLoginError}
+                </div>
+              )}
+
+              <form onSubmit={handleFirstLoginSubmit} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-medium text-zinc-300 mb-1.5">New Permanent Password</label>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500" />
+                    <input
+                      type={showNewPassword ? 'text' : 'password'}
+                      required
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      placeholder="At least 12 characters"
+                      className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-zinc-800 bg-black/60 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:ring-2 focus:ring-purple-500/30 focus:border-purple-500/60 transition"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowNewPassword((s) => !s)}
+                      className="absolute right-3.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-200"
+                    >
+                      {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
                 </div>
 
-                {errorMessage && (
-                  <div className="mb-4 bg-red-950/40 border border-red-800/60 text-red-300 text-xs p-3 rounded-lg text-center animate-shake">
-                    {errorMessage}
+                <div>
+                  <label className="block text-xs font-medium text-zinc-300 mb-1.5">Confirm Permanent Password</label>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500" />
+                    <input
+                      type={showNewPassword ? 'text' : 'password'}
+                      required
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      placeholder="Re-enter your new password"
+                      className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-zinc-800 bg-black/60 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:ring-2 focus:ring-purple-500/30 focus:border-purple-500/60 transition"
+                    />
                   </div>
-                )}
+                </div>
 
-                {/* Quick Autofill Pills */}
-                <div className="mb-5 pb-4 border-b border-zinc-800/80">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-[11px] font-semibold text-zinc-400 uppercase tracking-wider flex items-center gap-1.5">
-                      <Sparkles className="w-3 h-3 text-amber-400" />
-                      Quick Fill Role
+                <div className="p-3 rounded-xl bg-zinc-950/70 border border-zinc-800 text-[11px] text-zinc-400 space-y-1">
+                  <div className="font-semibold text-zinc-300">Security Requirement:</div>
+                  <div>• Minimum 12 characters with uppercase, lowercase, number & symbol</div>
+                  <div>• Cannot be the temporary password provided by your admin</div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={submittingFirstLogin}
+                  className="w-full mt-2 flex justify-center items-center py-2.5 px-4 rounded-xl shadow-lg bg-gradient-to-r from-purple-500 to-indigo-600 hover:from-purple-600 hover:to-indigo-700 text-sm font-semibold text-white transition-all duration-200 disabled:opacity-60 cursor-pointer"
+                >
+                  {submittingFirstLogin ? (
+                    <span className="flex items-center gap-2">
+                      <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                      Saving Password…
                     </span>
-                    <span className="text-[10px] text-zinc-500">Click to autofill</span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {DEMO_PERSONAS.map((p) => {
-                      const isSelected = activePersonaEmail === p.email;
-                      const Icon = p.icon;
-                      return (
-                        <button
-                          key={p.role}
-                          type="button"
-                          onClick={() => handleQuickPersonaSelect(p)}
-                          className={`flex items-center gap-2 py-1.5 px-2.5 rounded-lg text-xs font-medium border text-left transition-all ${
-                            isSelected
-                              ? 'bg-zinc-800 border-white/30 text-white shadow-inner'
-                              : 'bg-zinc-900/60 border-zinc-800 text-zinc-300 hover:bg-zinc-800/80 hover:text-white hover:border-zinc-700'
-                          }`}
-                        >
-                          <Icon className="w-3.5 h-3.5 shrink-0" style={{ color: p.accentColor }} />
-                          <span className="truncate">{p.roleLabel}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
+                  ) : (
+                    'Activate Account & Enter RMT'
+                  )}
+                </button>
 
-                <form onSubmit={handleSubmit} className="space-y-4">
+                <div className="text-center pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFirstLoginData(null);
+                      setPassword('');
+                      setNewPassword('');
+                      setConfirmPassword('');
+                    }}
+                    className="text-xs text-zinc-400 hover:text-zinc-200 inline-flex items-center gap-1 transition"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span>Back to sign in</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+          ) : forgotPasswordOpen ? (
+            /* 2. FORGOT PASSWORD CARD */
+            <div className="w-full py-8 px-6 sm:px-8 rounded-2xl shadow-2xl bg-zinc-900/90 border border-zinc-800">
+              <div className="text-center mb-6">
+                <div className="w-12 h-12 mx-auto rounded-full bg-blue-500/10 border border-blue-500/30 flex items-center justify-center mb-3">
+                  <Mail className="w-6 h-6 text-blue-400" />
+                </div>
+                <h2 className="text-xl font-bold text-white tracking-tight">Reset Password</h2>
+                <p className="mt-1 text-xs text-zinc-400">
+                  {resetMethod === 'code' ? 'Confirm it is you with the code from your authenticator app' : 'Enter your account email to receive a secure password reset link'}
+                </p>
+              </div>
+
+              <div className="flex gap-1 p-1 mb-5 rounded-xl bg-black/40 border border-zinc-800 text-xs font-semibold">
+                {[['email', 'Email me a link'], ['code', 'Use authenticator code']].map(([key, label]) => (
+                  <button
+                    key={key} type="button" onClick={() => setResetMethod(key)}
+                    className={`flex-1 py-1.5 rounded-lg transition cursor-pointer ${resetMethod === key ? 'bg-purple-600 text-white' : 'text-zinc-400 hover:text-white'}`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              {resetMethod === 'code' ? (
+                <>
+                  <ResetWithCode
+                    initialIdentifier={forgotEmail || email}
+                    onDone={() => { setForgotPasswordOpen(false); setResetMethod('email'); }}
+                  />
+                  <div className="mt-5 text-center">
+                    <button type="button" onClick={() => { setForgotPasswordOpen(false); setResetMethod('email'); }} className="text-[11px] text-zinc-400 hover:text-white flex items-center gap-1 mx-auto cursor-pointer">
+                      <ArrowLeft className="w-3.5 h-3.5" /> Back to sign in
+                    </button>
+                  </div>
+                </>
+              ) : forgotSuccess ? (
+                <div className="space-y-4">
+                  <div className="p-4 rounded-xl bg-emerald-950/40 border border-emerald-700/50 text-emerald-300 text-xs flex items-start gap-3">
+                    <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+                    <div className="leading-relaxed">
+                      If an account with <strong className="text-white">{forgotEmail}</strong> exists, password reset instructions have been dispatched to your inbox. The reset link is valid for 15 minutes.
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setForgotPasswordOpen(false);
+                      setForgotSuccess(false);
+                    }}
+                    className="w-full py-2.5 px-4 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-sm font-semibold text-white transition cursor-pointer"
+                  >
+                    Return to Sign In
+                  </button>
+                </div>
+              ) : (
+                <form onSubmit={handleForgotSubmit} className="space-y-4">
+                  {forgotError && (
+                    <div className="mb-4 bg-red-950/50 border border-red-800/70 text-red-300 text-xs p-3.5 rounded-xl text-center leading-relaxed">
+                      {forgotError}
+                    </div>
+                  )}
+
                   <div>
-                    <label className="block text-xs font-medium text-zinc-300 mb-1">Email address</label>
+                    <label className="block text-xs font-medium text-zinc-300 mb-1.5">Registered Email</label>
                     <div className="relative">
-                      <Mail className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" />
+                      <Mail className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500" />
                       <input
                         type="email"
                         required
-                        value={email}
-                        onChange={(e) => {
-                          setEmail(e.target.value);
-                          setActivePersonaEmail(e.target.value);
-                        }}
-                        placeholder="you@marslab.work"
-                        className="w-full pl-9 pr-3 py-2.5 rounded-lg border border-zinc-800 bg-black/60 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-white/20 focus:border-zinc-600 transition"
+                        value={forgotEmail}
+                        onChange={(e) => setForgotEmail(e.target.value)}
+                        placeholder="superadmin@company.com"
+                        className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-zinc-800 bg-black/60 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500/60 transition"
                       />
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="block text-xs font-medium text-zinc-300">Password</label>
-                      {password && (
-                        <span className="text-[10px] text-zinc-500 font-mono">
-                          {password === 'admin123' || password === 'sales123' ? '✓ demo key' : ''}
-                        </span>
-                      )}
-                    </div>
-                    <div className="relative">
-                      <Lock className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" />
-                      <input
-                        type={showPassword ? 'text' : 'password'}
-                        required
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder="••••••••"
-                        className="w-full pl-9 pr-9 py-2.5 rounded-lg border border-zinc-800 bg-black/60 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-white/20 focus:border-zinc-600 transition"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword((s) => !s)}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-200 transition-colors"
-                      >
-                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                      </button>
                     </div>
                   </div>
 
                   <button
                     type="submit"
-                    disabled={submitting}
-                    className="w-full flex justify-center items-center py-2.5 px-4 rounded-lg shadow-sm bg-white text-sm font-semibold text-black hover:bg-zinc-200 transition-all duration-200 disabled:opacity-60 cursor-pointer"
+                    disabled={submittingForgot}
+                    className="w-full mt-2 flex justify-center items-center py-2.5 px-4 rounded-xl shadow-lg bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-sm font-semibold text-white transition-all duration-200 disabled:opacity-60 cursor-pointer"
                   >
-                    {submitting ? (
+                    {submittingForgot ? (
                       <span className="flex items-center gap-2">
-                        <span className="w-4 h-4 border-2 border-black border-t-transparent rounded-full animate-spin" />
-                        Signing in…
+                        <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                        Sending Reset Link…
                       </span>
                     ) : (
-                      'Sign in to MarsLab'
+                      'Send Reset Link'
                     )}
                   </button>
+
+                  <div className="text-center pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setForgotPasswordOpen(false)}
+                      className="text-xs text-zinc-400 hover:text-zinc-200 inline-flex items-center gap-1 transition"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <span>Back to sign in</span>
+                    </button>
+                  </div>
                 </form>
-
-                <div className="mt-5 border-t border-zinc-800/80 pt-3">
-                  <div className="text-[11px] text-center text-zinc-500">
-                    Protected by Argon2id, AES-256-GCM and Row-Level Security
-                  </div>
-                </div>
-              </div>
+              )}
             </div>
-
-            {/* Development Demo Logins Companion Panel */}
-            <div className="w-full max-w-md lg:max-w-lg">
-              <div
-                className="w-full py-6 px-6 sm:px-7 rounded-2xl shadow-2xl"
-                style={{
-                  background: 'rgba(12, 12, 15, 0.85)',
-                  backdropFilter: 'blur(28px)',
-                  WebkitBackdropFilter: 'blur(28px)',
-                  border: '1px solid rgba(255, 255, 255, 0.08)',
-                }}
-              >
-                <div className="flex items-center justify-between mb-4">
-                  <div className="flex items-center gap-2">
-                    <div className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                    <h4 className="text-sm font-semibold text-white tracking-tight">Demo Logins</h4>
-                  </div>
-                  <span className="text-[10px] font-semibold tracking-wider uppercase px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                    Dev Testing Mode
-                  </span>
-                </div>
-                <p className="text-xs text-zinc-400 mb-4">
-                  Choose a pre-configured role below to test permission scopes, dashboards, and role governance.
+          ) : (
+            /* 3. STANDARD SIGN IN CARD */
+            <div className="w-full py-8 px-6 sm:px-8 rounded-2xl shadow-2xl bg-zinc-900/80 border border-zinc-800">
+              <div className="text-center mb-6">
+                <h2 className="text-xl font-bold text-white tracking-tight">Sign in</h2>
+                <p className="mt-1 text-xs text-zinc-400">
+                  Enter your credentials to access your console or workspace
                 </p>
+              </div>
 
-                <div className="space-y-3">
-                  {DEMO_PERSONAS.map((persona) => {
-                    const Icon = persona.icon;
-                    const isSelected = activePersonaEmail === persona.email;
-                    return (
-                      <div
-                        key={persona.role}
-                        className={`group relative p-3.5 rounded-xl border transition-all duration-200 cursor-pointer ${
-                          isSelected
-                            ? 'bg-zinc-800/80 border-zinc-600 shadow-md ring-1 ring-white/10'
-                            : 'bg-zinc-900/40 border-zinc-800/80 hover:bg-zinc-800/50 hover:border-zinc-700'
-                        }`}
-                        onClick={() => handleQuickPersonaSelect(persona)}
-                      >
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="flex items-start gap-3">
-                            <div
-                              className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 border mt-0.5"
-                              style={{
-                                background: `${persona.accentColor}18`,
-                                borderColor: `${persona.accentColor}33`,
-                              }}
-                            >
-                              <Icon className="w-4 h-4" style={{ color: persona.accentColor }} />
-                            </div>
+              {errorMessage && (
+                <div
+                  className={`mb-5 p-3.5 rounded-xl text-xs leading-relaxed flex items-start gap-2.5 ${
+                    isLockedError
+                      ? 'bg-red-950/80 border border-red-700 text-red-200 shadow-lg shadow-red-950/50'
+                      : 'bg-red-950/50 border border-red-800/70 text-red-300'
+                  }`}
+                >
+                  <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                  <div className="text-left">{errorMessage}</div>
+                </div>
+              )}
 
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <span className="text-sm font-medium text-white truncate group-hover:text-zinc-100">
-                                  {persona.name}
-                                </span>
-                                <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${persona.badgeBg}`}>
-                                  {persona.roleLabel}
-                                </span>
-                              </div>
-                              <p className="text-xs text-zinc-400 mt-0.5 font-mono truncate">
-                                {persona.email}
-                              </p>
-                              <p className="text-[11px] text-zinc-400 mt-1 line-clamp-1">
-                                {persona.description}
-                              </p>
-                            </div>
-                          </div>
+              {signInMode === 'code' ? (
+                <CodeSignIn
+                  initialIdentifier={email}
+                  onSuccess={(data) => {
+                    if (data.mustChangePassword) { setFirstLoginData(data); return; }
+                    handleLoginSuccess(data);
+                  }}
+                  onUsePassword={(id) => { if (id) setEmail(id); setErrorMessage(''); setSignInMode('password'); }}
+                />
+              ) : (
+              <>
+              <form onSubmit={handleSubmit} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+                    Email or Username
+                  </label>
+                  <div className="relative">
+                    <Mail className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500" />
+                    <input
+                      type="text"
+                      required
+                      autoComplete="username"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="master@marslab.in or username"
+                      className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-zinc-800 bg-black/60 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:ring-2 focus:ring-purple-500/30 focus:border-purple-500/60 transition"
+                    />
+                  </div>
+                </div>
 
-                          <button
-                            type="button"
-                            disabled={submitting}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleQuickPersonaLogin(persona);
-                            }}
-                            className="shrink-0 flex items-center gap-1.5 py-1.5 px-3 rounded-lg text-xs font-semibold bg-zinc-800 text-white hover:bg-white hover:text-black border border-zinc-700 transition-all duration-200 group-hover:border-zinc-500 shadow-sm cursor-pointer"
-                          >
-                            <span>Sign in</span>
-                            <ArrowRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
-                          </button>
-                        </div>
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="block text-xs font-medium text-zinc-300">Password</label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setForgotPasswordOpen(true);
+                        setForgotEmail(email);
+                        setErrorMessage('');
+                      }}
+                      className="text-[11px] text-purple-400 hover:text-purple-300 transition cursor-pointer"
+                    >
+                      Forgot password?
+                    </button>
+                  </div>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500" />
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      autoComplete="current-password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="••••••••"
+                      className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-zinc-800 bg-black/60 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:ring-2 focus:ring-purple-500/30 focus:border-purple-500/60 transition"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((s) => !s)}
+                      className="absolute right-3.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-200 transition-colors"
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="w-full mt-2 flex justify-center items-center py-2.5 px-4 rounded-xl shadow-lg bg-gradient-to-r from-purple-500 to-indigo-600 hover:from-purple-600 hover:to-indigo-700 text-sm font-semibold text-white transition-all duration-200 disabled:opacity-60 cursor-pointer"
+                >
+                  {submitting ? (
+                    <span className="flex items-center gap-2">
+                      <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                      Signing in…
+                    </span>
+                  ) : (
+                    'Sign in'
+                  )}
+                </button>
+              </form>
+
+              <div className="my-5 flex items-center gap-3 text-[10px] uppercase tracking-wider text-zinc-600">
+                <span className="flex-1 h-px bg-zinc-800" /> or <span className="flex-1 h-px bg-zinc-800" />
+              </div>
+              <button
+                type="button"
+                onClick={() => { setErrorMessage(''); setSignInMode('code'); }}
+                className="w-full flex justify-center items-center gap-2 py-2.5 px-4 rounded-xl border border-purple-500/40 bg-purple-500/5 hover:bg-purple-500/10 text-sm font-semibold text-purple-200 transition cursor-pointer"
+              >
+                <Smartphone className="w-4 h-4" /> Sign in with authenticator code
+              </button>
+              <a href="/user-manual/" target="_blank" rel="noopener noreferrer" className="mt-4 block text-center text-xs text-zinc-500 hover:text-purple-300 transition">
+                Need help? Open the user manual
+              </a>
+              </>
+              )}
+
+              {demo.accounts?.length > 0 && (
+                <div className="mt-6 border-t border-zinc-800/80 pt-4">
+                  <div className="flex items-center justify-between mb-2">
+                    <h4 className="text-xs font-semibold text-white">Demo Sandbox Logins</h4>
+                    <span className="text-[10px] text-amber-400">{demo.workspace}</span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {demo.accounts.map((a) => (
+                      <div key={a.email} className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-black/40 px-3 py-2">
+                        <button
+                          type="button"
+                          onClick={() => { setEmail(a.email); setPassword(a.password); setErrorMessage(''); }}
+                          className="text-left min-w-0 flex-1 cursor-pointer"
+                          title="Fill the form with this login"
+                        >
+                          <div className="text-xs font-medium text-zinc-200 capitalize">{a.role.replace('_', ' ')}</div>
+                          <div className="text-[10px] text-zinc-500 truncate">{a.email}</div>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={submitting}
+                          onClick={() => { setEmail(a.email); setPassword(a.password); executeLogin(a.email, a.password); }}
+                          className="text-[11px] px-2.5 py-1 rounded-md bg-purple-500/20 text-purple-300 hover:bg-purple-500/30 transition disabled:opacity-60 cursor-pointer"
+                        >
+                          Sign in
+                        </button>
                       </div>
-                    );
-                  })}
+                    ))}
+                  </div>
+                  <p className="mt-2 text-[10px] text-zinc-500">Sandbox data is fake, emails are disabled, and it expires automatically.</p>
                 </div>
+              )}
 
-                <div className="mt-4 p-3 rounded-xl bg-zinc-950/60 border border-zinc-800/60 flex items-center justify-between text-[11px] text-zinc-400">
-                  <span className="flex items-center gap-1.5">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-zinc-500" />
-                    Default Passwords:
-                  </span>
-                  <span className="font-mono text-zinc-300">
-                    <span className="text-zinc-400">Admin:</span> admin123 | <span className="text-zinc-400">Sales:</span> sales123
-                  </span>
-                </div>
+              <div className="mt-6 border-t border-zinc-800/80 pt-4 flex items-center justify-center gap-1.5 text-[11px] text-zinc-500">
+                <Shield className="w-3.5 h-3.5 text-zinc-500" />
+                <span>Protected by Argon2id, AES-256-GCM and Row-Level Security</span>
               </div>
             </div>
-          </motion.div>
-        </div>
+          )}
+        </motion.div>
       </div>
     </div>
   );
