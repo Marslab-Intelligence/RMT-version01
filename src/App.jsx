@@ -25,6 +25,7 @@ const Dashboard = safeLazy(() => import('./pages/Dashboard'));
 const RenewalsList = safeLazy(() => import('./pages/RenewalsList'));
 const Reports = safeLazy(() => import('./pages/Reports'));
 const Settings = safeLazy(() => import('./pages/Settings'));
+const CeoQuarterReview = safeLazy(() => import('./pages/ceo/CeoQuarterReview'));
 const EditsHistory = safeLazy(() => import('./pages/EditsHistory'));
 const Trash = safeLazy(() => import('./pages/Trash'));
 const Notifications = safeLazy(() => import('./pages/Notifications'));
@@ -90,6 +91,8 @@ const InfraShell = () => {
   const { pathname } = useLocation();
   if (pathname === '/') return <InfraLayout><InfraDashboard /></InfraLayout>;
   if (pathname === '/renewals') return <InfraLayout><InfraRenewals /></InfraLayout>;
+  if (pathname === '/settings') return <InfraLayout><Settings /></InfraLayout>;
+  if (pathname === '/support') return <Navigate to="/settings?tab=support" replace />;
   return <Navigate to="/" replace />;
 };
 
@@ -139,6 +142,7 @@ function App() {
           
           {/* CEO Executive Intelligence Cockpit Routes */}
           <Route path="/ceo" element={<Navigate to="/ceo/dashboard" replace />} />
+          <Route path="/ceo/compare" element={<CeoRoute><CeoQuarterReview /></CeoRoute>} />
           <Route path="/ceo/dashboard" element={<CeoRoute><CeoDashboard /></CeoRoute>} />
           <Route path="/ceo/performance" element={<CeoRoute><CeoCompanyPerformance /></CeoRoute>} />
           <Route path="/ceo/departments" element={<CeoRoute><CeoDepartments /></CeoRoute>} />
@@ -150,6 +154,8 @@ function App() {
           <Route path="/ceo/forecast" element={<CeoRoute><CeoForecastOutlook /></CeoRoute>} />
           <Route path="/ceo/attention" element={<CeoRoute><CeoRiskAttention /></CeoRoute>} />
           <Route path="/ceo/reports" element={<CeoRoute><CeoReports /></CeoRoute>} />
+          <Route path="/ceo/settings" element={<CeoRoute><Settings /></CeoRoute>} />
+          <Route path="/ceo/support" element={<Navigate to="/ceo/settings?tab=support" replace />} />
           <Route path="/ceo/health" element={<CeoRoute><CeoHealthDetail /></CeoRoute>} />
 
           {/* Operational Protected Routes */}
@@ -158,6 +164,7 @@ function App() {
           <Route path="/renewals/:id" element={<ProtectedRoute><ClientDetails /></ProtectedRoute>} />
           <Route path="/reports" element={<ProtectedRoute><Reports /></ProtectedRoute>} />
           <Route path="/settings" element={<ProtectedRoute><Settings /></ProtectedRoute>} />
+          <Route path="/support" element={<Navigate to="/settings?tab=support" replace />} />
           <Route path="/edits-history" element={<ProtectedRoute><EditsHistory /></ProtectedRoute>} />
           <Route path="/trash" element={<AdminRoute><Trash /></AdminRoute>} />
           <Route path="/notifications" element={<ProtectedRoute><Notifications /></ProtectedRoute>} />

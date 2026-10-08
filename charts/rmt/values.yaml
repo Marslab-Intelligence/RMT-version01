@@ -97,9 +97,6 @@ secrets:
     password: ""
     from: "Renewals <renewals@sidcorptech.net>"
 
-  # AI Agent (Gemini) — optional. Without it, the agent subsystem runs on
-  # its regex fallback path only (no LLM classification/drafting).
-  geminiApiKey: ""
 
   # ── Intentionally NOT included ──────────────────────────────────────────
   # Zoho Books webhook (ZOHO_BOOKS_WEBHOOK_SECRET) and Zoho Cliq notification

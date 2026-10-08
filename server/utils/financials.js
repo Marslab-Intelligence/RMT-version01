@@ -24,3 +24,13 @@ export function computeRenewalFinancials({
     profit: profitVal,
   };
 }
+
+export function normalizePlanPeriod(val) {
+  if (!val) return 'yearly_plan';
+  const s = String(val).trim().toLowerCase().replace(/[\s-]+/g, '_');
+  if (s.includes('month')) return 'monthly_plan';
+  if (s.includes('quarter')) return 'quarterly_plan';
+  if (s.includes('half')) return 'halfly_plan';
+  if (s.includes('year')) return 'yearly_plan';
+  return 'yearly_plan';
+}

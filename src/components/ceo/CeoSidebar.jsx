@@ -3,6 +3,7 @@ import ChatGptSidebar from '../common/ChatGptSidebar';
 import { useAuth } from '../../context/AuthContext';
 import {
   LayoutDashboard,
+  BarChart3,
   TrendingUp,
   Building2,
   Package,
@@ -15,6 +16,7 @@ import {
 
 const ceoNavItems = [
   { name: 'Executive Dashboard', path: '/ceo/dashboard', icon: LayoutDashboard },
+  { name: 'Quarter Review', path: '/ceo/compare', icon: BarChart3 },
   { name: 'Company Performance', path: '/ceo/performance', icon: TrendingUp },
   { name: 'Departments', path: '/ceo/departments', icon: Building2 },
   { name: 'Products & Services', path: '/ceo/services', icon: Package },
@@ -49,6 +51,7 @@ export default function CeoSidebar({
       onLogout={logout}
       isDarkMode={isDarkMode}
       onToggleDarkMode={onToggleDarkMode}
+      settingsPath="/ceo/settings"
     />
   );
 }

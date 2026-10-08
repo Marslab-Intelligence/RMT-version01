@@ -4,12 +4,14 @@ import AppSelect from '../../components/AppSelect';
 import { confirmDialog } from '../../components/ConfirmHost';
 import { useAuth } from '../../context/AuthContext';
 import MasterLayout from '../../components/master/MasterLayout';
+import SupportDesk from '../../components/master/SupportDesk';
 import MasterSettings from '../../components/master/MasterSettings';
 import { MasterThemeProvider, useMasterTheme } from '../../context/MasterThemeContext';
 import { formatCurrency } from '../../utils/formatters';
 import toast from 'react-hot-toast';
 import {
   Crown,
+  LifeBuoy,
   LayoutDashboard,
   UserPlus,
   Building2,
@@ -77,8 +79,11 @@ function MasterDashboardInner({ initialTab }) {
     } catch (_) { return null; }
   })();
   const token = authToken || sessionStorage.getItem('master_token') || '';
+  const platformRole = user?.platformRole || 'owner';
+  const isSupportAgent = platformRole === 'support_agent';
+  const [supportSummary, setSupportSummary] = useState(null);
   const { theme, isDarkMode } = useMasterTheme();
-  const defaultTab = initialTab || searchParams.get('tab') || 'overview';
+  const defaultTab = (user?.platformRole === 'support_agent') ? 'support' : (initialTab || searchParams.get('tab') || 'overview');
   const [activeTab, setActiveTab] = useState(defaultTab);
   const [loading, setLoading] = useState(true);
 
@@ -135,6 +140,7 @@ function MasterDashboardInner({ initialTab }) {
   });
 
   const fetchPlatformData = async () => {
+    if (isSupportAgent) { setLoading(false); return; }
     setLoading(true);
     try {
       const headers = getHeaders();
@@ -382,13 +388,14 @@ function MasterDashboardInner({ initialTab }) {
                 badge: pendingPlanRequestsCount,
                 badgeClass: pendingPlanRequestsCount > 0 ? 'bg-amber-500 text-black font-extrabold animate-pulse' : undefined,
               },
+              { id: 'support', label: 'Support Tickets', icon: LifeBuoy, badge: supportSummary?.active, badgeClass: supportSummary?.needs_reply > 0 ? 'bg-red-600 text-white font-extrabold animate-pulse' : undefined },
               { id: 'onboarding', label: 'Client Onboarding', icon: UserPlus },
               { id: 'tenants', label: 'Tenants & Plans', icon: Building2, badge: customers.length },
               { id: 'mfa', label: 'MFA & Security Posture', icon: ShieldCheck },
               { id: 'demos', label: 'Demo Sandboxes', icon: FlaskConical, badge: demos.length },
               { id: 'audit', label: 'Platform Audit', icon: ScrollText },
               { id: 'settings', label: 'Master Settings', icon: Settings },
-            ].map(tab => {
+            ].filter((tab) => !isSupportAgent || tab.id === 'support' || tab.id === 'settings').map(tab => {
               const Icon = tab.icon;
               const isActive = activeTab === tab.id;
               return (
@@ -702,6 +709,10 @@ function MasterDashboardInner({ initialTab }) {
         )}
 
         {/* ─── TAB: PLAN CHANGE REQUESTS (CONCERNS RAISED IN MASTER CONSOLE) ────────── */}
+        {activeTab === 'support' && (
+          <SupportDesk token={token} platformRole={platformRole} onSummary={setSupportSummary} />
+        )}
+
         {activeTab === 'plan-requests' && (
           <div className="space-y-6">
             {/* Header Banner */}

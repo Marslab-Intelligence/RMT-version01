@@ -27,6 +27,7 @@ const ALWAYS_ALLOWED_PREFIXES = [
   '/api/billing',
   '/api/portal',
   '/api/webhooks',
+  '/api/renewals/events',
 ];
 
 // Paths allowed when SUSPENDED (billing screen + full export)

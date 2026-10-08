@@ -361,6 +361,6 @@ export function getAgentBudgetStatus() {
     externalApiCalls: 0,
     costUsd: 0,
     activeProvider: 'local-deterministic-grammar',
-    geminiKeyRequired: false,
+    apiKeyRequired: false,
   };
 }

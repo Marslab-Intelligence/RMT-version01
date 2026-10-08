@@ -177,7 +177,7 @@ async function finishMasterLogin(req, res, admin, extra = {}) {
   );
 
   const accessToken = jwt.sign(
-    { id: admin.id, username: admin.username, email: admin.email, role: 'master_admin', fullName: admin.full_name, sessionToken },
+    { id: admin.id, username: admin.username, email: admin.email, role: 'master_admin', platformRole: admin.role || 'owner', fullName: admin.full_name, sessionToken },
     JWT_SECRET,
     { expiresIn: '4h' }
   );
@@ -187,7 +187,7 @@ async function finishMasterLogin(req, res, admin, extra = {}) {
     sessionToken,
     requiresMfa: false,
     ...extra,
-    user: { id: admin.id, username: admin.username, fullName: admin.full_name, email: admin.email, role: 'master_admin', avatarColor: '#a855f7' },
+    user: { id: admin.id, username: admin.username, fullName: admin.full_name, email: admin.email, role: 'master_admin', platformRole: admin.role || 'owner', avatarColor: '#a855f7' },
   });
 }
 
@@ -225,7 +225,7 @@ function mfaAuth(stages) {
 
 async function mfaSubjectProfile(s) {
   if (s.type === 'master') {
-    const { rows: [a] } = await db.query('SELECT id, username, email, full_name, is_active FROM platform.master_admins WHERE id = $1', [s.id]);
+    const { rows: [a] } = await db.query('SELECT id, username, email, full_name, is_active, role FROM platform.master_admins WHERE id = $1', [s.id]);
     return a ? { row: a, email: a.email, issuer: 'RMT Platform', active: a.is_active } : null;
   }
   const { rows: [u] } = await db.query('SELECT * FROM users WHERE id = $1', [s.id]);
@@ -251,7 +251,7 @@ router.post('/login', async (req, res) => {
     const tenantId = req.tenant?.id;
     let userQuery = `
       SELECT id, username, email, password, full_name, role, department_id, category_id,
-             avatar_color, is_active, failed_login_attempts, consecutive_failed_logins,
+             avatar_color, avatar_url, is_active, failed_login_attempts, consecutive_failed_logins,
              locked_until, last_failed_login_at, tenant_id, must_change_password
       FROM users
       WHERE (LOWER(email) = LOWER($1) OR LOWER(username) = LOWER($1))
@@ -267,7 +267,7 @@ router.post('/login', async (req, res) => {
     // Master Platform Operator authentication fallback
     if (!user) {
       const { rows: mRows } = await db.query(
-        `SELECT id, username, email, password_hash, full_name, is_active, failed_logins, locked_until
+        `SELECT id, username, email, password_hash, full_name, is_active, failed_logins, locked_until, role
          FROM platform.master_admins
          WHERE (LOWER(email) = LOWER($1) OR LOWER(username) = LOWER($1))`,
         [identifier]
@@ -488,6 +488,7 @@ async function finishUserLogin(req, res, user, { mfa = null, mfaUsed = false, mf
         departmentName: scopeNames.departmentName,
         categoryName: scopeNames.categoryName,
         avatarColor: user.avatar_color,
+        avatarUrl: user.avatar_url ?? null,
         mustChangePassword: Boolean(user.must_change_password),
       },
     });
@@ -635,7 +636,7 @@ async function resolveCodeOnlyUser(req, identifier) {
   const id = String(identifier || '').trim();
   if (!id || !totpLoginEnabledGlobally()) return null;
   const params = [id];
-  let q = `SELECT id, username, email, full_name, role, department_id, category_id, avatar_color, is_active,
+  let q = `SELECT id, username, email, full_name, role, department_id, category_id, avatar_color, avatar_url, is_active,
                   locked_until, tenant_id, must_change_password, failed_login_attempts
            FROM users WHERE (LOWER(email) = LOWER($1) OR LOWER(username) = LOWER($1))`;
   if (req.tenant?.id) { q += ' AND tenant_id = $2'; params.push(req.tenant.id); }
@@ -1265,6 +1266,7 @@ router.post('/refresh', async (req, res) => {
         departmentName: scopeNames.departmentName,
         categoryName: scopeNames.categoryName,
         avatarColor: user.avatar_color,
+        avatarUrl: user.avatar_url ?? null,
       },
     });
   } catch (err) {
@@ -1299,12 +1301,85 @@ router.post('/logout', async (req, res) => {
   return res.json({ message: 'Logged out successfully.' });
 });
 
+
+// ── Profile: name and photo ─────────────────────────────────────────────────────────────────────
+const AVATAR_MAX_CHARS = 180000; // the browser resizes to ~256px first; this is only a safety cap
+router.put('/profile', authenticateToken, async (req, res) => {
+  try {
+    if (req.user.role === 'master_admin' || req.user.role === 'master') return res.status(400).json({ error: 'Use the platform console to edit this profile.' });
+    const fullName = String(req.body?.fullName || '').trim().replace(/\s+/g, ' ');
+    if (fullName.length < 2 || fullName.length > 80) return res.status(400).json({ error: 'Please enter your name (2 to 80 characters).' });
+    await db.query('UPDATE users SET full_name = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2', [fullName, req.user.id]);
+    res.json({ fullName });
+  } catch (err) {
+    console.error('[Profile] update failed:', err.message);
+    res.status(500).json({ error: 'Could not update your profile.' });
+  }
+});
+
+router.put('/profile/avatar', authenticateToken, async (req, res) => {
+  try {
+    if (req.user.role === 'master_admin' || req.user.role === 'master') return res.status(400).json({ error: 'Use the platform console to edit this profile.' });
+    const dataUrl = String(req.body?.dataUrl || '');
+    if (!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(dataUrl)) return res.status(400).json({ error: 'Please choose a PNG, JPG or WebP picture.' });
+    if (dataUrl.length > AVATAR_MAX_CHARS) return res.status(413).json({ error: 'That picture is too large. Please choose a smaller one.' });
+    await db.query('UPDATE users SET avatar_url = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2', [dataUrl, req.user.id]);
+    res.json({ avatarUrl: dataUrl });
+  } catch (err) {
+    console.error('[Profile] avatar failed:', err.message);
+    res.status(500).json({ error: 'Could not save your picture.' });
+  }
+});
+
+router.delete('/profile/avatar', authenticateToken, async (req, res) => {
+  try {
+    if (req.user.role === 'master_admin' || req.user.role === 'master') return res.status(400).json({ error: 'Use the platform console to edit this profile.' });
+    await db.query('UPDATE users SET avatar_url = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = $1', [req.user.id]);
+    res.json({ avatarUrl: null });
+  } catch (err) {
+    res.status(500).json({ error: 'Could not remove your picture.' });
+  }
+});
+
+
+// ── "I can't sign in": a request for the platform support team from someone with no session ──────────────────────
+const supportRequestHits = new Map();
+router.post('/support-request', async (req, res) => {
+  const generic = { received: true, message: 'Thank you. The RMT support team has your request and will contact you on the email you gave.' };
+  try {
+    const email = String(req.body?.email || '').trim().toLowerCase().slice(0, 255);
+    const name = String(req.body?.name || '').trim().slice(0, 120);
+    const message = String(req.body?.message || '').trim().slice(0, 3000);
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(email)) return res.status(400).json({ error: 'Please enter the email address of your account.' });
+    if (message.length < 10) return res.status(400).json({ error: 'Please tell us briefly what happened.' });
+    const ipAddr = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || 'unknown';
+    const now = Date.now(); const hits = (supportRequestHits.get(ipAddr) || []).filter((t) => now - t < 3600000);
+    if (hits.length >= 5) return res.status(429).json({ error: 'Too many requests from this network. Please try again in an hour.' });
+    supportRequestHits.set(ipAddr, [...hits, now]);
+    const { rows: matches } = await db.query(`SELECT id, tenant_id, full_name, email, role FROM users WHERE LOWER(email) = $1 OR LOWER(username) = $1 LIMIT 3`, [email]);
+    const u = matches.length === 1 ? matches[0] : null;   // more than one organisation uses this email: support sorts it out by hand
+    const { rows: [seq] } = await db.query(`SELECT nextval('platform.support_ticket_seq') AS n`);
+    const ticketNo = `SUP-${seq.n}`;
+    const subject = `Cannot sign in: ${email}`.slice(0, 200);
+    const { rows: [t] } = await db.query(
+      `INSERT INTO platform.support_tickets (ticket_no, tenant_id, user_id, user_name, user_email, user_role, category, priority, subject, description, source, status, user_unread, support_unread, contact_ip)
+       VALUES ($1,$2,$3,$4,$5,$6,'sign_in','high',$7,$8,'public','open',FALSE,TRUE,$9) RETURNING id`,
+      [ticketNo, u?.tenant_id ?? null, u?.id ?? null, u?.full_name || name || null, email, u?.role ?? null, subject,
+        `${message}\n\n— Sent from the sign-in page. ${u ? 'The email matches an account.' : matches.length > 1 ? 'The email matches accounts in more than one organisation.' : 'No account matched this email.'}${name ? `\nName given: ${name}` : ''}`, ipAddr]);
+    await db.query(`INSERT INTO platform.support_messages (ticket_id, author_type, author_name, body) VALUES ($1,'user',$2,$3)`, [t.id, u?.full_name || name || email, message]);
+    return res.status(201).json(generic);
+  } catch (err) {
+    console.error('[support-request]', err.message);
+    return res.status(201).json(generic);   // never reveal whether an account exists
+  }
+});
+
 // Get current user
 router.get('/me', authenticateToken, async (req, res) => {
   try {
     if (req.user.role === 'master_admin' || req.user.role === 'master') {
       const { rows: mRows } = await db.query(
-        'SELECT id, username, email, full_name, is_active FROM platform.master_admins WHERE id = $1',
+        'SELECT id, username, email, full_name, is_active, role FROM platform.master_admins WHERE id = $1',
         [req.user.id]
       );
       const admin = mRows[0];
@@ -1315,13 +1390,14 @@ router.get('/me', authenticateToken, async (req, res) => {
         fullName: admin.full_name,
         email: admin.email,
         role: 'master_admin',
+        platformRole: admin.role || 'owner',
         avatarColor: '#a855f7',
         termsAccepted: true,
       });
     }
 
     const { rows } = await db.query(
-      'SELECT id, username, email, full_name, role, avatar_color, department_id, category_id, terms_accepted_at FROM users WHERE id = $1',
+      'SELECT id, username, email, full_name, role, avatar_color, avatar_url, department_id, category_id, terms_accepted_at FROM users WHERE id = $1',
       [req.user.id]
     );
     const user = rows[0];
@@ -1338,6 +1414,7 @@ router.get('/me', authenticateToken, async (req, res) => {
       departmentName: scopeNames.departmentName,
       categoryName: scopeNames.categoryName,
       avatarColor: user.avatar_color,
+        avatarUrl: user.avatar_url ?? null,
       termsAccepted: Boolean(user.terms_accepted_at),
       mustChangePassword: Boolean(user.must_change_password),
     });
@@ -1482,6 +1559,7 @@ router.post('/first-login-password', authenticateToken, async (req, res) => {
       departmentName: scopeNames.departmentName,
       categoryName: scopeNames.categoryName,
       avatarColor: user.avatar_color,
+        avatarUrl: user.avatar_url ?? null,
       mustChangePassword: false,
     };
 

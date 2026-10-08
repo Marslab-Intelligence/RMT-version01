@@ -15,6 +15,13 @@ function hashToken(token) {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
 
+
+// A support agent may only work on support tickets (and manage their own account); everything else needs an owner.
+function agentAllowed(req) {
+  const base = req.baseUrl || '';
+  return base.startsWith('/api/platform/support') || base.startsWith('/api/platform/auth');
+}
+
 export async function authenticateMasterAdmin(req, res, next) {
   const authHeader = req.headers['authorization'];
   const token = (authHeader && authHeader.split(' ')[1]) || req.cookies?.auth_token || req.cookies?.token || req.cookies?.authToken;
@@ -32,7 +39,7 @@ export async function authenticateMasterAdmin(req, res, next) {
          s.revoked,
          s.ip_address AS session_ip,
          a.id, a.email, a.username, a.full_name, a.avatar_url, a.phone,
-         a.totp_enabled, a.ip_allowlist, a.is_active,
+         a.totp_enabled, a.ip_allowlist, a.is_active, a.role,
          a.last_login_at, a.last_login_ip
        FROM platform.master_admin_sessions s
        JOIN platform.master_admins a ON a.id = s.admin_id
@@ -46,12 +53,13 @@ export async function authenticateMasterAdmin(req, res, next) {
           const decoded = jwt.verify(token, process.env.JWT_SECRET);
           if (decoded && (decoded.role === 'master_admin' || decoded.role === 'master')) {
             const { rows: aRows } = await db.query(
-              `SELECT id, email, username, full_name, avatar_url, phone, totp_enabled, ip_allowlist, is_active, last_login_at, last_login_ip
+              `SELECT id, email, username, full_name, avatar_url, phone, totp_enabled, ip_allowlist, is_active, role, last_login_at, last_login_ip
                FROM platform.master_admins
                WHERE id = $1 OR LOWER(email) = LOWER($2)`,
               [decoded.id, decoded.email || '']
             );
             if (aRows.length > 0 && aRows[0].is_active) {
+              if (aRows[0].role === 'support_agent' && !agentAllowed(req)) return res.status(403).json({ error: 'Your account can only work on support tickets.' });
               req.masterAdmin = aRows[0];
               return next();
             }
@@ -91,6 +99,7 @@ export async function authenticateMasterAdmin(req, res, next) {
       [session.session_id]
     ).catch(e => console.error('[session touch]', e.message));
 
+    if (session.role === 'support_agent' && !agentAllowed(req)) return res.status(403).json({ error: 'Your account can only work on support tickets.' });
     req.masterAdmin = session;
     req.platformSessionId = session.session_id;
     next();

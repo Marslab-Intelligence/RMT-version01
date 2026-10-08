@@ -670,6 +670,7 @@ export default function Layout({ children }) {
         onLogout={handleLogout}
         isDarkMode={isDarkMode}
         onToggleDarkMode={toggleTheme}
+        settingsPath="/settings"
         automationStatus={automationStatus}
         onToggleAutomationAction={(action) => {
           setAutomationAction(action);

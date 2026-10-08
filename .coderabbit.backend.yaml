@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: "en-US"
+reviews:
+  profile: "chill"
+  request_changes_workflow: false
+  high_level_summary: true
+  auto_review:
+    enabled: true
+  path_filters:
+    - "server/**"
+    - "!src/**"
+    - "!public/**"
+    - "!dist/**"
+    - "!test/**"
+    - "!scripts/**"
+    - "!docs/**"
+    - "!**/*.mp4"
+    - "!**/*.png"
+    - "!**/*.jpg"
+    - "!**/*.jpeg"
+    - "!**/*.svg"
+    - "!**/*.ico"
+    - "!package-lock.json"

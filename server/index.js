@@ -59,6 +59,7 @@ import analyticsRoutes from './routes/analytics.js';
 import automationRoutes from './routes/automation.js';
 import pricingRoutes from './routes/pricing.js';
 import ceoRoutes from './routes/ceo.js';
+import ceoCompareRoutes from './routes/ceoCompare.js';
 import quotationRoutes from './routes/quotations.js';
 import tenantRoutes from './routes/tenants.js';
 import billingRoutes from './routes/billing.js';
@@ -72,6 +73,8 @@ import licenseRoutes from './routes/license.js';
 import statusRoutes from './routes/status.js';
 import channelsRoutes from './routes/channels.js';
 import financeRoutes from './routes/finance.js';
+import supportRoutes from './routes/support.js';
+import accountRoutes from './routes/account.js';
 import { licenseGate } from './middleware/licenseGate.js';
 
 const app = express();
@@ -317,6 +320,7 @@ app.use('/api/automation', automationRoutes);
 app.use('/api/tiles', tilesRoutes);
 app.use('/api/pricing', pricingRoutes);
 app.use('/api/agent', agentRoutes);
+app.use('/api/ceo/compare', ceoCompareRoutes);
 app.use('/api/ceo', ceoRoutes);
 app.use('/api/quotations', quotationRoutes);
 app.use('/api/tenants', tenantRoutes);
@@ -330,6 +334,8 @@ app.use('/api/license', licenseRoutes);
 app.use('/api/status', statusRoutes);
 app.use('/api/channels', channelsRoutes);
 app.use('/api/finance', financeRoutes);
+app.use('/api/support', supportRoutes);
+app.use('/api/account', accountRoutes);
 
 // Client-side error telemetry — sanitized to prevent log injection
 app.post('/api/log-error', express.json({ limit: '10kb' }), (req, res) => {
@@ -414,23 +420,12 @@ app.use((err, req, res, _next) => {
 });
 
 import { initDb } from './db.js';
-import { getAgentBudgetStatus } from './agent/geminiClient.js';
 import { startRealtimeSubscriber } from './services/realtime.js';
 
 app.listen(PORT, async () => {
   await initDb();
   await startRealtimeSubscriber();
   console.log(`🚀 RMT API running on http://localhost:${PORT}`);
-
-  // Observable-by-design: a missing key doesn't crash anything (every
-  // geminiClient export fails closed to a regex/rule-based fallback), which
-  // is exactly why it can go unnoticed for a long time otherwise — this
-  // makes "the agent is running degraded" visible in the boot log every time.
-  if (!getAgentBudgetStatus().hasApiKey) {
-    console.warn('⚠️  GEMINI_API_KEY is not set — AI agent is running in regex/rule-fallback-only mode (no LLM intent classification, outreach drafting, or natural-language query answering). Set GEMINI_API_KEY to enable it.');
-  } else {
-    console.log('🤖 GEMINI_API_KEY detected — AI agent LLM features enabled.');
-  }
 
   startScheduler();
 

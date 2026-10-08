@@ -11,7 +11,7 @@ import { registerClient, broadcastEvent, createRealtimeTicket } from '../service
 import { assertRecordVisible, fetchAndCheckScope, filterIdsByScope, buildScopeClause, isAdminLike } from '../utils/scope.js';
 import { sanitizeRenewalForUser, sanitizeRenewalsList } from '../auth/permissions.js';
 import { intelligenceCache } from '../services/intelligence/intelligenceCache.js';
-import { computeRenewalFinancials } from '../utils/financials.js';
+import { computeRenewalFinancials, normalizePlanPeriod } from '../utils/financials.js';
 import { getNextRenewalId, getNextRenewalIdsBatch } from '../utils/idGenerator.js';
 import { verifyOptOutToken } from '../utils/optOutToken.js';
 import { assertWithinPlan, incrementUsage } from '../services/planService.js';
@@ -1390,7 +1390,7 @@ router.post('/', authenticateToken, requireRole('super_admin', 'dept_admin', 'us
     `, [
       unique_id, client_name, service, renewal_date, value || 0, resolvedOwner, client_email, finalSalesEmail, contact_number || '', reference_id || '', computedStatus, req.user.id,
       flags.day_30_sent, flags.day_20_sent, flags.day_15_sent, flags.day_10_sent, flags.day_5_sent, flags.day_3_sent, flags.day_0_sent, flags.sales_15_sent, flags.sales_5_sent, flags.sales_3_sent,
-      plan_period || 'yearly_plan', computedRenewalConfirmation, invoice_number || '', parseInt(plan_duration) || 1,
+      normalizePlanPeriod(plan_period), computedRenewalConfirmation, invoice_number || '', parseInt(plan_duration) || 1,
       product || '', description || '', fin.quantity, fin.purchase_cost, fin.total_purchase_cost, fin.sales_cost, fin.total_sales_cost, fin.profit, vendor || '', (entity || '').trim().toUpperCase(),
       quotation_number || '', resolvedScope.department_id, resolvedScope.category_id, tenantId
     ]);
@@ -1827,7 +1827,7 @@ router.post('/import', authenticateToken, requireRole('super_admin', 'dept_admin
         unique_id, client_name, service, insertDate, insertValue,
         owner, client_email, (sales_email || '').toLowerCase().trim(), contact_number || '', reference_id || '',
         invoice_number || '', computedStatus, confVal, req.user.id,
-        plan_period || 'yearly_plan', parseInt(plan_duration) || 1,
+        normalizePlanPeriod(plan_period), parseInt(plan_duration) || 1,
         product || '', vendor || '', description || '', (entity || '').trim().toUpperCase(),
         finImport.quantity, finImport.purchase_cost, finImport.total_purchase_cost,
         finImport.sales_cost, finImport.total_sales_cost, finImport.profit,
@@ -1910,6 +1910,18 @@ router.put('/:id/renew', authenticateToken, requireRole('super_admin', 'dept_adm
       req.params.id
     ]);
 
+    // Permanent record of the cycle that just finished (the contract row now describes the NEXT cycle)
+    try {
+      await db.query(`
+        INSERT INTO renewal_outcomes (tenant_id, renewal_id, unique_id, client_name, service, vendor, owner, department_id, cycle_date, value, profit, total_sales_cost,
+                                      invoice_value, payment_amount, invoice_sent_date, payment_received_date, outcome, new_renewal_date, source, recorded_by)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'renewed',$17,'renew_action',$18)
+        ON CONFLICT DO NOTHING`,
+        [renewal.tenant_id, renewal.id, renewal.unique_id, renewal.client_name, renewal.service, renewal.vendor, renewal.owner, renewal.department_id,
+          renewal.renewal_date, renewal.value, renewal.profit, renewal.total_sales_cost, renewal.invoice_value, renewal.payment_amount,
+          renewal.invoice_sent_date, renewal.payment_received_date, renewal_date, req.user.id]);
+    } catch (ledgerErr) { console.error('[renewal_outcomes] could not record the cycle:', ledgerErr.message); }
+
     await db.query(`
       INSERT INTO renewal_history (renewal_id, action, previous_data, new_data, performed_by)
       VALUES ($1, 'renewed', $2, $3, $4)
@@ -1979,7 +1991,8 @@ router.put('/:id', authenticateToken, requireRole('super_admin', 'dept_admin', '
     const { 
       client_name, service, renewal_date, value, owner, client_email, sales_email, contact_number, reference_id, plan_period, plan_duration, expiry_reason, invoice_number, quotation_number,
       product, description, quantity, purchase_cost, total_purchase_cost, sales_cost, total_sales_cost, profit, vendor, entity,
-      department_id: bodyDepartmentId, category_id: bodyCategoryId
+      department_id: bodyDepartmentId, category_id: bodyCategoryId,
+      contact_person, client_address
     } = req.body;
     const { rows } = await db.query('SELECT * FROM renewals WHERE id = $1', [req.params.id]);
     const renewal = rows[0];
@@ -2063,6 +2076,8 @@ router.put('/:id', authenticateToken, requireRole('super_admin', 'dept_admin', '
       client_email: renewal.client_email,
       sales_email: renewal.sales_email,
       contact_number: renewal.contact_number,
+      contact_person: renewal.contact_person,
+      client_address: renewal.client_address,
       reference_id: renewal.reference_id,
       status: renewal.status,
       plan_period: renewal.plan_period,
@@ -2102,6 +2117,7 @@ router.put('/:id', authenticateToken, requireRole('super_admin', 'dept_admin', '
     }
 
     const finUpdate = computeRenewalFinancials({ quantity, purchase_cost, sales_cost });
+    const normalizedPlanPeriod = normalizePlanPeriod(plan_period || renewal.plan_period);
 
     await db.query(`
       UPDATE renewals SET 
@@ -2109,18 +2125,17 @@ router.put('/:id', authenticateToken, requireRole('super_admin', 'dept_admin', '
         owner = $5, client_email = $6, sales_email = $7, contact_number = $8, reference_id = $9, status = $10, edit_status = NULL, edit_reason = $11, plan_period = $12, renewal_confirmation = $13, expiry_reason = $14, invoice_number = $15, plan_duration = $16,
         product = $17, description = $18, quantity = $19, purchase_cost = $20, total_purchase_cost = $21, sales_cost = $22, total_sales_cost = $23, profit = $24, vendor = $25, entity = $26, quotation_number = $27,
         department_id = $28, category_id = $29,
+        contact_person = $30, client_address = $31,
         updated_at = CURRENT_TIMESTAMP
-      WHERE id = $30
+      WHERE id = $32
     `, [
-      client_name, service, computedRenewalDate, value || 0, owner, client_email, finalSalesEmail, contact_number || '', reference_id || '', computedStatus, req.body.reason || null, plan_period || 'yearly_plan', computedRenewalConfirmation, finalExpiryReason, invoice_number, parseInt(plan_duration) || 1,
+      client_name, service, computedRenewalDate, value || 0, owner, client_email, finalSalesEmail, contact_number || '', reference_id || '', computedStatus, req.body.reason || null, normalizedPlanPeriod, computedRenewalConfirmation, finalExpiryReason, invoice_number, parseInt(plan_duration) || 1,
       product || '', description || '', finUpdate.quantity, finUpdate.purchase_cost, finUpdate.total_purchase_cost, finUpdate.sales_cost, finUpdate.total_sales_cost, finUpdate.profit, vendor || '', (entity || '').trim().toUpperCase(), quotation_number || '',
       updateDeptId, updateCatId,
+      contact_person !== undefined ? (String(contact_person || '').trim() || null) : renewal.contact_person,
+      client_address !== undefined ? (String(client_address || '').trim() || null) : renewal.client_address,
       req.params.id
     ]);
-
-    if (contact_person !== undefined || client_address !== undefined) {
-      await db.query('UPDATE renewals SET contact_person = $1, client_address = $2 WHERE id = $3', [String(contact_person || '').trim() || null, String(client_address || '').trim() || null, req.params.id]);
-    }
 
     // If renewal date changed, recalculate email flags
     if (dateChanged) {
@@ -2169,8 +2184,10 @@ router.put('/:id', authenticateToken, requireRole('super_admin', 'dept_admin', '
       req.params.id, 
       previousData, 
       JSON.stringify({ 
-        client_name, service, renewal_date, value, owner, client_email, sales_email, contact_number, reference_id, status: computedStatus, reason: req.body.reason, plan_period, plan_duration: parseInt(plan_duration) || 1, invoice_number,
-        product, description, quantity, purchase_cost, total_purchase_cost, sales_cost, total_sales_cost, profit, vendor, entity
+        client_name, service, renewal_date, value, owner, client_email, sales_email, contact_number, reference_id, status: computedStatus, reason: req.body.reason, plan_period: normalizedPlanPeriod, plan_duration: parseInt(plan_duration) || 1, invoice_number,
+        product, description, quantity: finUpdate.quantity, purchase_cost: finUpdate.purchase_cost, total_purchase_cost: finUpdate.total_purchase_cost, sales_cost: finUpdate.sales_cost, total_sales_cost: finUpdate.total_sales_cost, profit: finUpdate.profit, vendor, entity,
+        contact_person: contact_person !== undefined ? contact_person : renewal.contact_person,
+        client_address: client_address !== undefined ? client_address : renewal.client_address
       }), 
       req.user.id
     ]);

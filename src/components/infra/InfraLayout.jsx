@@ -60,6 +60,7 @@ export default function InfraLayout({ children }) {
         onLogout={handleLogout}
         isDarkMode={isDarkMode}
         onToggleDarkMode={toggleTheme}
+        settingsPath="/settings"
       />
 
       <div className={`flex-1 flex flex-col min-w-0 transition-[padding-left] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${isSidebarPinned ? 'lg:pl-[260px]' : 'lg:pl-14'}`}>

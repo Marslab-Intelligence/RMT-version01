@@ -40,6 +40,8 @@ export const INTRO = [
       h('Forgot your password?'),
       ol('On the sign-in page click **Forgot password?**.', 'Follow the link sent to your email, **or** reset it using your authenticator code if you have set one up.', 'Choose a new password and sign in.'),
       tip('RMT remembers a device after a successful verification (for one year by default), so you will not be asked for the code on every visit from the same computer.'),
+      h('Locked out?'),
+      p('On the sign-in page click **Can\'t sign in? Contact support**, enter the email of your account and tell us what happened. The RMT support team sees it straight away. After confirming who you are, they can unlock your account, give you a temporary password, reset your authenticator app, or change your sign-in email. This also works if your organisation\'s Super Admin has left.'),
     ],
   },
   {
@@ -48,7 +50,7 @@ export const INTRO = [
     blocks: [
       p('Two-step verification adds a 6-digit code from your phone to your password, so a stolen password alone cannot open your account. Your Super Admin decides which roles must use it (the Super Admin always must).'),
       h('Set it up once (about one minute)'),
-      ol('Install an authenticator app on your phone: Google Authenticator, Microsoft Authenticator or Authy.', 'In RMT open **Settings → Profile & Security**.', 'Under **Two-step verification** click **Set up authenticator**.', 'In the app choose **Add account → Scan QR code** and scan the QR code shown by RMT.', 'Type the 6-digit code the app shows to confirm.', 'Save the **backup codes** RMT shows you somewhere safe. Each can be used once if you lose your phone.'),
+      ol('Install an authenticator app on your phone: Google Authenticator, Microsoft Authenticator or Authy.', 'In RMT click the **gear (Settings)** icon next to your name at the bottom of the sidebar, then open **Security & Sign-in**.', 'Under **Two-step verification** click **Set up authenticator**.', 'In the app choose **Add account → Scan QR code** and scan the QR code shown by RMT.', 'Type the 6-digit code the app shows to confirm.', 'Save the **backup codes** RMT shows you somewhere safe. Each can be used once if you lose your phone.'),
       h('Lost your phone?'),
       p('Use one of your backup codes at sign-in, or ask your Super Admin to reset your two-step verification. You will then scan a new QR code.'),
     ],
@@ -56,8 +58,17 @@ export const INTRO = [
   {
     id: 'layout', title: 'Finding your way around',
     blocks: [
-      ul('**Left sidebar**: every page you are allowed to open. The pin icon at the top keeps it open; unpinned, it collapses to icons. Your name, the light/dark switch and **Log out** are at the bottom.', '**Bell icon** (top right): quick view of notifications and tasks.', '**AI Agent** button (bottom right): your assistant for questions about your renewals.', '**Search and filters** sit at the top of each list. Click the small funnel icon on a column heading to filter that column.', '**Light / dark mode**: the moon icon next to your name.'),
+      ul('**Left sidebar**: every page you are allowed to open. The pin icon at the top keeps it open; unpinned, it collapses to icons. Your name, the light/dark switch and **Log out** are at the bottom.', '**Bell icon** (top right): quick view of notifications and tasks.', '**Settings** (gear icon) next to your name at the bottom of the sidebar: your profile, theme, security and **Support**.', '**AI Agent** button (bottom right): your assistant for questions about your renewals.', '**Search and filters** sit at the top of each list. Click the small funnel icon on a column heading to filter that column.', '**Settings (gear icon)** next to your name at the bottom of the sidebar: your profile picture, light / dark theme, password and two-step verification.'),
       tip('Pages you cannot see in your sidebar are simply not part of your role. See the role comparison below.'),
+    ],
+  },
+  {
+    id: 'support', title: 'Getting help (Support)',
+    blocks: [
+      p('Click the **gear (Settings)** icon next to your name at the bottom of the sidebar, then open the **Support** tab. Every role can use it.'),
+      ol('Click **New ticket**.', 'Choose what it is about and how urgent it is, give it a short title, and describe what happened.', 'Click **Send to support**. You get a ticket number such as SUP-1009.', 'Support replies inside the same ticket and you get a notification. You can reply, and click **Mark resolved** when it is fixed.'),
+      ul('Your tickets show their status: Open, Being worked on, Waiting for you, Resolved or Closed. A red dot means there is a new reply.', 'A Super Admin sees every ticket raised in the organisation; everyone else sees their own.', 'For common problems (locked account, forgotten password, lost authenticator phone) support can fix it directly from their console, so just say what is wrong.'),
+      warn('Never write your password in a ticket.'),
     ],
   },
   {
@@ -270,9 +281,16 @@ export const PAGES = {
     {
       id: 'sa-settings', title: 'Settings (your account)', nav: 'Settings', img: 'super_admin-settings.png',
       blocks: [
-        p('Open Settings from your profile at the bottom of the sidebar.'),
-        ul('**Profile & Security**: change your password and manage two-step verification.', '**Who must use the authenticator app** (Super Admin): tick the roles that must use it, choose how long a device is remembered, set an optional grace date, and allow or disallow sign-in and password reset with the code only. Click **Save policy**.', '**System Utilities**: administrative tools for the workspace.'),
+        p('Click the **gear icon** next to your name at the bottom of the sidebar. Every role has this page.'),
+        kv([
+          ['My Profile', 'Add, change or remove your **profile picture** (it is cropped to a square for you) and change your **full name**. Your email, username and role are managed by your Super Admin.'],
+          ['Appearance', 'Choose **Light** or **Dark** theme, and whether the sidebar stays open.'],
+          ['Support', 'Raise a ticket and follow replies from the RMT support team.'],
+          ['Security & Sign-in', '**Change sign-in email** (a code is sent to the new address; support is told automatically), **Two-step verification** (authenticator app), **Change Password**, your signed-in devices, and **Hand over ownership** if the Super Admin is leaving: you name the new Super Admin, who receives a temporary password; your own account is then deactivated and the RMT support team is notified. For the Super Admin it also shows **Who must use the authenticator app**: tick the roles, choose how long a device is remembered, set an optional grace date, allow or disallow sign-in and password reset with the code only, then **Save policy**.'],
+          ['System Utilities', 'Administrative tools for Super Admins and Department Admins.'],
+        ]),
       ],
+      extra: [{ img: 'super_admin-settings-profile.png', cap: 'My Profile: picture and name.' }, { img: 'super_admin-settings-appearance.png', cap: 'Appearance: light or dark theme.' }],
     },
   ],
 
@@ -380,6 +398,26 @@ export const PAGES = {
   ],
 
   ceo: [
+    {
+      id: 'ceo-review', title: 'Quarter Review (your home page)', nav: 'Quarter Review', img: 'ceo-quarter-review.jpg',
+      blocks: [
+        p('One calm page that answers "how did we do this quarter, compared with last year?". You land here after signing in.'),
+        h('Top bar'),
+        ul('**‹ Quarter ›** steps through quarters. It opens on the last quarter that has fully ended.', '**Year on year / Quarter by quarter / Year to date** change the comparison. **Renewal rate, Renewed value, Lost value, Contracts due, Cash collected** change the measure. The department box narrows everything to one department.', '**Board pack (PDF)** prints the whole review so you can save it as a PDF. The gear opens **Review settings**.', 'The address of the page keeps your choices, so you can send someone the exact view you are looking at.'),
+        h('What you see'),
+        kv([
+          ['Six headline tiles', 'Renewal rate vs the same quarter last year, renewed value, lost value (with the top reason), overdue contracts nobody has followed up, the next 90 days, and cash collected. **Click any tile to see the exact contracts behind it** and export them to CSV.'],
+          ['Health at a glance', 'Five labelled indicators: renewal rate, margin, overdue share, top-vendor share and collections. Green, amber or red follows the lines you set.'],
+          ['What changed', 'Three to six plain sentences written from the numbers. Click one to open its contracts.'],
+          ['Comparison chart', 'Bars for this year and last year. A quarter that is still running is marked "in progress" and shows no rate, so it never looks like 0% or 100%.'],
+          ['Outcomes, Breakdown, Risk & cash, Forecast', 'Open one at a time. Outcomes: renewed, lost, overdue or still open, and why contracts were lost. Breakdown: rank departments, services, vendors, owners or clients. Risk & cash: vendor and client concentration, overdue by owner, invoiced vs collected, days to collect. Forecast: a low, expected and high range for the next 90 days, or "not enough data".'],
+        ]),
+        h('Can I trust it?'),
+        ul('A yellow note appears if some data is missing (for example contracts with no value or vendor).', 'The footer shows when the data was last updated, and **How is this calculated?** explains every definition.', 'Renewed means someone pressed **Renew**; each finished cycle is kept permanently so it still counts in the quarter it was due.'),
+        tip('In Review settings you can change the green/amber/red lines, the month your financial year starts, and switch on a monthly email of this review to yourself.'),
+      ],
+      extra: [{ img: 'ceo-quarter-review-qoq.jpg', cap: 'Quarter by quarter view. Running quarters are shown lighter.' }],
+    },
     {
       id: 'ceo-dashboard', title: 'Executive Dashboard', nav: 'Executive Dashboard', img: 'ceo-dashboard.png',
       blocks: [

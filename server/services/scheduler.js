@@ -1068,10 +1068,13 @@ export function startScheduler() {
 
     const runFinanceSync = () => import('./finance/sync.js').then((m) => m.syncAllTenants()).catch((e) => console.error('[finance sync]', e.message));
     runFinanceSync();
+    const runCeoBriefs = () => import('./ceoCompare.js').then((m) => m.sendMonthlyBriefs()).catch((e) => console.error('[ceo brief]', e.message));
+    runCeoBriefs();
     setInterval(() => {
       processRenewals();
       sendDailyCliqSummary();
       runFinanceSync();
+      runCeoBriefs();
       applyScheduledPlanChanges();
     }, FIFTEEN_MIN_MS);
 

@@ -288,6 +288,56 @@ export async function createDemoWorkspace(label, admin = null, ctx = {}) {
       );
     }
 
+    // ── 6b. Two years of history so the CEO's Quarter Review can compare quarters and years ──
+    const OWNERS = ['Priya Nair', 'Rahul Verma', 'Meera Iyer', 'Arjun Mehta'];
+    const LOSS_TEXT = ['Budget was cut this year', 'Moved to a competitor product', 'Service no longer needed', 'Client not responding after follow-ups', 'Consolidated onto another platform', ''];
+    const RATE_BY_QUARTER_AGO = [0.86, 0.82, 0.78, 0.75, 0.72, 0.70, 0.73, 0.71];   // newest → oldest: improving recently
+    for (let k = 0; k < 128; k++) {
+      const daysAgo = 14 + Math.floor((k * 720) / 128);
+      const qAgo = Math.min(7, Math.floor(daysAgo / 91));
+      const roll = ((k * 37 + 11) % 100) / 100;
+      const outcome = roll < RATE_BY_QUARTER_AGO[qAgo] ? 'renewed' : roll < RATE_BY_QUARTER_AGO[qAgo] + 0.14 ? 'lost' : 'overdue';
+      const value = 15000 + ((k * 7919) % 140000);
+      const sold = Math.round(value); const bought = Math.round(value * (outcome === 'renewed' ? 0.78 : 0.8));
+      const invoiced = outcome === 'renewed';
+      const paidFull = invoiced && (k % 7 !== 0);
+      const renewalDate = pastDateDays(daysAgo);
+      const invSent = pastDateDays(daysAgo + 5);
+      const gap = 10 + ((k * 13) % 36);
+      const uniqueId = `DEMO-${String(renewalSeq++).padStart(4, '0')}`;
+      const clientName = DEMO_CLIENTS[k % DEMO_CLIENTS.length]; const slug = clientName.toLowerCase().replace(/[^a-z0-9]+/g, '');
+      if (outcome === 'renewed') {
+        // A renewed cycle lives in the permanent ledger (its contract row has moved on to the next cycle)
+        await client.query(
+          `INSERT INTO marslab_schema.renewal_outcomes
+             (tenant_id, unique_id, client_name, service, vendor, owner, department_id, cycle_date, value, profit, total_sales_cost, invoice_value, payment_amount,
+              invoice_sent_date, payment_received_date, outcome, source)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'renewed','demo')`,
+          [tenant.id, uniqueId, clientName, DEMO_SERVICES[k % DEMO_SERVICES.length], DEMO_VENDORS[(k * 3) % DEMO_VENDORS.length], OWNERS[k % OWNERS.length], deptIds[k % 2],
+            renewalDate, value, sold - bought, sold, value, paidFull ? value : Math.round(value * 0.5), invSent, paidFull ? pastDateDays(Math.max(0, daysAgo + 5 - gap)) : null]);
+        continue;
+      }
+      await client.query(
+        `INSERT INTO marslab_schema.renewals
+           (unique_id, client_name, service, renewal_date, value, owner, client_email, sales_email, contact_number, reference_id,
+            status, renewal_confirmation, locked, created_by, quantity, purchase_cost, total_purchase_cost, sales_cost, total_sales_cost, profit,
+            vendor, product, entity, plan_period, follow_up_status, invoice_status, invoice_number, invoice_value, payment_status, payment_amount,
+            invoice_sent_date, payment_received_date, expiry_reason, tenant_id, department_id, category_id,
+            day_30_sent, day_20_sent, day_15_sent, day_10_sent, day_5_sent, day_3_sent, day_0_sent, sales_15_sent, sales_5_sent, sales_3_sent)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,'demo_user@demo.rmt.local',$8,$9,$10,$11,1,
+           (SELECT id FROM marslab_schema.users WHERE tenant_id=$12 AND role='user' LIMIT 1),
+           1,$13,$13,$14,$14,$15,$16,$17,$18,'yearly_plan',$19,$20,$21,$22,$23,$24,$25,$26,$27,$12,$28,$29,
+           'No','No','No','No','No','No','No','No','No','No')`,
+        [uniqueId, clientName, DEMO_SERVICES[k % DEMO_SERVICES.length], renewalDate, value, OWNERS[k % OWNERS.length], `accounts@${slug}.demo.rmt.local`,
+          `+91 98${randomBetween(10000000, 99999999)}`, `PO-${randomBetween(10000, 99999)}`,
+          outcome === 'renewed' ? 'Active' : 'Expired', outcome === 'overdue' ? 'pending' : outcome,
+          tenant.id, bought, sold, sold - bought, DEMO_VENDORS[(k * 3) % DEMO_VENDORS.length], PRODUCTS[k % PRODUCTS.length], ENTITIES[k % ENTITIES.length],
+          outcome === 'renewed' ? 'Completed' : outcome === 'lost' ? 'Called client' : (k % 2 ? 'Quote shared' : ''),
+          invoiced ? 'Sent' : 'Not', invoiced ? `INV-H${1000 + k}` : null, invoiced ? value : null, paidFull ? 'Yes' : 'No', invoiced ? (paidFull ? value : Math.round(value * 0.5)) : null,
+          invoiced ? invSent : null, paidFull ? pastDateDays(Math.max(0, daysAgo + 5 - gap)) : null,
+          outcome === 'lost' ? LOSS_TEXT[k % LOSS_TEXT.length] : null, deptIds[k % 2], catIds[k % 4]]);
+    }
+
     // Client contact details (what the Infra Manager sees when opening a client)
     const CONTACTS = ['Anita Rao', 'Vikram Shah', 'Meera Iyer', 'Rohan Das', 'Priya Nair', 'Arjun Mehta', 'Kavya Reddy', 'Sanjay Kulkarni'];
     const STREETS = ['12 Residency Road, Bengaluru 560025', '48 Marine Drive, Mumbai 400020', '7 Anna Salai, Chennai 600002', '221 Park Street, Kolkata 700016', '5 Banjara Hills, Hyderabad 500034', '90 Connaught Place, New Delhi 110001'];
@@ -325,15 +375,15 @@ export async function createDemoWorkspace(label, admin = null, ctx = {}) {
     // Keep the ID counter ahead of the seeded DEMO-#### ids so new renewals don't collide
     await client.query(
       `UPDATE marslab_schema.tenant_counters SET last_val = $2 WHERE tenant_id = $1 AND counter_type = 'renewal'`,
-      [tenant.id, demoRenewals.length]
+      [tenant.id, renewalSeq - 1]
     );
 
     // Update usage counter
     await client.query(
       `UPDATE marslab_schema.tenant_usage
-       SET active_renewals = $2, total_users = $3, total_departments = $4
+       SET active_renewals = (SELECT COUNT(*) FROM marslab_schema.renewals WHERE tenant_id = $1), total_users = $2, total_departments = $3
        WHERE tenant_id = $1`,
-      [tenant.id, demoRenewals.length, roles.filter(r => r.role !== 'infra_manager').length, DEMO_DEPARTMENTS.length]
+      [tenant.id, roles.filter(r => r.role !== 'infra_manager').length, DEMO_DEPARTMENTS.length]
     );
 
     // ── 7. Record demo workspace ───────────────────────────────────────────

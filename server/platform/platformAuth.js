@@ -329,7 +329,7 @@ router.get('/me', authenticateMasterAdmin, async (req, res) => {
   const a = req.masterAdmin;
   try {
     const { rows } = await db.query(
-      `SELECT id, email, username, full_name, avatar_url, phone, totp_enabled, totp_verified_at,
+      `SELECT id, email, username, full_name, avatar_url, phone, totp_enabled, totp_verified_at, role,
               last_login_at, last_login_ip, ip_allowlist, created_at, updated_at
        FROM platform.master_admins WHERE id = $1`,
       [a.id]
@@ -342,6 +342,7 @@ router.get('/me', authenticateMasterAdmin, async (req, res) => {
       email: admin.email,
       username: admin.username,
       fullName: admin.full_name,
+      platformRole: admin.role || 'owner',
       avatarUrl: admin.avatar_url,
       phone: admin.phone,
       totpEnabled: admin.totp_enabled,

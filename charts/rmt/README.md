@@ -60,7 +60,6 @@ override — no other code changes needed.
 | `secrets.jwtSecret` | JWT signing secret — 32+ random chars, e.g. `openssl rand -base64 48` |
 | `secrets.refreshSecret` | Refresh-token signing secret — same generation method |
 | `secrets.smtp.password` | SMTP password for the reminder-ladder/notification emails |
-| `secrets.geminiApiKey` | Optional — AI agent falls back to regex-only matching without it |
 | `minio.accessKey` / `minio.secretKey` | MinIO root credentials |
 
 Never commit real values into `values.yaml`. Pass them via `-f my-secrets.yaml` (gitignored) or `--set`.

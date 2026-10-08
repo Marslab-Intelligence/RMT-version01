@@ -484,27 +484,6 @@ export default function Pricing() {
   return (
     <div className="space-y-6 w-full pb-16 animate-fadeIn">
 
-      {/* SVG Gradients for Charts */}
-      <svg width="0" height="0" className="hidden">
-        <defs>
-          <linearGradient id="revenueGradient" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#611c69" stopOpacity={0.9} />
-            <stop offset="100%" stopColor="#1d4ed8" stopOpacity={0.65} />
-          </linearGradient>
-          <linearGradient id="costGradient" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#f59e0b" stopOpacity={0.9} />
-            <stop offset="100%" stopColor="#d97706" stopOpacity={0.65} />
-          </linearGradient>
-          <linearGradient id="profitGradient" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#10b981" stopOpacity={0.95} />
-            <stop offset="100%" stopColor="#059669" stopOpacity={0.65} />
-          </linearGradient>
-          <linearGradient id="marginBarGradient" x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0%" stopColor="#a559a5" stopOpacity={0.8} />
-            <stop offset="100%" stopColor="#10b981" stopOpacity={0.95} />
-          </linearGradient>
-        </defs>
-      </svg>
 
       {/* ── HEADER WITH ACTIONS ── */}
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
@@ -936,17 +915,17 @@ export default function Pricing() {
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={chartVendorData} margin={{ top: 15, right: 10, left: -10, bottom: 25 }}>
                       <defs>
-                        <linearGradient id="revenueGradient" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor="rgb(var(--accent-primary-rgb))" stopOpacity={0.9} />
-                          <stop offset="100%" stopColor="rgb(var(--accent-primary-rgb))" stopOpacity={0.5} />
+                        <linearGradient id="vendorRevGradient" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="#611c69" stopOpacity={0.95} />
+                          <stop offset="100%" stopColor="#872b92" stopOpacity={0.7} />
                         </linearGradient>
-                        <linearGradient id="costGradient" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor="rgb(var(--accent-warning-rgb))" stopOpacity={0.9} />
-                          <stop offset="100%" stopColor="rgb(var(--accent-warning-rgb))" stopOpacity={0.5} />
+                        <linearGradient id="vendorCostGradient" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="#f59e0b" stopOpacity={0.95} />
+                          <stop offset="100%" stopColor="#d97706" stopOpacity={0.7} />
                         </linearGradient>
-                        <linearGradient id="profitGradient" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor="rgb(var(--accent-success-rgb))" stopOpacity={0.95} />
-                          <stop offset="100%" stopColor="rgb(var(--accent-success-rgb))" stopOpacity={0.5} />
+                        <linearGradient id="vendorProfitGradient" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="#10b981" stopOpacity={0.95} />
+                          <stop offset="100%" stopColor="#059669" stopOpacity={0.7} />
                         </linearGradient>
                       </defs>
                       <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" vertical={false} />
@@ -966,19 +945,19 @@ export default function Pricing() {
                         tickFormatter={(val) => val >= 100000 ? `₹${(val / 100000).toFixed(1)}L` : `₹${val}`}
                         tickLine={false}
                       />
-                      <Tooltip content={<CustomBarTooltip />} cursor={{ fill: 'rgba(var(--brand-rgb), 0.05)' }} />
+                      <Tooltip content={<CustomBarTooltip />} cursor={{ fill: 'rgba(97, 28, 105, 0.05)' }} />
                       <Legend 
                         wrapperStyle={{ paddingTop: 10, fontSize: '11px' }}
                         formatter={(value) => {
-                          if (value === 'sales_cost') return <span className="font-extrabold text-[var(--accent-primary)]">Sales Cost (Revenue)</span>;
-                          if (value === 'purchase_cost') return <span className="font-extrabold text-[var(--accent-warning)]">Purchase Cost</span>;
-                          if (value === 'profit') return <span className="font-extrabold text-[var(--accent-success)]">Net Profit</span>;
+                          if (value === 'sales_cost') return <span className="font-extrabold text-[#611c69] dark:text-[#a559a5]">Sales Cost (Revenue)</span>;
+                          if (value === 'purchase_cost') return <span className="font-extrabold text-[#f59e0b]">Purchase Cost</span>;
+                          if (value === 'profit') return <span className="font-extrabold text-[#10b981]">Net Profit</span>;
                           return value;
                         }}
                       />
-                      <Bar dataKey="sales_cost" name="sales_cost" fill="url(#revenueGradient)" radius={[6, 6, 0, 0]} maxBarSize={32} />
-                      <Bar dataKey="purchase_cost" name="purchase_cost" fill="url(#costGradient)" radius={[6, 6, 0, 0]} maxBarSize={32} />
-                      <Bar dataKey="profit" name="profit" fill="url(#profitGradient)" radius={[6, 6, 0, 0]} maxBarSize={32} />
+                      <Bar dataKey="sales_cost" name="sales_cost" fill="url(#vendorRevGradient)" radius={[6, 6, 0, 0]} maxBarSize={32} />
+                      <Bar dataKey="purchase_cost" name="purchase_cost" fill="url(#vendorCostGradient)" radius={[6, 6, 0, 0]} maxBarSize={32} />
+                      <Bar dataKey="profit" name="profit" fill="url(#vendorProfitGradient)" radius={[6, 6, 0, 0]} maxBarSize={32} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>

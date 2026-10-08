@@ -1,14 +1,6 @@
 /**
- * geminiClient.js — Milestone M10 Local Deterministic Compatibility Layer
- *
- * Fully replaces external Google GenAI network calls with our local deterministic
- * grammar and query planner (deterministicPlanner.js).
- *
- * Guarantees:
- *   - No network calls or API keys required (offline operation)
- *   - Zero external LLM budget usage
- *   - 100% deterministic, grounded outputs for compliance
- *   - Backward-compatible signatures for agentRunner, naturalLanguageEditor, dailySweep
+ * agentClient.js — the AI agent's entry points. Everything runs locally and deterministically
+ * (deterministicPlanner.js): no external service, no API key, no network calls.
  */
 
 import {

@@ -61,7 +61,8 @@ export async function authenticateToken(req, res, next) {
     // / account routes). Everything else is refused here, before any handler runs.
     if (decoded.role === 'infra_manager') {
       const url = req.originalUrl || '';
-      const isAuthRoute = url.startsWith('/api/auth/');
+      // Own-account routes (sign-in / profile) and Support stay open to this profile
+      const isAuthRoute = url.startsWith('/api/auth/') || url.startsWith('/api/support/') || url.startsWith('/api/account/');
       if (!isAuthRoute && !url.startsWith('/api/infra/')) {
         return res.status(403).json({ error: 'Forbidden: this profile can only view renewal details.' });
       }
@@ -81,9 +82,11 @@ export async function authenticateToken(req, res, next) {
     // CEO Security Barrier: strictly read-only for operational mutations
     if (req.user.role === 'ceo' && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
       const url = req.originalUrl || '';
-      const isAuthSelfAction = url.startsWith('/api/auth/') && !url.startsWith('/api/auth/recovery/admin-assist');
+      const isAuthSelfAction = (url.startsWith('/api/auth/') && !url.startsWith('/api/auth/recovery/admin-assist')) || url.startsWith('/api/support/') || url.startsWith('/api/account/');
       const isIntelligenceQuery = url.startsWith('/api/ceo/intelligence/query');
-      if (!isAuthSelfAction && !isIntelligenceQuery) {
+      // The CEO's own review preferences (alert lines, monthly email) are not operational data
+      const isOwnReviewSetting = url.startsWith('/api/ceo/compare/settings') || url.startsWith('/api/ceo/compare/send-test');
+      if (!isAuthSelfAction && !isIntelligenceQuery && !isOwnReviewSetting) {
         return res.status(403).json({ error: 'Forbidden: CEO role has strictly read-only access. Operational mutations are not permitted.' });
       }
     }

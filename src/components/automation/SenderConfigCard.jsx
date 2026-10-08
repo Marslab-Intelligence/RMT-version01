@@ -1,15 +1,20 @@
 import React, { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
 import { Send, ShieldCheck, Mail, CheckCircle2, AlertTriangle, RefreshCw, KeyRound } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
 
 const inputCls = 'w-full px-3.5 py-2.5 rounded-xl bg-surface-50/70 hover:bg-white focus:bg-white dark:bg-surface-800 border border-surface-200 dark:border-surface-700 text-surface-900 dark:text-surface-100 text-xs focus:outline-none focus:ring-2 focus:ring-brand-500 shadow-2xs transition';
 
 export default function SenderConfigCard({ token, user }) {
+  const auth = useAuth();
+  const setAuthUser = auth?.setUser;
+  const currentUser = auth?.user || user;
+
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [testing, setTesting] = useState(false);
-  const [testEmailTarget, setTestEmailTarget] = useState(user?.email || '');
+  const [testEmailTarget, setTestEmailTarget] = useState(currentUser?.email || '');
   const [code, setCode] = useState('');
   const [devCode, setDevCode] = useState('');
 
@@ -20,11 +25,36 @@ export default function SenderConfigCard({ token, user }) {
 
   const applyState = (data, { keepEmail = false } = {}) => {
     setState({ config: data.config, defaultSenderName: data.defaultSenderName, platformSenderEmail: data.platformSenderEmail });
+    
+    const verifiedEmail = data.config?.is_verified ? data.config.sender_email : null;
+    
     setForm(prev => ({
       sender_name: data.config?.sender_name || '',
       sender_email: keepEmail ? prev.sender_email : (data.config?.pending_sender_email || data.config?.sender_email || ''),
       reply_to_mode: data.config?.reply_to_mode || 'owner',
     }));
+
+    // If verified sender email exists and test recipient is empty or contains a placeholder demo address, auto-switch to verified email!
+    if (verifiedEmail) {
+      setTestEmailTarget(prev => {
+        if (!prev || prev.includes('demo') || prev.includes('@demo.rmt.')) {
+          return verifiedEmail;
+        }
+        return prev;
+      });
+    }
+
+    // Sync auth user in session/localStorage if server updated demo admin email to verified email
+    if (data.updatedUser) {
+      try {
+        const stored = JSON.parse(localStorage.getItem('rmt_user') || '{}');
+        const updated = { ...stored, ...data.updatedUser };
+        localStorage.setItem('rmt_user', JSON.stringify(updated));
+        if (setAuthUser) setAuthUser(updated);
+      } catch (e) {
+        console.warn('Failed to sync auth user', e);
+      }
+    }
   };
 
   const fetchConfig = async () => {
@@ -279,14 +309,26 @@ export default function SenderConfigCard({ token, user }) {
         </div>
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-2">
-            <input
-              type="email"
-              value={testEmailTarget}
-              onChange={(e) => setTestEmailTarget(e.target.value)}
-              placeholder="recipient@test.com"
-              className="px-3.5 py-2 rounded-xl bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-xs font-mono text-surface-900 dark:text-surface-100 w-48 sm:w-60 focus:outline-none focus:ring-2 focus:ring-brand-500 shadow-sm"
-            />
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+            <div className="relative flex items-center">
+              <input
+                type="email"
+                value={testEmailTarget}
+                onChange={(e) => setTestEmailTarget(e.target.value)}
+                placeholder="recipient@test.com"
+                className="px-3.5 py-2 pr-20 rounded-xl bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-xs font-mono text-surface-900 dark:text-surface-100 w-60 sm:w-72 focus:outline-none focus:ring-2 focus:ring-brand-500 shadow-sm"
+              />
+              {verified && cfg?.sender_email && testEmailTarget !== cfg.sender_email && (
+                <button
+                  type="button"
+                  onClick={() => setTestEmailTarget(cfg.sender_email)}
+                  className="absolute right-1.5 px-2 py-0.5 rounded-lg text-[10px] font-bold text-brand-700 dark:text-brand-300 bg-brand-50 hover:bg-brand-100 dark:bg-brand-950/60 transition cursor-pointer"
+                  title="Use verified sender address"
+                >
+                  Use Sender
+                </button>
+              )}
+            </div>
             <button
               type="button"
               disabled={testing}
@@ -301,7 +343,7 @@ export default function SenderConfigCard({ token, user }) {
           <button
             type="submit"
             disabled={saving}
-            className="w-full sm:w-auto px-6 py-2.5 rounded-xl text-xs font-bold bg-brand-500 hover:bg-brand-600 text-white transition cursor-pointer shadow-md shadow-brand-500/20 flex items-center justify-center gap-2"
+            className="w-full sm:w-auto px-6 py-2.5 rounded-xl text-xs font-bold bg-brand-600 hover:bg-brand-700 text-white transition cursor-pointer shadow-md shadow-brand-600/20 flex items-center justify-center gap-2"
           >
             {saving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
             <span>{saving ? 'Saving...' : changed ? 'Send verification code' : 'Save Sender Settings'}</span>

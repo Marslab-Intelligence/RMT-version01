@@ -106,11 +106,16 @@ export async function resolveTenant(req, res, next) {
       }
       let { rows } = await db.query(query, params);
 
-      // If requested by default fallback 'marslab' and not found, check if ANY active or trialing tenant exists
-      if (rows.length === 0 && type === 'slug' && value === 'marslab') {
-        const fallbackRes = await db.query("SELECT * FROM tenants WHERE status IN ('active', 'trial') ORDER BY created_at ASC LIMIT 1");
-        if (fallbackRes.rows.length > 0) {
-          rows = fallbackRes.rows;
+      // If requested by default fallback 'marslab' or 'marslabtech' and not found, look for primary marslabtech/marslab tenant
+      if (rows.length === 0 && type === 'slug' && (value === 'marslab' || value === 'marslabtech')) {
+        const altRes = await db.query("SELECT * FROM tenants WHERE slug IN ('marslabtech', 'marslab') LIMIT 1");
+        if (altRes.rows.length > 0) {
+          rows = altRes.rows;
+        } else {
+          const fallbackRes = await db.query("SELECT * FROM tenants WHERE status IN ('active', 'trial') ORDER BY created_at DESC LIMIT 1");
+          if (fallbackRes.rows.length > 0) {
+            rows = fallbackRes.rows;
+          }
         }
       }
 

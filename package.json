@@ -19,7 +19,9 @@
     "db:keep100": "node keep100Records.js",
     "migrate:photos": "node server/migratePhotosToObjectStorage.js",
     "security:scan": "node scripts/secret-scan.mjs",
-    "test": "node --test --test-concurrency=1 test/**/*.test.js"
+    "test": "node --test --test-concurrency=1 test/**/*.test.js",
+    "review:frontend": "node scripts/switch-review-scope.mjs frontend",
+    "review:backend": "node scripts/switch-review-scope.mjs backend"
   },
   "dependencies": {
     "@react-spring/web": "^10.1.2",

@@ -469,7 +469,7 @@ export const initDb = async () => {
       SET renewal_confirmation = 'renewed'
       WHERE renewal_date IS NOT NULL 
         AND (renewal_date - CURRENT_DATE) > 30
-        AND renewal_confirmation != 'renewed';
+        AND renewal_confirmation NOT IN ('renewed', 'lost', 'cancelled');   -- a person's lost/cancelled decision is never overwritten
 
       UPDATE renewals
       SET renewal_confirmation = 'pending'
@@ -720,8 +720,18 @@ export const initDb = async () => {
       ALTER TABLE quotations ADD COLUMN IF NOT EXISTS contact_number VARCHAR(100) DEFAULT '';
       ALTER TABLE quotations ADD COLUMN IF NOT EXISTS client_gstin VARCHAR(50) DEFAULT '';
       ALTER TABLE quotations ADD COLUMN IF NOT EXISTS billing_address TEXT DEFAULT '';
+      ALTER TABLE quotations ADD COLUMN IF NOT EXISTS invoice_number VARCHAR(100);
+      ALTER TABLE quotations ADD COLUMN IF NOT EXISTS invoiced_at TIMESTAMP;
+      ALTER TABLE quotations ADD COLUMN IF NOT EXISTS payment_status VARCHAR(50) DEFAULT 'unpaid';
+      ALTER TABLE quotations ADD COLUMN IF NOT EXISTS amount_paid NUMERIC(15,2) DEFAULT 0;
+      ALTER TABLE quotations ADD COLUMN IF NOT EXISTS payment_history JSONB DEFAULT '[]';
+      ALTER TABLE quotations ADD COLUMN IF NOT EXISTS due_date DATE;
+      ALTER TABLE quotations ADD COLUMN IF NOT EXISTS payment_terms VARCHAR(255) DEFAULT 'Net 15';
+      ALTER TABLE quotations DROP CONSTRAINT IF EXISTS quotations_status_check;
       CREATE INDEX IF NOT EXISTS idx_quotations_client ON quotations(LOWER(client_name));
       CREATE INDEX IF NOT EXISTS idx_quotations_status ON quotations(status);
+      CREATE INDEX IF NOT EXISTS idx_quotations_invoice_num ON quotations(invoice_number);
+      CREATE INDEX IF NOT EXISTS idx_quotations_payment_status ON quotations(payment_status);
       CREATE INDEX IF NOT EXISTS idx_quotations_token ON quotations(response_token);
       CREATE INDEX IF NOT EXISTS idx_quotations_dept ON quotations(department_id);
       CREATE INDEX IF NOT EXISTS idx_quotations_created_by ON quotations(created_by);

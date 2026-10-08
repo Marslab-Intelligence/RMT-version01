@@ -18,7 +18,7 @@ function block(b) {
     case 'tip': return `<div class="callout tip"><b>Tip</b> ${inline(b.v)}</div>`;
     case 'warn': return `<div class="callout warn"><b>Note</b> ${inline(b.v)}</div>`;
     case 'kv': return `<table class="kv"><tbody>${b.v.map(([k, v]) => `<tr><th>${inline(k)}</th><td>${inline(v)}</td></tr>`).join('')}</tbody></table>`;
-    case 'video': return hasVideo(b.v) ? `<figure class="video"><video controls preload="metadata" poster="" src="video/${b.v}.mp4"></video><figcaption>▶ ${esc(b.title)}</figcaption></figure>` : '';
+    case 'video': return hasVideo(b.v) ? `<figure class="video"><video controls preload="metadata" poster="" src="video/${b.v}.mp4"></video><figcaption>▶ ${esc(b.title)} (with voice narration)</figcaption></figure>` : '';
     default: return '';
   }
 }
@@ -59,7 +59,7 @@ body += `<div class="part" id="part-flows"><h2>How do I…?</h2>${WORKFLOWS.map(
 const vids = VIDEOS.filter(([n]) => hasVideo(n));
 if (vids.length) {
   toc.push({ id: 'part-videos', title: 'Video library', items: [] });
-  body += `<div class="part" id="part-videos"><h2>Video library</h2><p>Short screen recordings made in the practice workspace.</p><div class="vgrid">${vids.map(([n, t, who]) => `<figure class="video"><video controls preload="metadata" src="video/${n}.mp4"></video><figcaption><b>${esc(t)}</b><br><span>${esc(who)}</span></figcaption></figure>`).join('')}</div></div>`;
+  body += `<div class="part" id="part-videos"><h2>Video library</h2><p>Short screen recordings with voice narration, made in the practice workspace. Turn your sound on.</p><div class="vgrid">${vids.map(([n, t, who]) => `<figure class="video"><video controls preload="metadata" src="video/${n}.mp4"></video><figcaption><b>${esc(t)}</b><br><span>${esc(who)}</span></figcaption></figure>`).join('')}</div></div>`;
 }
 
 toc.push({ id: 'part-faq', title: 'Questions & answers', items: [] });

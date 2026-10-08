@@ -389,6 +389,15 @@ export default function RenewalForm({
       submissionData.department_id = parseInt(submissionData.department_id, 10);
       submissionData.category_id = parseInt(submissionData.category_id, 10);
 
+      if (submissionData.plan_period) {
+        const pp = String(submissionData.plan_period).trim().toLowerCase().replace(/[\s-]+/g, '_');
+        if (pp.includes('month')) submissionData.plan_period = 'monthly_plan';
+        else if (pp.includes('quarter')) submissionData.plan_period = 'quarterly_plan';
+        else if (pp.includes('half')) submissionData.plan_period = 'halfly_plan';
+        else if (pp.includes('year')) submissionData.plan_period = 'yearly_plan';
+        else submissionData.plan_period = 'yearly_plan';
+      }
+
       const url = editData ? `/api/renewals/${editData.id}` : '/api/renewals';
       const method = editData ? 'PUT' : 'POST';
       

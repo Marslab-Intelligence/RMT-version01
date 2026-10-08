@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
-import { PanelLeft, X, LogOut, Sun, Moon, Mail } from 'lucide-react';
+import { PanelLeft, X, LogOut, Sun, Moon, Mail, Settings as SettingsIcon, LifeBuoy } from 'lucide-react';
 
 /**
  * ChatGPT-style Universal Sidebar for RMT Enterprise Platform
@@ -29,6 +29,8 @@ export default function ChatGptSidebar({
   onLogout,
   isDarkMode,
   onToggleDarkMode,
+  settingsPath = null,
+  supportPath = null,
   automationStatus = null,
   onToggleAutomationAction = null,
 }) {
@@ -64,6 +66,11 @@ export default function ChatGptSidebar({
     }
     return str.slice(0, 2).toUpperCase();
   };
+  const avatarContent = (
+    user?.avatarUrl
+      ? <img src={user.avatarUrl} alt="" className="w-full h-full object-cover rounded-full" />
+      : getInitials(user?.fullName || user?.name || user?.email)
+  );
 
   const canManageAutomation =
     automationStatus &&
@@ -269,9 +276,31 @@ export default function ChatGptSidebar({
         {/* ── FOOTER: USER AVATAR & EMAIL ── */}
         <div className="p-2 border-t border-[var(--glass-border)]">
           {!isExpanded ? (
-            <div className="flex justify-center">
+            <div className="flex flex-col items-center gap-2">
+              {supportPath && (
+                <button
+                  type="button"
+                  onClick={() => navigate(supportPath)}
+                  aria-label="Support"
+                  title="Support"
+                  className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
+                >
+                  <LifeBuoy className="w-4 h-4" />
+                </button>
+              )}
+              {settingsPath && (
+                <button
+                  type="button"
+                  onClick={() => navigate(settingsPath)}
+                  aria-label="Settings"
+                  title="Settings"
+                  className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
+                >
+                  <SettingsIcon className="w-4 h-4" />
+                </button>
+              )}
               <div
-                className="w-8 h-8 rounded-full bg-gradient-to-tr from-brand-500 to-violet-500 text-xs font-bold flex items-center justify-center cursor-pointer shadow-md text-white"
+                className="w-8 h-8 rounded-full bg-gradient-to-tr from-brand-500 to-violet-500 text-xs font-bold flex items-center justify-center cursor-pointer shadow-md text-white overflow-hidden"
                 onClick={handleOpenAndPin}
                 onMouseEnter={(e) => {
                   const rect = e.currentTarget.getBoundingClientRect();
@@ -284,14 +313,14 @@ export default function ChatGptSidebar({
                 onMouseLeave={() => setHoveredTooltip(null)}
                 aria-label="User Profile"
               >
-                {getInitials(user?.fullName || user?.name || user?.email)}
+                {avatarContent}
               </div>
             </div>
           ) : (
             <div className="flex items-center justify-between p-2 rounded-xl bg-black/[0.03] dark:bg-white/[0.03] border border-[var(--glass-border)]">
               <div className="flex items-center gap-2 min-w-0">
-                <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-brand-500 to-violet-500 text-xs font-bold flex items-center justify-center flex-shrink-0 shadow-md text-white">
-                  {getInitials(user?.fullName || user?.name || user?.email)}
+                <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-brand-500 to-violet-500 text-xs font-bold flex items-center justify-center flex-shrink-0 shadow-md text-white overflow-hidden">
+                  {avatarContent}
                 </div>
                 <div className="truncate min-w-0 text-left">
                   <div
@@ -309,7 +338,28 @@ export default function ChatGptSidebar({
                 </div>
               </div>
               <div className="flex items-center gap-1">
-                {onToggleDarkMode && (
+                {supportPath && (
+                  <button
+                    type="button"
+                    onClick={() => { navigate(supportPath); onCloseMobile?.(); }}
+                    title="Support"
+                    aria-label="Support"
+                    className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
+                  >
+                    <LifeBuoy className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                {settingsPath ? (
+                  <button
+                    type="button"
+                    onClick={() => { navigate(settingsPath); onCloseMobile?.(); }}
+                    title="Settings"
+                    aria-label="Settings"
+                    className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
+                  >
+                    <SettingsIcon className="w-3.5 h-3.5" />
+                  </button>
+                ) : onToggleDarkMode && (
                   <button
                     type="button"
                     onClick={onToggleDarkMode}

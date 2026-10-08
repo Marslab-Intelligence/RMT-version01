@@ -185,12 +185,17 @@ router.get('/dry-run', authenticateToken, requireRole('super_admin', 'dept_admin
 // Test Send Endpoint to Super Admin's Email (Section 6.3b, 8.11)
 router.post('/test-send', authenticateToken, requireRole('super_admin'), async (req, res) => {
   try {
-    const targetEmail = req.body?.to || req.user.email;
+    const tenantSender = await getTenantSenderConfig(req.user.tenantId);
+    let targetEmail = req.body?.to || req.user.email;
+
+    // If target email is a placeholder demo email, auto-sync to verified tenant sender address
+    if ((!targetEmail || targetEmail.includes('demo') || targetEmail.includes('@demo.rmt.')) && tenantSender.senderEmail && !tenantSender.isPlatformDefault) {
+      targetEmail = tenantSender.senderEmail;
+    }
+
     if (!targetEmail) {
       return res.status(400).json({ error: 'Target email is required.' });
     }
-
-    const tenantSender = await getTenantSenderConfig(req.user.tenantId);
     const subject = `[Test Send] Renewal Reminder Verification – ${tenantSender.senderName}`;
     const html = `
       <div style="font-family:sans-serif;padding:24px;max-width:600px;margin:0 auto;border:1px solid #e2e8f0;border-radius:12px;">
@@ -447,7 +452,38 @@ async function issueSenderOtp(req, address) {
 
 router.get('/email-config', authenticateToken, requireRole('super_admin'), async (req, res) => {
   try {
-    res.json(await loadSenderState(req.user.tenantId));
+    const senderState = await loadSenderState(req.user.tenantId);
+    let updatedUser = null;
+
+    // If sender email is verified and the user or tenant has a demo email, auto-sync it!
+    if (senderState.config?.is_verified && senderState.config?.sender_email) {
+      const verifiedEmail = senderState.config.sender_email;
+      const { rows } = await db.query(
+        `UPDATE marslab_schema.users
+            SET email = $1, full_name = COALESCE(NULLIF($2, ''), full_name)
+          WHERE id = $3 AND (email LIKE '%@demo.rmt.%' OR email LIKE 'demo_%' OR email LIKE '%@demo.rmt.local')
+          RETURNING id, username, email, full_name, role, tenant_id`,
+        [verifiedEmail, senderState.config.sender_name || null, req.user.id]
+      );
+      if (rows[0]) {
+        updatedUser = rows[0];
+      }
+
+      await db.query(
+        `UPDATE marslab_schema.users
+            SET email = $1
+          WHERE tenant_id = $2 AND role = 'super_admin' AND (email LIKE '%@demo.rmt.%' OR email LIKE '%@demo.rmt.local')`,
+        [verifiedEmail, req.user.tenantId]
+      );
+      await db.query(
+        `UPDATE marslab_schema.tenants
+            SET contact_email = $1
+          WHERE id = $2 AND (contact_email LIKE '%@demo.rmt.%' OR contact_email LIKE '%@demo.rmt.local' OR contact_email IS NULL)`,
+        [verifiedEmail, req.user.tenantId]
+      );
+    }
+
+    res.json({ ...senderState, updatedUser });
   } catch (err) {
     console.error('Error fetching email config:', err);
     res.status(500).json({ error: 'Failed to fetch email config' });
@@ -532,7 +568,31 @@ router.post('/email-config/verify', authenticateToken, requireRole('super_admin'
         WHERE tenant_id = $1`,
       [tenantId]
     );
-    res.json({ success: true, ...(await loadSenderState(tenantId)) });
+
+    const verifiedEmail = cfg.pending_sender_email;
+    const { rows: updatedUserRows } = await db.query(
+      `UPDATE marslab_schema.users
+          SET email = $1, full_name = COALESCE(NULLIF($2, ''), full_name)
+        WHERE id = $3 AND (email LIKE '%@demo.rmt.%' OR email LIKE 'demo_%' OR email LIKE '%@demo.rmt.local')
+        RETURNING id, username, email, full_name, role, tenant_id`,
+      [verifiedEmail, cfg.sender_name || null, req.user.id]
+    );
+
+    await db.query(
+      `UPDATE marslab_schema.users
+          SET email = $1
+        WHERE tenant_id = $2 AND role = 'super_admin' AND (email LIKE '%@demo.rmt.%' OR email LIKE '%@demo.rmt.local')`,
+      [verifiedEmail, tenantId]
+    );
+
+    await db.query(
+      `UPDATE marslab_schema.tenants
+          SET contact_email = $1
+        WHERE id = $2 AND (contact_email LIKE '%@demo.rmt.%' OR contact_email LIKE '%@demo.rmt.local' OR contact_email IS NULL)`,
+      [verifiedEmail, tenantId]
+    );
+
+    res.json({ success: true, updatedUser: updatedUserRows[0] || null, ...(await loadSenderState(tenantId)) });
   } catch (err) {
     console.error('Error verifying sender:', err);
     res.status(500).json({ error: 'Failed to verify the address' });

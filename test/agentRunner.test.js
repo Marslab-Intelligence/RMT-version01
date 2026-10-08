@@ -10,9 +10,7 @@ import {
 // ── §2: regex fallback should resolve realistic paraphrasings to a sensible
 // tool, not the bare literal-prompt search (rule 14) — that should be a last
 // resort, not a common outcome. This is the degraded-mode path exercised
-// whenever Gemini is unavailable (no_api_key, budget exhausted, or a call
-// fails), which — per geminiClient.js's own comments — has been the ONLY
-// path actually running in production until GEMINI_API_KEY was wired up.
+// the deterministic local path, which is the only path the agent uses.
 const REALISTIC_PARAPHRASES = [
   // The exact repro from the bug report.
   { prompt: 'total records', expect: 'get_client_stats' },

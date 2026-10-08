@@ -3,12 +3,14 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Eye, EyeOff, Lock, Mail, Shield, AlertTriangle, CheckCircle2, ArrowLeft, KeyRound, Smartphone } from 'lucide-react';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
+import SupportRequestModal from '../components/auth/SupportRequestModal';
 import { useAuth } from '../context/AuthContext';
 import MfaStep from '../components/auth/MfaStep';
 import CodeSignIn from '../components/auth/CodeSignIn';
 import ResetWithCode from '../components/auth/ResetWithCode';
 
 export default function Login() {
+  const [showSupport, setShowSupport] = useState(false);
   const navigate = useNavigate();
   const { login } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -557,6 +559,9 @@ export default function Login() {
               <a href="/user-manual/" target="_blank" rel="noopener noreferrer" className="mt-4 block text-center text-xs text-zinc-500 hover:text-purple-300 transition">
                 Need help? Open the user manual
               </a>
+              <button type="button" onClick={() => setShowSupport(true)} className="mt-1.5 block w-full text-center text-xs text-zinc-500 hover:text-purple-300 transition cursor-pointer">
+                Can't sign in? Contact support
+              </button>
               </>
               )}
 
@@ -601,6 +606,7 @@ export default function Login() {
           )}
         </motion.div>
       </div>
+      {showSupport && <SupportRequestModal onClose={() => setShowSupport(false)} />}
     </div>
   );
 }

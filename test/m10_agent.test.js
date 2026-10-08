@@ -41,7 +41,7 @@ describe('Milestone M10: Local Deterministic Agent Suite', () => {
     assert.equal(status.localOnly, true);
     assert.equal(status.externalApiCalls, 0);
     assert.equal(status.costUsd, 0);
-    assert.equal(status.geminiKeyRequired, false);
+    assert.equal(status.apiKeyRequired, false);
   });
 
   test('M10.2: Time Parser handles all standard temporal expressions', () => {

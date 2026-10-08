@@ -1,7 +1,7 @@
 import db from '../db.js';
 import { computeRiskScore } from './riskScorer.js';
 import { validateDraftSafety } from './safetyGate.js';
-import { draftOutreach } from './geminiClient.js';
+import { draftOutreach } from './agentClient.js';
 
 // In-process concurrency guard. runDailySweep() can be triggered both by the
 // scheduled 09:05 IST job and by the manual "Trigger Catch-Up Daily Sweep"
@@ -85,7 +85,7 @@ async function runDailySweepInternal() {
 
       // Validate through Safety Gate. checkNumericGrounding re-verifies every
       // number in the final text against payloadContext regardless of
-      // whether it came from Gemini or the template — drafting source
+      // whether it came from the planner or the template — drafting source
       // doesn't change what the gate is willing to trust.
       const gateResult = await validateDraftSafety({
         draftText: draftMessageText,

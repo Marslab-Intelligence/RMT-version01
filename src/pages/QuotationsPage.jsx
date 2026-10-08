@@ -18,6 +18,12 @@ import PageHeader from '../components/common/PageHeader';
 import GlassSelect from '../components/GlassSelect';
 import GlassCalendarFilterDropdown from '../components/GlassCalendarFilterDropdown';
 import NotificationBell from '../components/common/NotificationBell';
+import ZohoQuotePaper from '../components/quotations/ZohoQuotePaper';
+import ZohoNewQuoteModal from '../components/quotations/ZohoNewQuoteModal';
+import ZohoAllQuotesTable from '../components/quotations/ZohoAllQuotesTable';
+import ZohoQuoteSplitView from '../components/quotations/ZohoQuoteSplitView';
+import InvoicesDesk from '../components/quotations/InvoicesDesk';
+import UnifiedMspQuoteBuilder from '../components/quotations/UnifiedMspQuoteBuilder';
 
 // Standard Indian Rupee Number to Words Formatter
 function numberToIndianWords(num) {
@@ -81,9 +87,16 @@ export default function QuotationsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
 
-  // Active top-level Tab: 'ledger' | 'compose' | 'counter'
-  const initialTab = searchParams.get('tab') || (searchParams.get('compose') ? 'compose' : 'ledger');
-  const [activeTab, setActiveTab] = useState(initialTab);
+  // Active top-level Tab: 'quotes' (Zoho Books primary) | 'counter' | 'compose' | 'ledger'
+  const initialTab = searchParams.get('tab') || (searchParams.get('compose') ? 'compose' : 'quotes');
+  const [activeTab, setActiveTab] = useState(initialTab === 'ledger' ? 'quotes' : initialTab);
+
+  // Zoho Books State
+  const [selectedQuoteForView, setSelectedQuoteForView] = useState(null);
+  const [isNewQuoteModalOpen, setIsNewQuoteModalOpen] = useState(false);
+  const [editingQuote, setEditingQuote] = useState(null);
+  const [apiAuthToken, setApiAuthToken] = useState(token || localStorage.getItem('rmt_token'));
+  const [builderEngine, setBuilderEngine] = useState('classic'); // 'classic' (original primary builder) | 'zoho'
 
   // Ledger state & Admin Scoping
   const [quotations, setQuotations] = useState([]);
@@ -240,6 +253,45 @@ export default function QuotationsPage() {
   useEffect(() => {
     fetchQuotations();
   }, [fetchQuotations]);
+
+  // Keep apiAuthToken updated
+  useEffect(() => {
+    getAuthToken().then((t) => {
+      if (t) setApiAuthToken(t);
+    });
+  }, [getAuthToken]);
+
+  // Deep-link to specific quote via ?quoteId= or ?id=
+  useEffect(() => {
+    const qId = searchParams.get('quoteId') || searchParams.get('id');
+    if (qId && quotations.length > 0) {
+      const found = quotations.find(
+        (q) => String(q.id) === String(qId) || q.quotation_number === qId
+      );
+      if (found) {
+        setSelectedQuoteForView(found);
+        setActiveTab('quotes');
+      }
+    }
+  }, [searchParams, quotations]);
+
+  // Auto-open compose if ?compose=1 or ?new=1
+  useEffect(() => {
+    if (searchParams.get('compose') === '1' || searchParams.get('new') === '1') {
+      setActiveTab('compose');
+      setEditingQuote(null);
+    }
+  }, [searchParams]);
+
+  // Sync selectedQuoteForView when quotations update (e.g. status changes to invoiced)
+  useEffect(() => {
+    if (selectedQuoteForView && quotations.length > 0) {
+      const updated = quotations.find((q) => q.id === selectedQuoteForView.id);
+      if (updated && updated.status !== selectedQuoteForView.status) {
+        setSelectedQuoteForView(updated);
+      }
+    }
+  }, [quotations, selectedQuoteForView]);
 
   // Fetch Clients list for composer
   useEffect(() => {
@@ -589,7 +641,7 @@ export default function QuotationsPage() {
 
       setAiPitch(data.pitch || '');
       setAiStrategy(data.strategy || '');
-      toast.success(data.usedGemini ? '✨ Executive Proposal Pitch generated via Gemini!' : 'Proposal Pitch generated!');
+      toast.success(data.usedAi ? '✨ Executive Proposal Pitch generated!' : 'Proposal Pitch generated!');
     } catch (err) {
       toast.error(err.message);
     } finally {
@@ -828,12 +880,10 @@ export default function QuotationsPage() {
           <button
             type="button"
             onClick={() => {
-              setSelectedClientName('');
-              setParentQuoteId(null);
-              setLineItems([]);
+              setEditingQuote(null);
               setActiveTab('compose');
             }}
-            className="h-9 inline-flex items-center justify-center gap-1.5 px-3.5 text-xs font-bold rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white shadow-md shadow-purple-600/25 transition-all cursor-pointer shrink-0"
+            className="h-9 inline-flex items-center justify-center gap-1.5 px-3.5 text-xs font-bold rounded-xl bg-brand-600 hover:bg-brand-700 text-white shadow-md shadow-brand-600/25 transition-all cursor-pointer shrink-0"
           >
             <Plus className="w-4 h-4" />
             <span>Create New Quote</span>
@@ -842,8 +892,9 @@ export default function QuotationsPage() {
         </div>
       </div>
 
-      {/* KPI Summary Row (Dispatched Today & To Date) */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3.5">
+      {/* KPI Summary Row (Dispatched Today & To Date) - hidden when in builder or inspecting single quote */}
+      {(!selectedQuoteForView && activeTab === 'quotes') && (
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3.5">
         {/* Card 1: Dispatched Today */}
         <div className="p-3.5 rounded-2xl bg-white dark:bg-surface-800/80 border border-purple-500/40 bg-purple-50/15 dark:bg-purple-950/20 shadow-xs relative overflow-hidden">
           <div className="flex items-center justify-between text-xs text-purple-700 dark:text-purple-300 mb-1 font-bold">
@@ -904,70 +955,182 @@ export default function QuotationsPage() {
           </div>
         </div>
 
-        {/* Card 5: Revision Requested */}
-        <div className="p-3.5 rounded-2xl bg-white dark:bg-surface-800/80 border border-rose-500/30 bg-rose-50/10 dark:bg-rose-950/10 shadow-xs">
-          <div className="flex items-center justify-between text-xs text-rose-600 dark:text-rose-400 mb-1">
+        {/* Card 5: Revision Requested - Application Brand Style */}
+        <div className="p-3.5 rounded-2xl bg-white dark:bg-surface-800/80 border border-brand-500/30 bg-brand-50/15 dark:bg-brand-950/20 shadow-xs">
+          <div className="flex items-center justify-between text-xs text-brand-700 dark:text-brand-300 mb-1 font-bold">
             <span>Revision Requested</span>
-            <MessageSquare className="w-4 h-4 text-rose-500" />
+            <MessageSquare className="w-4 h-4 text-brand-600 dark:text-brand-400" />
           </div>
-          <div className="text-xl font-bold text-rose-600 dark:text-rose-400">
+          <div className="text-xl font-bold text-brand-700 dark:text-brand-300">
             {stats.disagreedCount}
           </div>
-          <div className="text-[11px] text-rose-700 dark:text-rose-300 font-medium truncate">
+          <div className="text-[11px] text-brand-600 dark:text-brand-400 font-medium truncate">
             Ready for AI counter
           </div>
         </div>
       </div>
+    )}
 
       {/* Main Mode Navigation Tabs */}
-      <div className="flex items-center gap-2 border-b border-surface-200 dark:border-surface-800 pb-1">
-        <button
-          type="button"
-          onClick={() => setActiveTab('ledger')}
-          className={`flex items-center gap-2 py-2 px-3 text-xs font-bold rounded-xl transition-all cursor-pointer ${
-            activeTab === 'ledger'
-              ? 'bg-purple-600 text-white shadow-sm'
-              : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-white hover:bg-surface-100 dark:hover:bg-surface-800'
-          }`}
-        >
-          <Layers className="w-3.5 h-3.5" />
-          <span>Pipeline &amp; Quotations Ledger</span>
-          <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-purple-700/60 text-purple-100 font-mono">
-            {quotations.length}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('compose')}
-          className={`flex items-center gap-2 py-2 px-3 text-xs font-bold rounded-xl transition-all cursor-pointer ${
-            activeTab === 'compose'
-              ? 'bg-purple-600 text-white shadow-sm'
-              : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-white hover:bg-surface-100 dark:hover:bg-surface-800'
-          }`}
-        >
-          <Sparkles className="w-3.5 h-3.5" />
-          <span>Commercial Quotation Builder</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('counter')}
-          className={`flex items-center gap-2 py-2 px-3 text-xs font-bold rounded-xl transition-all cursor-pointer ${
-            activeTab === 'counter'
-              ? 'bg-purple-600 text-white shadow-sm'
-              : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-white hover:bg-surface-100 dark:hover:bg-surface-800'
-          }`}
-        >
-          <Award className="w-3.5 h-3.5 text-amber-400" />
-          <span>AI Counter-Negotiation Desk</span>
-          {stats.disagreedCount > 0 && (
-            <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-rose-500 text-white font-bold animate-pulse">
-              {stats.disagreedCount}
+      {!selectedQuoteForView && (
+        <div className="flex items-center gap-2 border-b border-surface-200 dark:border-surface-800 pb-1">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('quotes');
+              setSelectedQuoteForView(null);
+            }}
+            className={`flex items-center gap-2 py-2 px-3.5 text-xs font-bold rounded-xl transition-all cursor-pointer ${
+              activeTab === 'quotes'
+                ? 'bg-brand-600 text-white shadow-sm'
+                : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-white hover:bg-surface-100 dark:hover:bg-surface-800'
+            }`}
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5" />
+            <span>All Quotes</span>
+            <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-brand-800/60 text-white font-mono">
+              {quotations.length}
             </span>
+          </button>
+
+          {/* Live Approvals & Pipeline Stream */}
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('ledger');
+              setSelectedQuoteForView(null);
+            }}
+            className={`flex items-center gap-2 py-2 px-3.5 text-xs font-bold rounded-xl transition-all cursor-pointer ${
+              activeTab === 'ledger'
+                ? 'bg-brand-600 text-white shadow-sm'
+                : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-white hover:bg-surface-100 dark:hover:bg-surface-800'
+            }`}
+          >
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+            <span>Live Approvals</span>
+            {stats.agreedCount > 0 ? (
+              <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-emerald-600 text-white font-mono font-bold">
+                {stats.agreedCount} Won
+              </span>
+            ) : (
+              <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-brand-800/60 text-white font-mono">
+                {quotations.filter(q => q.status === 'sent' || q.status === 'agreed' || q.status === 'disagreed').length}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setEditingQuote(null);
+              setActiveTab('compose');
+            }}
+            className={`flex items-center gap-2 py-2 px-3.5 text-xs font-bold rounded-xl transition-all cursor-pointer ${
+              activeTab === 'compose'
+                ? 'bg-brand-600 text-white shadow-sm'
+                : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-white hover:bg-surface-100 dark:hover:bg-surface-800'
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>{editingQuote ? `Quote Builder (${editingQuote.quotation_number})` : 'Quote Builder'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('invoices');
+              setSelectedQuoteForView(null);
+            }}
+            className={`flex items-center gap-2 py-2 px-3.5 text-xs font-bold rounded-xl transition-all cursor-pointer ${
+              activeTab === 'invoices'
+                ? 'bg-emerald-600 text-white shadow-sm'
+                : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-white hover:bg-surface-100 dark:hover:bg-surface-800'
+            }`}
+          >
+            <Receipt className="w-3.5 h-3.5" />
+            <span>Invoices</span>
+            <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-emerald-800/60 text-white font-mono">
+              {quotations.filter(q => q.status === 'invoiced' || q.invoice_number).length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('counter')}
+            className={`flex items-center gap-2 py-2 px-3.5 text-xs font-bold rounded-xl transition-all cursor-pointer ${
+              activeTab === 'counter'
+                ? 'bg-purple-600 text-white shadow-sm'
+                : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-white hover:bg-surface-100 dark:hover:bg-surface-800'
+            }`}
+          >
+            <Award className="w-3.5 h-3.5 text-amber-400" />
+            <span>AI Counter Desk</span>
+            {stats.disagreedCount > 0 && (
+              <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-brand-600 text-white font-bold animate-pulse">
+                {stats.disagreedCount}
+              </span>
+            )}
+          </button>
+        </div>
+      )}
+
+      {/* ───────────────────────────────────────────────────────────── */}
+      {/* VIEW 0: ALL COMMERCIAL QUOTATIONS HUB                         */}
+      {/* ───────────────────────────────────────────────────────────── */}
+      {activeTab === 'quotes' && (
+        <div className="w-full">
+          {selectedQuoteForView ? (
+            <ZohoQuoteSplitView
+              quotes={quotations}
+              selectedQuote={selectedQuoteForView}
+              onSelectQuote={(q) => setSelectedQuoteForView(q)}
+              onClose={() => setSelectedQuoteForView(null)}
+              onEditQuote={(q) => {
+                setEditingQuote(q);
+                setActiveTab('compose');
+              }}
+              onNewQuote={() => {
+                setEditingQuote(null);
+                setActiveTab('compose');
+              }}
+              onRefreshQuotes={fetchQuotations}
+              onMarkAgreed={handleMarkQuoteAgreed}
+              apiToken={apiAuthToken}
+            />
+          ) : (
+            <ZohoAllQuotesTable
+              quotes={quotations}
+              onSelectQuote={(q) => setSelectedQuoteForView(q)}
+              onEditQuote={(q) => {
+                setEditingQuote(q);
+                setActiveTab('compose');
+              }}
+              onNewQuote={() => {
+                setEditingQuote(null);
+                setActiveTab('compose');
+              }}
+              onRefreshQuotes={fetchQuotations}
+              onMarkAgreed={handleMarkQuoteAgreed}
+            />
           )}
-        </button>
-      </div>
+        </div>
+      )}
+
+      {/* ───────────────────────────────────────────────────────────── */}
+      {/* VIEW 0b: INVOICES & PAYMENTS DESK                             */}
+      {/* ───────────────────────────────────────────────────────────── */}
+      {activeTab === 'invoices' && (
+        <div className="w-full">
+          <InvoicesDesk
+            apiToken={apiAuthToken}
+            onRefreshQuotes={fetchQuotations}
+            onNewQuote={() => {
+              setEditingQuote(null);
+              setActiveTab('compose');
+            }}
+          />
+        </div>
+      )}
 
       {/* ───────────────────────────────────────────────────────────── */}
       {/* VIEW 1: PIPELINE & QUOTATIONS LEDGER */}
@@ -1425,1290 +1588,30 @@ export default function QuotationsPage() {
       )}
 
       {/* ───────────────────────────────────────────────────────────── */}
-      {/* VIEW 2: SMART QUOTATION COMPOSER & WHAT-IF SANDBOX */}
+      {/* VIEW 1: UNIFIED MSP & ZOHO BOOKS QUOTATION BUILDER           */}
       {/* ───────────────────────────────────────────────────────────── */}
       {activeTab === 'compose' && (
-        <div className="space-y-6">
-          {/* Sub-Tabs: Edit Proposal / Live Email Preview */}
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setComposerSubTab('edit')}
-                className={`px-3 py-1.5 text-xs font-bold rounded-xl transition-all cursor-pointer ${
-                  composerSubTab === 'edit'
-                    ? 'bg-purple-600 text-white shadow-xs'
-                    : 'text-surface-500 hover:text-surface-900 dark:hover:text-white bg-surface-100 dark:bg-surface-800'
-                }`}
-              >
-                1. Commercial Quotation Builder
-              </button>
-              <button
-                type="button"
-                onClick={() => setComposerSubTab('preview')}
-                className={`px-3 py-1.5 text-xs font-bold rounded-xl transition-all cursor-pointer ${
-                  composerSubTab === 'preview'
-                    ? 'bg-purple-600 text-white shadow-xs'
-                    : 'text-surface-500 hover:text-surface-900 dark:hover:text-white bg-surface-100 dark:bg-surface-800'
-                }`}
-              >
-                2. Live Client Document &amp; Email Preview
-              </button>
-            </div>
-
-            {parentQuote && (
-              <div className="flex items-center gap-2 text-xs bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800 rounded-xl px-3 py-1 text-purple-800 dark:text-purple-300">
-                <GitCompare className="w-3.5 h-3.5 text-purple-600" />
-                <span>Revising <strong>#{parentQuote.quotation_number}</strong> (Version {(parentQuote.version || 1) + 1})</span>
-              </div>
-            )}
-          </div>
-
-          {composerSubTab === 'edit' ? (
-            <div className="space-y-4">
-              {/* 1. TOP SECTION: CLIENT PROCUREMENT & COMMERCIAL TERMS CONFIGURATION (Unified Full-Width) */}
-              <div className="p-4 rounded-2xl bg-white dark:bg-surface-800/80 border border-surface-200 dark:border-surface-700/80 shadow-xs space-y-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-surface-100 dark:border-surface-700/70">
-                  <div className="flex items-center gap-2">
-                    <Building2 className="w-4 h-4 text-purple-600 dark:text-purple-400" />
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-surface-900 dark:text-white">
-                      Client &amp; Quotation Commercial Terms
-                    </h3>
-                  </div>
-                  <div className="flex items-center gap-2 text-xs">
-                    <span className="text-surface-500 font-medium text-[11px]">Quote Validity:</span>
-                    <div className="flex items-center gap-1 bg-surface-100 dark:bg-surface-900 p-0.5 rounded-lg">
-                      {[7, 15, 30, 45].map((days) => (
-                        <button
-                          key={days}
-                          type="button"
-                          onClick={() => setValidUntilDays(days)}
-                          className={`px-2 py-0.5 text-[11px] font-bold rounded-md transition-all cursor-pointer ${
-                            validUntilDays === days
-                              ? 'bg-purple-600 text-white shadow-xs'
-                              : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-white'
-                          }`}
-                        >
-                          {days}d
-                        </button>
-                      ))}
-                    </div>
-                    <span className="text-[11px] text-surface-400 font-medium hidden sm:inline">
-                      (Expires {new Date(Date.now() + validUntilDays * 24 * 60 * 60 * 1000).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })})
-                    </span>
-                  </div>
-                </div>
-
-                {/* Client Type Selector: Existing Client vs. New Unonboarded Prospect */}
-                <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-surface-50 dark:bg-surface-900/60 border border-surface-200 dark:border-surface-700/60">
-                  <div className="flex items-center gap-1.5 p-1 rounded-xl bg-surface-200/60 dark:bg-surface-800">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsNewClient(false);
-                      }}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-                        !isNewClient
-                          ? 'bg-white dark:bg-surface-700 text-purple-700 dark:text-purple-300 shadow-xs'
-                          : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-white'
-                      }`}
-                    >
-                      <Building2 className="w-3.5 h-3.5" />
-                      <span>Existing Client</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsNewClient(true);
-                        setSelectedClientName('');
-                        setClientEmail('');
-                        setClientContactPerson('');
-                        setClientContactPhone('');
-                        setAvailableServices([]);
-                        setSelectedServiceIds(new Set());
-                        setLineItems([]);
-                        if (!selectedDepartmentId && adminFilterData?.departments?.length > 0) {
-                          setSelectedDepartmentId(adminFilterData.departments[0].id);
-                        }
-                      }}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-                        isNewClient
-                          ? 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-xs'
-                          : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-white'
-                      }`}
-                    >
-                      <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                      <span>New Client (Not Yet Onboarded)</span>
-                    </button>
-                  </div>
-
-                  {isNewClient ? (
-                    <div className="flex items-center gap-2 text-xs text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-950/40 px-3 py-1.5 rounded-lg border border-purple-200 dark:border-purple-800">
-                      <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                      <span className="text-[11px] font-medium">
-                        <strong>Prospect Mode:</strong> Quote an unonboarded client. When agreed, they are automatically enrolled into <strong>Active Renewals</strong> with automated reminder emails scheduled on their timeline!
-                      </span>
-                    </div>
-                  ) : (
-                    <span className="text-[11px] text-surface-500">
-                      Select an existing client to load their active renewals and renewal timeline.
-                    </span>
-                  )}
-                </div>
-
-                {/* Row 1: Client Selector or Prospect Details */}
-                {!isNewClient ? (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                    {/* Client Dropdown Box */}
-                    <div className="relative">
-                      <label className="block text-[11px] font-bold text-surface-700 dark:text-surface-300 mb-1">
-                        Select Client *
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => setShowClientDropdown((prev) => !prev)}
-                        className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-left text-xs font-medium text-surface-900 dark:text-white focus:ring-2 focus:ring-purple-500 cursor-pointer"
-                      >
-                        <span className="truncate">
-                          {selectedClientName || (loadingClients ? 'Loading clients...' : 'Choose Client...')}
-                        </span>
-                        <ChevronRight className="w-3.5 h-3.5 text-surface-400 rotate-90" />
-                      </button>
-
-                      {showClientDropdown && (
-                        <div className="absolute top-full left-0 right-0 mt-1 z-50 p-2 rounded-xl bg-white dark:bg-surface-800 border border-surface-200 dark:border-surface-700 shadow-2xl animate-in fade-in zoom-in-95">
-                          <input
-                            type="text"
-                            value={clientSearch}
-                            onChange={(e) => setClientSearch(e.target.value)}
-                            placeholder="Search client..."
-                            className="w-full px-2.5 py-1.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-xs mb-1.5 focus:outline-none"
-                            autoFocus
-                          />
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setIsNewClient(true);
-                              setSelectedClientName('');
-                              setClientEmail('');
-                              setAvailableServices([]);
-                              setSelectedServiceIds(new Set());
-                              setLineItems([]);
-                              setShowClientDropdown(false);
-                            }}
-                            className="w-full text-left px-2.5 py-2 rounded-lg flex items-center gap-1.5 text-xs font-bold text-purple-600 dark:text-purple-400 hover:bg-purple-50 dark:hover:bg-purple-950/40 border-b border-surface-200 dark:border-surface-700 mb-1.5 cursor-pointer"
-                          >
-                            <Plus className="w-3.5 h-3.5" />
-                            <span>+ Quote New / Unonboarded Prospect Client</span>
-                          </button>
-                          <div className="max-h-52 overflow-y-auto space-y-1">
-                            {filteredClients.map((c) => (
-                              <button
-                                key={c.client_name}
-                                type="button"
-                                onClick={() => {
-                                  setSelectedClientName(c.client_name);
-                                  setShowClientDropdown(false);
-                                }}
-                                className={`w-full text-left px-2.5 py-2 rounded-lg flex items-center justify-between text-xs transition-colors cursor-pointer ${
-                                  selectedClientName === c.client_name
-                                    ? 'bg-purple-50 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300 font-bold'
-                                    : 'hover:bg-surface-100 dark:hover:bg-surface-700/60 text-surface-700 dark:text-surface-300'
-                                }`}
-                              >
-                                <div className="truncate pr-1">
-                                  <span className="truncate font-medium">{c.client_name}</span>
-                                  {c.is_prospect && (
-                                    <span className="ml-1.5 px-1 py-0.2 text-[9px] font-bold rounded bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
-                                      Prospect
-                                    </span>
-                                  )}
-                                </div>
-                                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-surface-200 dark:bg-surface-700 text-surface-600 dark:text-surface-400 shrink-0">
-                                  {c.total_services} svc • {c.days_left}d
-                                </span>
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-bold text-surface-700 dark:text-surface-300 mb-1">
-                        Client Recipient Email *
-                      </label>
-                      <input
-                        type="email"
-                        value={clientEmail}
-                        onChange={(e) => setClientEmail(e.target.value)}
-                        placeholder="accounts@client.com"
-                        className="w-full px-3 py-2 text-xs rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-surface-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-purple-500"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-bold text-surface-700 dark:text-surface-300 mb-1">
-                        Sales Rep Email (CC)
-                      </label>
-                      <input
-                        type="email"
-                        value={salesEmail}
-                        onChange={(e) => setSalesEmail(e.target.value)}
-                        placeholder="sales@marslab.work"
-                        className="w-full px-3 py-2 text-xs rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-surface-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-purple-500"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-bold text-surface-700 dark:text-surface-300 mb-1">
-                        Attention / Contact Person
-                      </label>
-                      <input
-                        type="text"
-                        value={clientContactPerson}
-                        onChange={(e) => setClientContactPerson(e.target.value)}
-                        placeholder="e.g. Accounts & Procurement Head"
-                        className="w-full px-3 py-2 text-xs rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-surface-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-purple-500"
-                      />
-                    </div>
-                  </div>
-                ) : (
-                  /* Prospect / New Client Form */
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                    <div>
-                      <label className="block text-[11px] font-bold text-surface-700 dark:text-surface-300 mb-1 flex items-center gap-1">
-                        <span>Prospect Client Name *</span>
-                        <span className="px-1.5 py-0.2 rounded text-[9px] bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 font-bold">New</span>
-                      </label>
-                      <input
-                        type="text"
-                        value={selectedClientName}
-                        onChange={(e) => setSelectedClientName(e.target.value)}
-                        placeholder="e.g. Novus Cyber Systems Pvt Ltd"
-                        className="w-full px-3 py-2 text-xs rounded-xl bg-surface-50 dark:bg-surface-900 border border-purple-300 dark:border-purple-700 text-surface-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-purple-500 font-semibold"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-bold text-surface-700 dark:text-surface-300 mb-1">
-                        Client Recipient Email *
-                      </label>
-                      <input
-                        type="email"
-                        value={clientEmail}
-                        onChange={(e) => setClientEmail(e.target.value)}
-                        placeholder="procurement@prospect.com"
-                        className="w-full px-3 py-2 text-xs rounded-xl bg-surface-50 dark:bg-surface-900 border border-purple-300 dark:border-purple-700 text-surface-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-purple-500"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-bold text-surface-700 dark:text-surface-300 mb-1">
-                        Assigned Department *
-                      </label>
-                      <AppSelect
-                        value={selectedDepartmentId || ''}
-                        onChange={(e) => setSelectedDepartmentId(e.target.value ? parseInt(e.target.value, 10) : null)}
-                        className="w-full px-3 py-2 text-xs rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-surface-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-purple-500 font-medium"
-                      >
-                        <option value="">Choose Department...</option>
-                        {(adminFilterData?.departments || []).map((d) => (
-                          <option key={d.id} value={d.id}>
-                            {d.name}
-                          </option>
-                        ))}
-                      </AppSelect>
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-bold text-surface-700 dark:text-surface-300 mb-1">
-                        Attention / Contact Person
-                      </label>
-                      <input
-                        type="text"
-                        value={clientContactPerson}
-                        onChange={(e) => setClientContactPerson(e.target.value)}
-                        placeholder="e.g. Head of Technology / VP"
-                        className="w-full px-3 py-2 text-xs rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-surface-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-purple-500"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-bold text-surface-700 dark:text-surface-300 mb-1">
-                        Contact Phone Number
-                      </label>
-                      <input
-                        type="text"
-                        value={clientContactPhone}
-                        onChange={(e) => setClientContactPhone(e.target.value)}
-                        placeholder="+91 98765 43210"
-                        className="w-full px-3 py-2 text-xs rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-surface-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-purple-500"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-bold text-surface-700 dark:text-surface-300 mb-1">
-                        Sales Rep Email (CC)
-                      </label>
-                      <input
-                        type="email"
-                        value={salesEmail}
-                        onChange={(e) => setSalesEmail(e.target.value)}
-                        placeholder="sales@marslab.work"
-                        className="w-full px-3 py-2 text-xs rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-surface-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-purple-500"
-                      />
-                    </div>
-
-                    <div className="sm:col-span-2">
-                      <label className="block text-[11px] font-bold text-surface-700 dark:text-surface-300 mb-1">
-                        Billing &amp; Corporate Address (Optional)
-                      </label>
-                      <input
-                        type="text"
-                        value={clientBillingAddress}
-                        onChange={(e) => setClientBillingAddress(e.target.value)}
-                        placeholder="e.g. Tower B, Cyber City, Bangalore - 560103"
-                        className="w-full px-3 py-2 text-xs rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-surface-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-purple-500"
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {/* Row 2: Payment Terms, Delivery SLA, GSTIN, Applicable GST */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2.5 border-t border-surface-100 dark:border-surface-700/60">
-                  <div>
-                    <label className="block text-[11px] font-bold text-surface-700 dark:text-surface-300 mb-1">
-                      Payment Terms
-                    </label>
-                    <GlassSelect
-                      value={paymentTerms}
-                      onChange={(_, val) => setPaymentTerms(val)}
-                      options={[
-                        { value: '100% Advance against Proforma Invoice / PO', label: '100% Advance against PI/PO' },
-                        { value: 'Net 15 Days from Invoice Date', label: 'Net 15 Days' },
-                        { value: 'Net 30 Days from Invoice Date', label: 'Net 30 Days' },
-                        { value: '50% Advance, 50% Post-Provisioning', label: '50% Advance / 50% Post' },
-                      ]}
-                      size="sm"
-                      searchable={false}
-                      className="w-full"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-bold text-surface-700 dark:text-surface-300 mb-1">
-                      Provisioning SLA
-                    </label>
-                    <GlassSelect
-                      value={deliveryTimeline}
-                      onChange={(_, val) => setDeliveryTimeline(val)}
-                      options={[
-                        { value: 'Within 24 to 48 Hours upon PO Receipt', label: 'Within 24-48 Hours' },
-                        { value: 'Immediate Electronic License Provisioning (Same Day)', label: 'Immediate Electronic (Same Day)' },
-                        { value: '3 to 5 Business Days for Deployment & Setup', label: '3-5 Business Days' },
-                      ]}
-                      size="sm"
-                      searchable={false}
-                      className="w-full"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-bold text-surface-700 dark:text-surface-300 mb-1">
-                      Client GSTIN
-                    </label>
-                    <input
-                      type="text"
-                      value={clientGstin}
-                      onChange={(e) => setClientGstin(e.target.value.toUpperCase())}
-                      placeholder="33AAAAA0000A1Z5"
-                      className="w-full px-2.5 py-1.5 text-xs font-mono rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-surface-800 dark:text-surface-200 focus:outline-none focus:ring-1 focus:ring-purple-500 uppercase"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-bold text-surface-700 dark:text-surface-300 mb-1">
-                      Applicable GST
-                    </label>
-                    <GlassSelect
-                      value={taxPercent}
-                      onChange={(_, val) => setTaxPercent(parseInt(val, 10))}
-                      options={[
-                        { value: 18, label: '18% (Standard Cloud/IT)' },
-                        { value: 0, label: '0% (SEZ / Zero-Rated)' },
-                        { value: 12, label: '12% (Telecom / Data)' },
-                        { value: 5, label: '5% (Hardware Maint)' },
-                      ]}
-                      size="sm"
-                      searchable={false}
-                      className="w-full"
-                    />
-                  </div>
-                </div>
-              </div>
-
-                {/* Multi-Service Aggregator Cards OR Catalog Picker for Prospect */}
-                <div className="p-4 rounded-2xl bg-white dark:bg-surface-800/80 border border-surface-200 dark:border-surface-700/80 shadow-xs space-y-3">
-                  {isNewClient ? (
-                    <div className="space-y-3">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-surface-100 dark:border-surface-700/80">
-                        <div className="flex items-center gap-2">
-                          <Layers className="w-4 h-4 text-purple-600 dark:text-purple-400" />
-                          <h3 className="text-xs font-bold text-surface-900 dark:text-white">
-                            Choose Services from Catalog for {selectedClientName || 'New Prospect'}
-                          </h3>
-                          <span className="px-2 py-0.5 text-[10px] font-bold bg-purple-50 dark:bg-purple-950/40 text-purple-600 dark:text-purple-300 rounded-full border border-purple-200 dark:border-purple-800">
-                            {lineItems.length} selected
-                          </span>
-                        </div>
-                        <div className="text-[11px] text-surface-500">
-                          Click catalog packages to add, then refine dates &amp; rates below
-                        </div>
-                      </div>
-
-                      {loadingCatalog ? (
-                        <div className="py-6 text-center text-xs text-surface-400">Loading catalog services...</div>
-                      ) : catalogServices.length === 0 ? (
-                        <div className="py-6 text-center text-xs text-surface-400">
-                          No services found in catalog. You can add custom service line items directly in the table below.
-                        </div>
-                      ) : (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 max-h-56 overflow-y-auto pr-1">
-                          {catalogServices.map((catSvc) => {
-                            const isAdded = lineItems.some((li) => li.service === catSvc.name);
-                            return (
-                              <div
-                                key={catSvc.id}
-                                className={`p-3 rounded-xl border text-xs transition-all flex flex-col justify-between ${
-                                  isAdded
-                                    ? 'bg-purple-50/50 dark:bg-purple-950/20 border-purple-400 dark:border-purple-800'
-                                    : 'bg-surface-50 dark:bg-surface-900/40 border-surface-200 dark:border-surface-700/60 hover:border-purple-300 dark:hover:border-purple-700'
-                                }`}
-                              >
-                                <div>
-                                  <div className="flex items-center justify-between gap-1 mb-1">
-                                    <span className="font-bold text-surface-900 dark:text-white truncate">
-                                      {catSvc.name}
-                                    </span>
-                                    {catSvc.department_name && (
-                                      <span className="text-[10px] px-1.5 py-0.5 rounded font-bold bg-surface-200 dark:bg-surface-700 text-surface-700 dark:text-surface-300">
-                                        {catSvc.department_name}
-                                      </span>
-                                    )}
-                                  </div>
-                                  <div className="text-[11px] text-surface-400 line-clamp-1 mb-2">
-                                    {catSvc.description || 'Standard Managed Enterprise Service'}
-                                  </div>
-                                </div>
-                                <div className="flex items-center justify-between pt-1 border-t border-surface-200/60 dark:border-surface-700/60">
-                                  <span className="text-[10px] text-surface-400 font-mono">1 Year Plan</span>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleAddCatalogItem(catSvc)}
-                                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1 cursor-pointer ${
-                                      isAdded
-                                        ? 'bg-purple-600 text-white hover:bg-purple-700'
-                                        : 'bg-white dark:bg-surface-800 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-700 hover:bg-purple-50 dark:hover:bg-purple-900/40'
-                                    }`}
-                                  >
-                                    <Plus className="w-3 h-3" />
-                                    <span>{isAdded ? 'Add More' : '+ Add to Quote'}</span>
-                                  </button>
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  ) : (
-                    <>
-                      <div className="flex items-center justify-between pb-2 border-b border-surface-100 dark:border-surface-700/80">
-                        <div className="flex items-center gap-2">
-                          <Layers className="w-4 h-4 text-purple-600 dark:text-purple-400" />
-                          <h3 className="text-xs font-bold text-surface-900 dark:text-white">
-                            All Active Services for {selectedClientName || 'Selected Client'}
-                          </h3>
-                          <span className="px-2 py-0.5 text-[10px] font-bold bg-purple-50 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400 rounded-full border border-purple-200 dark:border-purple-800">
-                            {selectedServiceIds.size} of {availableServices.length} selected
-                          </span>
-                        </div>
-
-                        {availableServices.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (selectedServiceIds.size === availableServices.length) {
-                                setSelectedServiceIds(new Set());
-                                buildLineItems(availableServices, new Set());
-                              } else {
-                                const all = new Set(availableServices.map((s) => s.id));
-                                setSelectedServiceIds(all);
-                                buildLineItems(availableServices, all);
-                              }
-                            }}
-                            className="text-xs font-bold text-purple-600 dark:text-purple-400 hover:underline cursor-pointer"
-                          >
-                            {selectedServiceIds.size === availableServices.length ? 'Deselect All' : 'Select All'}
-                          </button>
-                        )}
-                      </div>
-
-                      {loadingServices ? (
-                        <div className="py-8 text-center text-xs text-surface-400">Loading services...</div>
-                      ) : availableServices.length === 0 ? (
-                        <div className="py-8 text-center text-xs text-surface-400">
-                          No service records found. Please choose an existing client above, or switch to "New Client (Not Yet Onboarded)".
-                        </div>
-                      ) : (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
-                          {availableServices.map((s) => {
-                            const isSelected = selectedServiceIds.has(s.id);
-                            return (
-                              <div
-                                key={s.id}
-                                onClick={() => toggleServiceSelect(s.id)}
-                                className={`p-3 rounded-xl border text-xs cursor-pointer transition-all ${
-                                  isSelected
-                                    ? 'bg-purple-50/50 dark:bg-purple-950/20 border-purple-500 ring-1 ring-purple-500/20 shadow-xs'
-                                    : 'bg-surface-50 dark:bg-surface-900/40 border-surface-200 dark:border-surface-700/60 opacity-60 hover:opacity-100'
-                                }`}
-                              >
-                                <div className="flex items-start justify-between gap-1 mb-1">
-                                  <div className="flex items-center gap-1.5 font-bold text-surface-900 dark:text-white truncate">
-                                    <input
-                                      type="checkbox"
-                                      checked={isSelected}
-                                      onChange={() => {}}
-                                      className="w-3.5 h-3.5 rounded text-purple-600 focus:ring-purple-500 accent-purple-600 cursor-pointer"
-                                    />
-                                    <span className="truncate">{s.service}</span>
-                                  </div>
-                                  <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${
-                                    s.days_left <= 15 ? 'bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300' : 'bg-surface-200 text-surface-700 dark:bg-surface-700 dark:text-surface-300'
-                                  }`}>
-                                    {s.days_left}d left
-                                  </span>
-                                </div>
-                                <div className="text-[11px] text-surface-400 truncate mb-1">
-                                  {s.product || 'Standard Enterprise Edition'}
-                                </div>
-                                <div className="font-mono font-bold text-surface-900 dark:text-white">
-                                  {formatCurrency(s.value)}
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </>
-                  )}
-                </div>
-
-                {/* 🌟 INTERACTIVE COMMERCIAL LINE ITEMS SCHEDULE (Editable Qty & Unit Rates) */}
-                <div className="p-5 rounded-2xl bg-white dark:bg-surface-800/80 border border-surface-200 dark:border-surface-700/80 shadow-xs space-y-4">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-surface-100 dark:border-surface-700/70">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <Receipt className="w-4 h-4 text-purple-600 dark:text-purple-400" />
-                        <h3 className="text-sm font-bold text-surface-900 dark:text-white">
-                          Commercial Line Items Schedule
-                        </h3>
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
-                          {lineItems.length} {lineItems.length === 1 ? 'Line Item' : 'Line Items'}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-surface-500 mt-0.5">
-                        Adjust quantities, negotiate custom unit rates, or configure billing cycles. Totals recalculate in real-time.
-                      </p>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={handleAddCustomLineItem}
-                        className="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800 hover:bg-purple-100 dark:hover:bg-purple-900/40 transition-all flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Add Add-on / Line Item</span>
-                      </button>
-                      {availableServices.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={handleResetLineItems}
-                          title="Reset rates to catalog baseline"
-                          className="px-2.5 py-1.5 rounded-xl text-xs font-medium text-surface-500 hover:text-surface-800 dark:hover:text-surface-200 bg-surface-100 dark:bg-surface-700/60 transition-all flex items-center gap-1 cursor-pointer"
-                        >
-                          <RotateCcw className="w-3.5 h-3.5" />
-                          <span>Reset Rates</span>
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {lineItems.length === 0 ? (
-                    <div className="py-12 text-center space-y-3">
-                      <div className="w-12 h-12 mx-auto rounded-full bg-surface-100 dark:bg-surface-700/60 flex items-center justify-center text-surface-400">
-                        <Receipt className="w-6 h-6" />
-                      </div>
-                      <p className="text-xs text-surface-500">
-                        No services selected. Choose active services above or add a custom service line item.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={handleAddCustomLineItem}
-                        className="px-3 py-1.5 rounded-xl text-xs font-bold bg-purple-600 text-white shadow-xs inline-flex items-center gap-1.5"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Add First Line Item</span>
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="overflow-x-auto -mx-2 sm:mx-0">
-                      <table className="w-full text-left text-xs min-w-[640px]">
-                        <thead className="bg-surface-50 dark:bg-surface-900 text-surface-500 text-[11px] border-b border-surface-200 dark:border-surface-700">
-                          <tr>
-                            <th className="py-2.5 px-3 w-8 text-center text-surface-400">#</th>
-                            <th className="py-2.5 px-3">Service &amp; Edition Description</th>
-                            <th className="py-2.5 px-3 w-36">Term Plan</th>
-                            <th className="py-2.5 px-3 w-32 text-center">Quantity (Seats/Lic)</th>
-                            <th className="py-2.5 px-3 w-32 text-right">Unit Rate (₹)</th>
-                            <th className="py-2.5 px-3 w-32 text-right">Line Total (₹)</th>
-                            <th className="py-2.5 px-2 w-10 text-center"></th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-surface-100 dark:divide-surface-700/60">
-                          {lineItems.map((item, idx) => (
-                            <tr key={idx} className="group hover:bg-purple-50/60 dark:hover:bg-purple-950/30 transition-colors">
-                              <td className="py-3 px-3 text-center text-surface-400 font-mono text-[11px]">
-                                {idx + 1}
-                              </td>
-
-                              {/* Service & Product Details */}
-                              <td className="py-3 px-3">
-                                <div className="space-y-1">
-                                  <div className="font-bold text-surface-900 dark:text-white flex items-center gap-1.5">
-                                    <span>{item.service}</span>
-                                    {item.isCustom && (
-                                      <span className="px-1.5 py-0.2 rounded text-[9px] bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 font-bold">
-                                        Custom
-                                      </span>
-                                    )}
-                                  </div>
-                                  <input
-                                    type="text"
-                                    value={item.product || ''}
-                                    onChange={(e) => handleUpdateItemProduct(idx, e.target.value)}
-                                    placeholder="e.g. Enterprise Edition / Addon Scope"
-                                    className="w-full px-2.5 py-1.5 text-[11px] rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-surface-800 dark:text-surface-200 focus:outline-none focus:ring-1 focus:ring-purple-500 hover:border-purple-300 dark:hover:border-purple-700/60 transition-colors"
-                                  />
-                                  <div className="text-[10px] text-surface-400 font-mono">
-                                    SAC / HSN: {item.hsnSac || '997331'}
-                                  </div>
-                                </div>
-                              </td>
-
-                              {/* Billing Term & Timeline */}
-                              <td className="py-3 px-3">
-                                <div className="space-y-1.5">
-                                  <GlassSelect
-                                    value={item.period || '1 Year (Annual)'}
-                                    onChange={(_, val) => handleUpdateItemPeriod(idx, val)}
-                                    options={[
-                                      { value: '1 Year (Annual)', label: '1 Year (Annual)' },
-                                      { value: '1 Month (Monthly)', label: '1 Month (Monthly)' },
-                                      { value: '2 Years (Multi-Year)', label: '2 Years (Multi-Year)' },
-                                      { value: '3 Years (Multi-Year)', label: '3 Years (Multi-Year)' },
-                                      { value: 'Quarterly', label: 'Quarterly' },
-                                      { value: 'One-Time Setup', label: 'One-Time Setup' },
-                                    ]}
-                                    size="sm"
-                                    searchable={false}
-                                    className="w-full min-w-[155px]"
-                                  />
-                                  <div className="flex items-center justify-between text-[10px] text-surface-500 bg-surface-50 dark:bg-surface-900 px-2 py-1 rounded-md border border-surface-200 dark:border-surface-700/60">
-                                    <span>Start:</span>
-                                    <input
-                                      type="date"
-                                      value={item.startDate || new Date().toISOString().split('T')[0]}
-                                      onChange={(e) => handleUpdateItemDates(idx, 'startDate', e.target.value)}
-                                      className="bg-transparent text-[10px] font-mono text-surface-800 dark:text-surface-200 focus:outline-none cursor-pointer"
-                                    />
-                                  </div>
-                                  <div className="flex items-center gap-1 text-[10px] font-bold text-purple-600 dark:text-purple-400 bg-purple-50 dark:bg-purple-950/40 px-2 py-0.5 rounded-md border border-purple-200 dark:border-purple-800">
-                                    <Calendar className="w-3 h-3 shrink-0 text-purple-500" />
-                                    <span>Renews: {item.renewalDate || computeRenewalDate(item.startDate, item.period)}</span>
-                                  </div>
-                                </div>
-                              </td>
-
-                              {/* Quantity Stepper */}
-                              <td className="py-3 px-3">
-                                <div className="flex items-center justify-center border border-surface-200 dark:border-surface-700 rounded-lg overflow-hidden bg-surface-50 dark:bg-surface-900 hover:border-purple-300 dark:hover:border-purple-700/60 transition-colors shadow-2xs">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleUpdateItemQty(idx, Math.max(1, (parseInt(item.quantity, 10) || 1) - 1))}
-                                    className="px-2.5 py-1.5 text-surface-500 hover:text-purple-600 dark:hover:text-purple-300 hover:bg-surface-200 dark:hover:bg-surface-800 active:scale-95 transition-all font-bold text-xs cursor-pointer select-none"
-                                    title="Decrease Qty"
-                                  >
-                                    -
-                                  </button>
-                                  <input
-                                    type="number"
-                                    min="1"
-                                    value={item.quantity}
-                                    onChange={(e) => handleUpdateItemQty(idx, e.target.value)}
-                                    className="w-14 py-1.5 text-center text-xs font-mono font-bold text-surface-900 dark:text-white bg-transparent focus:outline-none border-x border-surface-200 dark:border-surface-700 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                                  />
-                                  <button
-                                    type="button"
-                                    onClick={() => handleUpdateItemQty(idx, (parseInt(item.quantity, 10) || 1) + 1)}
-                                    className="px-2.5 py-1.5 text-surface-500 hover:text-purple-600 dark:hover:text-purple-300 hover:bg-surface-200 dark:hover:bg-surface-800 active:scale-95 transition-all font-bold text-xs cursor-pointer select-none"
-                                    title="Increase Qty"
-                                  >
-                                    +
-                                  </button>
-                                </div>
-                              </td>
-
-                              {/* Unit Rate (₹) */}
-                              <td className="py-3 px-3 text-right">
-                                <div className="relative inline-block w-full">
-                                  <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-surface-400 font-medium text-xs">
-                                    ₹
-                                  </span>
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    step="1"
-                                    value={item.unitPrice}
-                                    onChange={(e) => handleUpdateItemPrice(idx, e.target.value)}
-                                    className="w-full pl-6 pr-2.5 py-1.5 text-right text-xs font-mono font-bold rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-surface-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-purple-500 hover:border-purple-300 dark:hover:border-purple-700/60 transition-colors [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                                  />
-                                </div>
-                              </td>
-
-                              {/* Line Total */}
-                              <td className="py-3 px-3 text-right font-mono font-bold text-sm text-purple-600 dark:text-purple-400 whitespace-nowrap">
-                                {formatCurrency(item.totalPrice)}
-                              </td>
-
-                              {/* Delete Action */}
-                              <td className="py-3 px-2 text-center">
-                                <button
-                                  type="button"
-                                  onClick={() => handleRemoveLineItem(idx)}
-                                  className="p-1 rounded-lg text-surface-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 hover:scale-105 active:scale-95 transition-all cursor-pointer"
-                                  title="Remove item"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-
-                        {/* Table Summary Footer */}
-                        <tfoot className="bg-surface-50 dark:bg-surface-900/70 border-t-2 border-surface-200 dark:border-surface-700 text-xs">
-                          <tr>
-                            <td colSpan={3} className="py-2.5 px-3 font-bold text-surface-700 dark:text-surface-300">
-                              Total Active Subscriptions &amp; Services:
-                            </td>
-                            <td className="py-2.5 px-3 text-center font-mono font-black text-surface-900 dark:text-white">
-                              {lineItems.reduce((acc, it) => acc + (parseInt(it.quantity, 10) || 0), 0)} Units
-                            </td>
-                            <td className="py-2.5 px-3 text-right font-semibold text-surface-500">
-                              Gross Subtotal:
-                            </td>
-                            <td className="py-2.5 px-3 text-right font-mono font-black text-sm text-surface-900 dark:text-white">
-                              {formatCurrency(subtotal)}
-                            </td>
-                            <td></td>
-                          </tr>
-                        </tfoot>
-                      </table>
-                    </div>
-                  )}
-                </div>
-
-                {/* 4. BALANCED 2-COLUMN SUMMARY & DISPATCH DECK */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                {/* Left Column (7 cols): AI Cover Pitch & Billing/Bank Details */}
-                <div className="lg:col-span-7 space-y-3.5">
-                  <div className="p-4 rounded-2xl bg-white dark:bg-surface-800/80 border border-surface-200 dark:border-surface-700/80 shadow-xs space-y-3">
-                    <div className="flex items-center justify-between pb-2 border-b border-surface-100 dark:border-surface-700/70">
-                      <div className="flex items-center gap-1.5">
-                        <Sparkles className="w-4 h-4 text-purple-600 dark:text-purple-400" />
-                        <h3 className="text-xs font-bold text-surface-900 dark:text-white">Proposal Cover Note &amp; AI Pitch</h3>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={handleGenerateAiPitch}
-                        disabled={loadingAi}
-                        className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white flex items-center gap-1 transition-all cursor-pointer disabled:opacity-50"
-                      >
-                        <RefreshCw className={`w-3 h-3 ${loadingAi ? 'animate-spin' : ''}`} />
-                        <span>{loadingAi ? 'Synthesizing...' : 'Generate Pitch with Gemini'}</span>
-                      </button>
-                    </div>
-
-                    {aiStrategy && (
-                      <div className="p-2 rounded-xl bg-purple-50 dark:bg-purple-950/40 text-[11px] text-purple-900 dark:text-purple-200 border border-purple-200 dark:border-purple-800/60 leading-relaxed font-medium">
-                        <strong>AI Strategy:</strong> {aiStrategy}
-                      </div>
-                    )}
-
-                    <textarea
-                      rows={3}
-                      value={aiPitch}
-                      onChange={(e) => setAiPitch(e.target.value)}
-                      placeholder="Click 'Generate Pitch' to generate tailored executive proposal copy via Gemini..."
-                      className="w-full p-2.5 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-xs text-surface-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-purple-500"
-                    />
-
-                    {/* Address and Remittance in horizontal compact strip */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-surface-100 dark:border-surface-700/60">
-                      <div>
-                        <label className="block text-[10px] font-bold text-surface-500 uppercase tracking-wider mb-0.5">
-                          Billing &amp; Delivery Address
-                        </label>
-                        <input
-                          type="text"
-                          value={clientBillingAddress}
-                          onChange={(e) => setClientBillingAddress(e.target.value)}
-                          placeholder="e.g. Corporate Towers, Tech Park, Chennai..."
-                          className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-surface-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-purple-500"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-[10px] font-bold text-surface-500 uppercase tracking-wider mb-0.5">
-                          Remittance Wire (HDFC Bank)
-                        </label>
-                        <div className="text-[11px] px-2.5 py-1.5 rounded-lg bg-surface-50 dark:bg-surface-900/60 border border-surface-200 dark:border-surface-700/60 font-mono text-surface-700 dark:text-surface-300 truncate">
-                          A/C: <span className="font-bold text-purple-600 dark:text-purple-400">50200084920194</span> • IFSC: <span className="font-bold">HDFC0001234</span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Right Column (5 cols): Financial Summary & Dispatch CTAs */}
-                <div className="lg:col-span-5 space-y-3.5">
-                  <div className="p-4 rounded-2xl bg-gradient-to-b from-purple-500/10 via-surface-50 to-white dark:from-purple-950/20 dark:via-surface-900 dark:to-surface-800 border border-purple-500/30 shadow-md space-y-3">
-                    <div className="flex items-center justify-between pb-2 border-b border-surface-200 dark:border-surface-700/80">
-                      <div className="flex items-center gap-2">
-                        <Receipt className="w-4 h-4 text-purple-600 dark:text-purple-400" />
-                        <h3 className="text-xs font-black uppercase tracking-wider text-surface-900 dark:text-white">
-                          Commercial Financial Summary
-                        </h3>
-                      </div>
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 dark:bg-purple-900/50 text-purple-700 dark:text-purple-300 border border-purple-300 dark:border-purple-700">
-                        INR Pricing
-                      </span>
-                    </div>
-
-                    {/* Volume Consideration / Rebate Discount */}
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-surface-700 dark:text-surface-300">Volume Consideration:</span>
-                      <div className="flex items-center gap-1.5">
-                        <div className="flex items-center bg-surface-100 dark:bg-surface-800 p-0.5 rounded-lg">
-                          <button
-                            type="button"
-                            onClick={() => setDiscountType('flat')}
-                            className={`px-2 py-0.5 text-[10px] font-bold rounded-md transition-all cursor-pointer ${
-                              discountType === 'flat'
-                                ? 'bg-purple-600 text-white shadow-2xs'
-                                : 'text-surface-500 hover:text-surface-900 dark:hover:text-white'
-                            }`}
-                          >
-                            Flat ₹
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setDiscountType('percent')}
-                            className={`px-2 py-0.5 text-[10px] font-bold rounded-md transition-all cursor-pointer ${
-                              discountType === 'percent'
-                                ? 'bg-purple-600 text-white shadow-2xs'
-                                : 'text-surface-500 hover:text-surface-900 dark:hover:text-white'
-                            }`}
-                          >
-                            %
-                          </button>
-                        </div>
-                        <div className="relative w-28">
-                          <span className="absolute left-2 top-1/2 -translate-y-1/2 text-surface-400 font-medium text-xs">
-                            {discountType === 'flat' ? '₹' : '%'}
-                          </span>
-                          <input
-                            type="number"
-                            min="0"
-                            value={commercialDiscount}
-                            onChange={(e) => setCommercialDiscount(Math.max(0, parseFloat(e.target.value) || 0))}
-                            placeholder="0"
-                            className="w-full pl-5 pr-2 py-1 text-xs font-mono font-bold rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-right text-surface-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-purple-500"
-                          />
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Financial Breakdown Table */}
-                    <div className="space-y-1.5 pt-2 border-t border-surface-200 dark:border-surface-700/80 text-xs">
-                      <div className="flex justify-between text-surface-600 dark:text-surface-400">
-                        <span>Gross Line Items Subtotal:</span>
-                        <span className="font-mono font-semibold text-surface-900 dark:text-white">{formatCurrency(subtotal)}</span>
-                      </div>
-
-                      {discountAmount > 0 && (
-                        <div className="flex justify-between text-amber-600 dark:text-amber-400 font-medium">
-                          <span>Rebate ({discountType === 'percent' ? `${commercialDiscount}%` : 'Flat'}):</span>
-                          <span className="font-mono font-bold">- {formatCurrency(discountAmount)}</span>
-                        </div>
-                      )}
-
-                      <div className="flex justify-between text-surface-600 dark:text-surface-400">
-                        <span>Taxable Supply Value:</span>
-                        <span className="font-mono font-semibold text-surface-900 dark:text-white">{formatCurrency(taxableAmount)}</span>
-                      </div>
-
-                      <div className="flex justify-between text-surface-600 dark:text-surface-400">
-                        <span>Goods &amp; Services Tax ({taxPercent}%):</span>
-                        <span className="font-mono font-semibold text-surface-900 dark:text-white">{formatCurrency(taxAmount)}</span>
-                      </div>
-
-                      {/* Net Payable Grand Total Box */}
-                      <div className="pt-2 border-t border-purple-200 dark:border-purple-800/80">
-                        <div className="p-3 rounded-xl bg-purple-50 dark:bg-purple-950/60 border border-purple-200 dark:border-purple-800 flex items-center justify-between">
-                          <div>
-                            <div className="text-[10px] font-black uppercase tracking-wider text-purple-700 dark:text-purple-300">
-                              Net Payable Grand Total
-                            </div>
-                            <div className="text-[9px] text-surface-400">
-                              Includes all taxes &amp; applicable levies
-                            </div>
-                          </div>
-                          <div className="text-xl font-black font-mono text-purple-700 dark:text-purple-300">
-                            {formatCurrency(grandTotal)}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Amount in Words */}
-                      <div className="p-2 rounded-lg bg-surface-100/70 dark:bg-surface-800/60 text-[10px] text-surface-600 dark:text-surface-300 italic font-serif">
-                        {amountInWords}
-                      </div>
-                    </div>
-
-                    {/* Dispatch and Preview Buttons */}
-                    <div className="grid grid-cols-2 gap-2 pt-2">
-                      <button
-                        type="button"
-                        onClick={() => setComposerSubTab('preview')}
-                        className="py-2.5 px-3 rounded-xl font-bold text-xs bg-surface-100 hover:bg-surface-200 dark:bg-surface-700/70 dark:hover:bg-surface-700 text-surface-800 dark:text-surface-200 flex items-center justify-center gap-1.5 transition-all cursor-pointer"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                        <span>Preview Document</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={handleSendQuotation}
-                        disabled={sendingQuote || lineItems.length === 0}
-                        className="py-2.5 px-3 rounded-xl font-bold text-xs bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white flex items-center justify-center gap-1.5 shadow-md shadow-purple-600/30 transition-all cursor-pointer disabled:opacity-50"
-                      >
-                        <Send className={`w-3.5 h-3.5 ${sendingQuote ? 'animate-bounce' : ''}`} />
-                        <span>{sendingQuote ? 'Dispatching...' : 'Dispatch Quote'}</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          ) : (
-            /* ───────────────────────────────────────────────────────────── */
-            /* VIEW 2.2: LIVE EXECUTIVE B2B CLIENT DOCUMENT & EMAIL PREVIEW */
-            /* ───────────────────────────────────────────────────────────── */
-            <div className="max-w-4xl mx-auto space-y-6 animate-in fade-in zoom-in-95">
-              {/* Header Action Bar */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-800 shadow-xs">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <FileText className="w-4 h-4 text-purple-600" />
-                    <h3 className="font-bold text-sm text-surface-900 dark:text-white">
-                      Executive Commercial Letterhead &amp; Email Dispatch Preview
-                    </h3>
-                  </div>
-                  <p className="text-xs text-surface-500 mt-0.5">
-                    Subject: Renewal Quotation #QT-2026-PREVIEW – {selectedClientName || 'Client Name'} [Action Required]
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setComposerSubTab('edit')}
-                    className="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-surface-100 hover:bg-surface-200 dark:bg-surface-800 dark:hover:bg-surface-700 text-surface-700 dark:text-surface-300 transition-all cursor-pointer"
-                  >
-                    &larr; Back to Builder
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleSendQuotation}
-                    disabled={sendingQuote || lineItems.length === 0}
-                    className="px-4 py-1.5 rounded-xl text-xs font-bold bg-purple-600 hover:bg-purple-700 text-white shadow-md shadow-purple-600/30 transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                  >
-                    <Send className={`w-3.5 h-3.5 ${sendingQuote ? 'animate-bounce' : ''}`} />
-                    <span>{sendingQuote ? 'Transmitting...' : 'Transmit Now'}</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Official Corporate Letterhead Document Container */}
-              <div className="rounded-2xl border border-surface-200 dark:border-surface-800 p-6 sm:p-10 bg-white dark:bg-surface-900 shadow-xl space-y-8">
-                {/* 1. Corporate Header & Document Title */}
-                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-6 border-b-2 border-surface-200 dark:border-surface-700">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-9 h-9 rounded-xl bg-purple-600 flex items-center justify-center text-white font-black text-lg shadow-md shadow-purple-600/30">
-                        M
-                      </div>
-                      <div>
-                        <div className="font-black text-lg text-surface-900 dark:text-white tracking-wide">
-                          MARSLAB TECHNOLOGIES PVT LTD
-                        </div>
-                        <div className="text-[11px] text-surface-400 font-medium">
-                          Enterprise Cloud, SaaS &amp; Infrastructure Solutions
-                        </div>
-                      </div>
-                    </div>
-                    <div className="text-[10px] text-surface-500 leading-relaxed pt-1">
-                      Olympia Tech Park, Guindy, Chennai - 600032, Tamil Nadu, India<br />
-                      GSTIN: <strong>33AAECM4820F1ZV</strong> | CIN: <strong>U72900TN2022PTC148921</strong> | billing@marslab.work
-                    </div>
-                  </div>
-
-                  <div className="text-left sm:text-right space-y-1">
-                    <span className="inline-block px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border border-purple-300 dark:border-purple-800">
-                      Commercial Renewal Quotation
-                    </span>
-                    <div className="font-mono font-bold text-sm text-surface-900 dark:text-white pt-1">
-                      {parentQuote ? `Quotation #${parentQuote.quotation_number} (Rev)` : 'Quotation #QT-2026-PREVIEW'}
-                    </div>
-                    <div className="text-xs text-surface-500">
-                      Date: <strong>{new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</strong>
-                    </div>
-                    <div className="text-xs text-purple-600 dark:text-purple-400 font-semibold">
-                      Valid Until: <strong>{new Date(Date.now() + validUntilDays * 24 * 60 * 60 * 1000).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</strong>
-                    </div>
-                  </div>
-                </div>
-
-                {/* 2. Client & Procurement Grid */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 rounded-xl bg-surface-50 dark:bg-surface-950/60 border border-surface-200 dark:border-surface-800 text-xs">
-                  <div>
-                    <div className="text-[10px] font-bold text-surface-400 uppercase tracking-wider mb-1 flex items-center gap-1">
-                      <Building2 className="w-3 h-3 text-purple-500" />
-                      <span>Billed To / Client Entity:</span>
-                    </div>
-                    <div className="font-bold text-sm text-surface-900 dark:text-white">
-                      {selectedClientName || 'Client Name Pvt Ltd'}
-                    </div>
-                    {clientContactPerson && (
-                      <div className="text-surface-600 dark:text-surface-300 font-medium">
-                        Attn: {clientContactPerson}
-                      </div>
-                    )}
-                    <div className="text-surface-500 font-mono text-[11px] mt-0.5">
-                      Email: {clientEmail || 'client@company.com'}
-                    </div>
-                    <div className="text-surface-500 font-mono text-[11px]">
-                      GSTIN: {clientGstin || '33AABCA4821F1Z5'}
-                    </div>
-                    {clientBillingAddress && (
-                      <div className="text-surface-500 text-[11px] mt-1 leading-snug">
-                        {clientBillingAddress}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="space-y-1 text-surface-600 dark:text-surface-300">
-                    <div className="text-[10px] font-bold text-surface-400 uppercase tracking-wider mb-1 flex items-center gap-1">
-                      <FileCheck2 className="w-3 h-3 text-purple-500" />
-                      <span>Commercial Schedule Coordinates:</span>
-                    </div>
-                    <div>
-                      <span className="text-surface-400">Payment Terms:</span>{' '}
-                      <strong className="text-surface-900 dark:text-white">{paymentTerms}</strong>
-                    </div>
-                    <div>
-                      <span className="text-surface-400">Provisioning SLA:</span>{' '}
-                      <strong className="text-surface-900 dark:text-white">{deliveryTimeline}</strong>
-                    </div>
-                    <div>
-                      <span className="text-surface-400">Sales Representative:</span>{' '}
-                      <strong className="text-surface-900 dark:text-white">{salesEmail || 'sales@marslab.work'}</strong>
-                    </div>
-                    <div>
-                      <span className="text-surface-400">Currency / Place of Supply:</span>{' '}
-                      <strong className="text-surface-900 dark:text-white">INR (₹) / Tamil Nadu (33)</strong>
-                    </div>
-                  </div>
-                </div>
-
-                {/* 3. Cover Letter / Executive Note */}
-                <div className="text-xs text-surface-700 dark:text-surface-300 space-y-2">
-                  <p className="font-semibold text-surface-900 dark:text-white">
-                    Dear {clientContactPerson || selectedClientName || 'Valued Client'},
-                  </p>
-                  {aiPitch ? (
-                    <div className="p-4 rounded-xl bg-purple-50/70 dark:bg-purple-950/30 border border-purple-200 dark:border-purple-800 text-surface-800 dark:text-surface-200 whitespace-pre-wrap leading-relaxed">
-                      {aiPitch}
-                    </div>
-                  ) : (
-                    <p className="leading-relaxed">
-                      We appreciate your continued partnership with Marslab Technologies. Ahead of your upcoming contract expiration, we are pleased to furnish our official commercial quotation for seamless service renewal without interruption. Below is our line items schedule detailing the quantities, unit rates, and applicable tax schedules.
-                    </p>
-                  )}
-                </div>
-
-                {/* 4. Commercial Line Items Schedule */}
-                <div className="overflow-x-auto rounded-xl border border-surface-200 dark:border-surface-800">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-300 text-[11px] font-bold">
-                      <tr>
-                        <th className="py-2.5 px-3 w-8 text-center">#</th>
-                        <th className="py-2.5 px-3">Service &amp; Edition Description</th>
-                        <th className="py-2.5 px-3 text-center">SAC</th>
-                        <th className="py-2.5 px-3">Billing Term</th>
-                        <th className="py-2.5 px-3 text-center">Qty</th>
-                        <th className="py-2.5 px-3 text-right">Unit Rate (₹)</th>
-                        <th className="py-2.5 px-3 text-right">Total Amount (₹)</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
-                      {lineItems.map((it, idx) => (
-                        <tr key={idx} className="hover:bg-purple-50/60 dark:hover:bg-purple-950/30 transition-colors">
-                          <td className="py-2.5 px-3 text-center font-mono text-surface-400">{idx + 1}</td>
-                          <td className="py-2.5 px-3">
-                            <strong className="text-surface-900 dark:text-white block">{it.service}</strong>
-                            {it.product && <span className="text-[10px] text-surface-400">{it.product}</span>}
-                          </td>
-                          <td className="py-2.5 px-3 text-center font-mono text-[10px] text-surface-400">{it.hsnSac || '997331'}</td>
-                          <td className="py-2.5 px-3 text-surface-500">{it.period || '1 Year'}</td>
-                          <td className="py-2.5 px-3 text-center font-mono font-bold text-surface-900 dark:text-white">{it.quantity}</td>
-                          <td className="py-2.5 px-3 text-right font-mono font-medium">{formatCurrency(it.unitPrice)}</td>
-                          <td className="py-2.5 px-3 text-right font-mono font-bold text-surface-900 dark:text-white">{formatCurrency(it.totalPrice)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-
-                    {/* Financial Summary */}
-                    <tfoot className="divide-y divide-surface-100 dark:divide-surface-800 bg-surface-50 dark:bg-surface-950/40 text-xs">
-                      <tr>
-                        <td colSpan={5} className="py-2 px-3 text-right font-semibold text-surface-500">Gross Line Items Subtotal:</td>
-                        <td colSpan={2} className="py-2 px-3 text-right font-mono font-bold text-surface-900 dark:text-white">{formatCurrency(subtotal)}</td>
-                      </tr>
-                      {discountAmount > 0 && (
-                        <tr className="text-amber-600 dark:text-amber-400">
-                          <td colSpan={5} className="py-1.5 px-3 text-right font-medium">Commercial Consideration / Rebate:</td>
-                          <td colSpan={2} className="py-1.5 px-3 text-right font-mono font-bold">- {formatCurrency(discountAmount)}</td>
-                        </tr>
-                      )}
-                      <tr>
-                        <td colSpan={5} className="py-1.5 px-3 text-right font-semibold text-surface-500">Net Taxable Supply Value:</td>
-                        <td colSpan={2} className="py-1.5 px-3 text-right font-mono font-bold text-surface-900 dark:text-white">{formatCurrency(taxableAmount)}</td>
-                      </tr>
-                      <tr>
-                        <td colSpan={5} className="py-1.5 px-3 text-right font-semibold text-surface-500">Applicable GST ({taxPercent}%):</td>
-                        <td colSpan={2} className="py-1.5 px-3 text-right font-mono font-bold text-surface-900 dark:text-white">{formatCurrency(taxAmount)}</td>
-                      </tr>
-                      <tr className="bg-purple-50 dark:bg-purple-950/60 font-black text-sm text-purple-900 dark:text-purple-200">
-                        <td colSpan={5} className="py-3 px-3 text-right">Net Grand Total (incl. GST):</td>
-                        <td colSpan={2} className="py-3 px-3 text-right font-mono text-base text-purple-600 dark:text-purple-400">
-                          {formatCurrency(grandTotal)}
-                        </td>
-                      </tr>
-                    </tfoot>
-                  </table>
-                </div>
-
-                {/* 5. Amount in Words Banner */}
-                <div className="p-3 rounded-xl bg-surface-50 dark:bg-surface-950/80 border border-surface-200 dark:border-surface-800 text-xs">
-                  <span className="text-[10px] font-bold text-surface-400 uppercase tracking-wider block mb-0.5">
-                    Total Amount Chargeable (in words):
-                  </span>
-                  <div className="font-serif italic font-bold text-surface-900 dark:text-white text-sm">
-                    {amountInWords}
-                  </div>
-                </div>
-
-                {/* 6. Bank Remittance Details & Standard Corporate Terms */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 text-xs">
-                  <div className="p-3.5 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50/50 dark:bg-surface-950/30 space-y-1.5">
-                    <div className="font-bold text-surface-900 dark:text-white flex items-center gap-1.5">
-                      <CreditCard className="w-3.5 h-3.5 text-purple-600" />
-                      <span>Remittance Wire Coordinates (NEFT / RTGS)</span>
-                    </div>
-                    <div className="text-[11px] text-surface-600 dark:text-surface-300 space-y-0.5">
-                      <div>A/C Name: <strong>MARSLAB TECHNOLOGIES PVT LTD</strong></div>
-                      <div>Bank: <strong>HDFC Bank Ltd</strong> | Branch: Anna Salai, Chennai</div>
-                      <div>Current A/C: <strong className="font-mono text-purple-600 dark:text-purple-400">50200084920194</strong></div>
-                      <div>IFSC: <strong className="font-mono">HDFC0001234</strong> | UPI: <strong>marslab@hdfcbank</strong></div>
-                    </div>
-                  </div>
-
-                  <div className="p-3.5 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50/50 dark:bg-surface-950/30 space-y-1 text-[11px] text-surface-600 dark:text-surface-400">
-                    <div className="font-bold text-surface-900 dark:text-white flex items-center gap-1.5">
-                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-                      <span>Standard Corporate Terms &amp; Conditions</span>
-                    </div>
-                    <ul className="list-disc pl-4 space-y-0.5 text-[10px]">
-                      <li>Quotation remains binding for {validUntilDays} calendar days from issuance.</li>
-                      <li>Payment Terms: {paymentTerms}. Standard Tax Invoice issued on PO.</li>
-                      <li>Uninterrupted continuity: Licenses provisioned without blackout.</li>
-                    </ul>
-                  </div>
-                </div>
-
-                {/* 7. Authorized Signature Block */}
-                <div className="pt-4 flex items-end justify-between border-t border-surface-200 dark:border-surface-800">
-                  <div className="text-[10px] text-surface-400">
-                    Generated securely by Marslab Intelligence Quotation System.<br />
-                    System Timestamp: {new Date().toISOString()}
-                  </div>
-                  <div className="text-right space-y-1">
-                    <div className="text-xs font-bold text-surface-900 dark:text-white">
-                      For MARSLAB TECHNOLOGIES PVT LTD
-                    </div>
-                    <div className="h-10 flex items-center justify-end">
-                      <span className="font-serif italic text-purple-600 font-bold text-sm tracking-wide">
-                        [Authorized Signatory]
-                      </span>
-                    </div>
-                    <div className="text-[10px] text-surface-400 font-medium">
-                      Commercial Contracts &amp; Renewals Desk
-                    </div>
-                  </div>
-                </div>
-
-                {/* 8. Simulated Email Decision Buttons */}
-                <div className="pt-4 border-t-2 border-dashed border-surface-200 dark:border-surface-800 text-center space-y-2">
-                  <div className="text-[11px] font-bold text-surface-400 uppercase tracking-wider">
-                    Interactive Client Action Buttons in Dispatch Email:
-                  </div>
-                  <div className="flex items-center justify-center gap-3">
-                    <span className="px-5 py-2.5 rounded-xl text-xs font-bold bg-emerald-600 text-white shadow-sm inline-flex items-center gap-1.5 pointer-events-none">
-                      <Check className="w-3.5 h-3.5" /> Agree &amp; Accept Quotation
-                    </span>
-                    <span className="px-5 py-2.5 rounded-xl text-xs font-bold bg-rose-600/20 text-rose-500 border border-rose-500/40 inline-flex items-center gap-1.5 pointer-events-none">
-                      <X className="w-3.5 h-3.5" /> Decline / Request Revision
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
+        <UnifiedMspQuoteBuilder
+          initialQuote={editingQuote}
+          parentQuote={parentQuote}
+          onSaveSuccess={(savedQuote) => {
+            fetchQuotations();
+            setEditingQuote(null);
+            setParentQuote(null);
+            if (savedQuote) {
+              setSelectedQuoteForView(savedQuote);
+            }
+            setActiveTab('quotes');
+          }}
+          onCancel={() => {
+            setEditingQuote(null);
+            setParentQuote(null);
+            setActiveTab('quotes');
+          }}
+          apiToken={apiAuthToken}
+          adminFilterData={adminFilterData}
+          user={user}
+        />
       )}
 
       {/* ───────────────────────────────────────────────────────────── */}
@@ -3161,6 +2064,26 @@ export default function QuotationsPage() {
           </div>
         </div>
       )}
+
+      {/* Zoho Books New / Edit Quote Modal */}
+      <ZohoNewQuoteModal
+        isOpen={isNewQuoteModalOpen}
+        onClose={() => {
+          setIsNewQuoteModalOpen(false);
+          setEditingQuote(null);
+        }}
+        initialQuote={editingQuote}
+        onSaveSuccess={(savedQuote) => {
+          setIsNewQuoteModalOpen(false);
+          setEditingQuote(null);
+          fetchQuotations();
+          if (savedQuote) {
+            setSelectedQuoteForView(savedQuote);
+            setActiveTab('quotes');
+          }
+        }}
+        apiToken={apiAuthToken}
+      />
     </div>
   );
 }
