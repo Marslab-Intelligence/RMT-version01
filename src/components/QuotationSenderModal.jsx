@@ -269,7 +269,7 @@ export default function QuotationSenderModal({
         setTargetDiscountPct(data.suggestedDiscountPct);
         buildLineItems(availableServices, selectedServiceIds, data.suggestedDiscountPct);
       }
-      toast.success(data.usedGemini ? '✨ AI Strategy & Pitch generated via Gemini!' : 'AI Strategy & Pitch generated!');
+      toast.success(data.usedAi ? '✨ AI Strategy & Pitch generated!' : 'AI Strategy & Pitch generated!');
     } catch (err) {
       toast.error(err.message);
     } finally {
@@ -528,7 +528,7 @@ export default function QuotationSenderModal({
                     type="email"
                     value={salesEmail}
                     onChange={(e) => setSalesEmail(e.target.value)}
-                    placeholder="sales@marslab.work"
+                    placeholder="sales@enterprisesolutions.io"
                     className="w-full px-3.5 py-2.5 rounded-xl bg-surface-50 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 text-xs text-surface-900 dark:text-white focus:ring-2 focus:ring-brand-500"
                   />
                 </div>

@@ -12,6 +12,42 @@ const router = express.Router();
 // Helper to sanitize text
 const clean = (val) => (val === null || val === undefined ? '' : String(val).trim());
 
+// Helper for Indian Fiscal Year Code (e.g. "26-27" for FY 2026-2027)
+function getFiscalYearCode(d = new Date()) {
+  const month = d.getMonth() + 1;
+  const year = d.getFullYear() % 100;
+  if (month >= 4) {
+    const nextYear = (year + 1) % 100;
+    return `${String(year).padStart(2, '0')}-${String(nextYear).padStart(2, '0')}`;
+  } else {
+    const prevYear = (year - 1 + 100) % 100;
+    return `${String(prevYear).padStart(2, '0')}-${String(year).padStart(2, '0')}`;
+  }
+}
+
+// ============================================================
+// 0. GET /api/quotations/next-number
+// Returns next auto-incremented quote number in Zoho Books format: QT/26-27/0007
+// ============================================================
+router.get('/next-number', authenticateToken, async (req, res) => {
+  try {
+    const fy = getFiscalYearCode();
+    const { rows } = await db.query('SELECT COUNT(*) as cnt FROM quotations');
+    const seq = parseInt(rows[0]?.cnt || 0, 10) + 1;
+    const nextNumber = `QT/${fy}/${String(seq).padStart(4, '0')}`;
+    res.json({
+      nextNumber,
+      branch: 'Head Office',
+      sourceOfSupply: 'Tamil Nadu',
+      quoteDate: new Date().toISOString().split('T')[0],
+      expiryDate: new Date(Date.now() + 15 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]
+    });
+  } catch (err) {
+    console.error('Error generating next quote number:', err);
+    res.status(500).json({ error: 'Failed to generate quote number' });
+  }
+});
+
 // ============================================================
 // 1. GET /api/quotations/clients
 // Returns distinct clients with total services & nearest renewal date
@@ -97,6 +133,81 @@ router.get('/clients', authenticateToken, async (req, res) => {
   } catch (err) {
     console.error('Error fetching quotation clients:', err);
     res.status(500).json({ error: 'Failed to fetch quotation client list.' });
+  }
+});
+
+// ============================================================
+// 1.1 POST /api/quotations/clients
+// Create a new client profile with contact details, address & GSTIN
+// ============================================================
+router.post('/clients', authenticateToken, async (req, res) => {
+  try {
+    const {
+      client_name,
+      client_email,
+      contact_number,
+      contact_person,
+      client_address,
+      client_gstin,
+    } = req.body;
+
+    if (!client_name || !client_name.trim()) {
+      return res.status(400).json({ error: 'Client name is required.' });
+    }
+
+    const trimmedName = client_name.trim();
+    const trimmedEmail = (client_email || '').trim();
+    const trimmedContact = (contact_number || '').trim();
+    const trimmedAddress = (client_address || req.body.billing_address || '').trim();
+    const trimmedPerson = (contact_person || '').trim();
+    const trimmedGstin = (client_gstin || '').trim();
+
+    // Check if client exists
+    const { rows: existing } = await db.query(
+      `SELECT client_name, client_email, contact_number, client_address FROM renewals
+       WHERE LOWER(client_name) = LOWER($1) AND (is_deleted IS NULL OR is_deleted = FALSE)
+       LIMIT 1`,
+      [trimmedName]
+    );
+
+    if (existing.length === 0) {
+      await db.query(
+        `INSERT INTO renewals (
+          client_name, client_email, contact_number, contact_person, client_address,
+          service, renewal_date, value, status, sales_email, created_by, is_deleted
+        ) VALUES (
+          $1, $2, $3, $4, $5,
+          'Account Setup', CURRENT_DATE + INTERVAL '30 days', 0, 'draft', $6, $7, FALSE
+        )`,
+        [
+          trimmedName,
+          trimmedEmail,
+          trimmedContact,
+          trimmedPerson,
+          trimmedAddress,
+          req.user.email || '',
+          req.user.id || null
+        ]
+      );
+    }
+
+    res.json({
+      success: true,
+      client: {
+        client_name: trimmedName,
+        client_email: trimmedEmail,
+        contact_number: trimmedContact,
+        billing_address: trimmedAddress,
+        client_address: trimmedAddress,
+        client_gstin: trimmedGstin,
+        contact_person: trimmedPerson,
+        is_prospect: true,
+        total_services: 0
+      }
+    });
+  } catch (err) {
+    console.error('Error creating quotation client:', err);
+    res.status(500).json({ error: 'Failed to create new client.' });
   }
 });
 
@@ -208,7 +319,7 @@ router.post('/ai-assist', authenticateToken, async (req, res) => {
       strategyReasoning = `Sales-directed ${suggestedDiscountPct}% price adjustment with full SLA continuity guarantee.`;
     }
 
-    // Attempt Gemini call for bespoke executive pitch
+    const usedAi = false; // the pitch is a fixed template (no external AI service)
     const serviceListStr = selectedServices.map(s => s.service).join(' and ');
     const aiPitch = `We appreciate your ongoing partnership with Sidcorp Technologies. As your upcoming term for ${serviceListStr} approaches its scheduled renewal milestone, we are pleased to present our customized commercial renewal proposal designed to secure uninterrupted enterprise continuity.
 
@@ -221,7 +332,7 @@ Please review the consolidated service schedule below and confirm your renewal d
       pricingStrategy: strategyReasoning,
       suggestedDiscountPct,
       pitch: aiPitch,
-      usedGemini,
+      usedAi,
       baseMarginPercent: Math.round(baseMargin)
     });
   } catch (err) {
@@ -231,8 +342,185 @@ Please review the consolidated service schedule below and confirm your renewal d
 });
 
 // ============================================================
+// 3.5. TEMPLATES & BRANDING MANAGEMENT
+// ============================================================
+router.get('/templates', authenticateToken, async (req, res) => {
+  try {
+    const { rows } = await db.query(
+      `SELECT * FROM quotation_templates ORDER BY is_default DESC, created_at ASC`
+    );
+    res.json({ templates: rows });
+  } catch (err) {
+    console.error('Error fetching quotation templates:', err);
+    res.status(500).json({ error: 'Failed to fetch quotation templates' });
+  }
+});
+
+router.post('/templates', authenticateToken, async (req, res) => {
+  try {
+    const { name, description, layoutType = 'system', branding = {}, customFields = [], templateHtml = '', cssTheme = {} } = req.body;
+    if (!name || !name.trim()) {
+      return res.status(400).json({ error: 'Template name is required' });
+    }
+    const templateKey = `tpl_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    const { rows: [created] } = await db.query(
+      `INSERT INTO quotation_templates (template_key, name, description, layout_type, branding, custom_fields, template_html, css_theme, is_default, tenant_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, false, $9)
+       RETURNING *`,
+      [templateKey, name.trim(), description || '', layoutType, JSON.stringify(branding), JSON.stringify(customFields), templateHtml || '', JSON.stringify(cssTheme), req.user?.tenantId || null]
+    );
+    res.json({ template: created });
+  } catch (err) {
+    console.error('Error saving quotation template:', err);
+    res.status(500).json({ error: 'Failed to save quotation template' });
+  }
+});
+
+router.delete('/templates/:id', authenticateToken, async (req, res) => {
+  try {
+    const { rows } = await db.query('SELECT is_default FROM quotation_templates WHERE id = $1', [req.params.id]);
+    if (rows.length === 0) return res.status(404).json({ error: 'Template not found' });
+    if (rows[0].is_default) return res.status(400).json({ error: 'Default templates cannot be deleted' });
+    await db.query('DELETE FROM quotation_templates WHERE id = $1', [req.params.id]);
+    res.json({ success: true });
+  } catch (err) {
+    console.error('Error deleting quotation template:', err);
+    res.status(500).json({ error: 'Failed to delete template' });
+  }
+});
+
+router.get('/branding', authenticateToken, async (req, res) => {
+  try {
+    const { rows } = await db.query('SELECT * FROM quotation_branding ORDER BY id ASC LIMIT 1');
+    if (rows.length > 0) {
+      res.json({ branding: rows[0] });
+    } else {
+      res.json({
+        branding: {
+          company_name: 'Enterprise Solutions & Services',
+          tagline: 'Managed IT Infrastructure & Cloud Services',
+          address: 'Tech Park, Main Boulevard, Chennai, Tamil Nadu, India, 600001',
+          gstin: '33AAAAA0000A1Z5',
+          pan: 'AAAAA0000A',
+          cin: '',
+          email: 'billing@enterprisesolutions.io',
+          phone: '+91 44 4000 0000',
+          website: 'https://enterprisesolutions.io',
+          logo_url: '',
+          default_tax_percent: 18,
+          default_tax_type: 'IGST',
+          bank_name: 'HDFC Bank Ltd',
+          account_number: '50200000000000',
+          ifsc: 'HDFC0000001',
+          branch: 'Main Branch',
+          upi_id: 'billing@hdfcbank',
+          signatory_name: 'Authorized Signatory',
+          signatory_title: 'Director / Authorized Signatory',
+          msme_udyam: 'UDYAM-TN-00-0000000',
+          msme_type: 'Micro',
+          include_msme: true,
+          include_banking: true,
+          registered_office: 'Tech Park, Main Boulevard, Chennai, Tamil Nadu, India, 600001'
+        }
+      });
+    }
+  } catch (err) {
+    console.error('Error fetching branding:', err);
+    res.status(500).json({ error: 'Failed to fetch branding' });
+  }
+});
+
+router.put('/branding', authenticateToken, async (req, res) => {
+  try {
+    const b = req.body;
+    const { rows: existing } = await db.query('SELECT id FROM quotation_branding ORDER BY id ASC LIMIT 1');
+    if (existing.length > 0) {
+      const { rows: [updated] } = await db.query(`
+        UPDATE quotation_branding SET
+          company_name = $1, tagline = $2, address = $3, gstin = $4, pan = $5,
+          cin = $6, email = $7, phone = $8, website = $9, logo_url = $10,
+          default_tax_percent = $11, default_tax_type = $12, bank_name = $13,
+          account_number = $14, ifsc = $15, branch = $16, upi_id = $17,
+          signatory_name = $18, signatory_title = $19, msme_udyam = $20,
+          msme_type = $21, include_msme = $22, include_banking = $23,
+          registered_office = $24, updated_at = NOW()
+        WHERE id = $25
+        RETURNING *
+      `, [
+        b.company_name || 'Enterprise Solutions & Services',
+        b.tagline || '',
+        b.address || '',
+        b.gstin || '',
+        b.pan || '',
+        b.cin || '',
+        b.email || '',
+        b.phone || '',
+        b.website || '',
+        b.logo_url || '',
+        parseFloat(b.default_tax_percent) || 18,
+        b.default_tax_type || 'IGST',
+        b.bank_name || '',
+        b.account_number || '',
+        b.ifsc || '',
+        b.branch || '',
+        b.upi_id || '',
+        b.signatory_name || 'Authorized Signatory',
+        b.signatory_title || 'Director / Authorized Signatory',
+        b.msme_udyam || '',
+        b.msme_type || 'Micro',
+        b.include_msme !== false,
+        b.include_banking !== false,
+        b.registered_office || b.address || '',
+        existing[0].id
+      ]);
+      res.json({ branding: updated });
+    } else {
+      const { rows: [inserted] } = await db.query(`
+        INSERT INTO quotation_branding (
+          company_name, tagline, address, gstin, pan, cin, email, phone, website,
+          logo_url, default_tax_percent, default_tax_type, bank_name, account_number,
+          ifsc, branch, upi_id, signatory_name, signatory_title, msme_udyam,
+          msme_type, include_msme, include_banking, registered_office
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)
+        RETURNING *
+      `, [
+        b.company_name || 'Enterprise Solutions & Services',
+        b.tagline || '',
+        b.address || '',
+        b.gstin || '',
+        b.pan || '',
+        b.cin || '',
+        b.email || '',
+        b.phone || '',
+        b.website || '',
+        b.logo_url || '',
+        parseFloat(b.default_tax_percent) || 18,
+        b.default_tax_type || 'IGST',
+        b.bank_name || '',
+        b.account_number || '',
+        b.ifsc || '',
+        b.branch || '',
+        b.upi_id || '',
+        b.signatory_name || 'Authorized Signatory',
+        b.signatory_title || 'Director / Authorized Signatory',
+        b.msme_udyam || '',
+        b.msme_type || 'Micro',
+        b.include_msme !== false,
+        b.include_banking !== false,
+        b.registered_office || b.address || ''
+      ]);
+      res.json({ branding: inserted });
+    }
+  } catch (err) {
+    console.error('Error updating branding:', err);
+    res.status(500).json({ error: 'Failed to update branding' });
+  }
+});
+
+// ============================================================
 // 4. POST /api/quotations/generate
 // Creates quotation record, updates renewals, sends email with Agree/Disagree links
+// Supports Zoho Books quotes: Save as Draft vs Save and Send, custom quote number, and all details
 // ============================================================
 router.post('/generate', authenticateToken, async (req, res) => {
   const client = await db.connect();
@@ -259,7 +547,30 @@ router.post('/generate', authenticateToken, async (req, res) => {
       clientPhone = '',
       clientGstin = '',
       clientBillingAddress = '',
-      departmentId = null
+      departmentId = null,
+      // Zoho Books fields:
+      quoteNumber: customQuoteNumber,
+      branch = 'Head Office',
+      referenceNumber = '',
+      quoteDate = null,
+      salesperson = '',
+      projectName = '',
+      subject = '',
+      customerNotes = '',
+      termsConditions = '',
+      discountPercent = 0,
+      discountAmount = 0,
+      tdsTcsType = '',
+      tdsTcsRate = null,
+      tdsTcsAmount = 0,
+      adjustment = 0,
+      roundOff = 0,
+      attachments = [],
+      pdfTemplate = 'WOD',
+      customFields = [],
+      branding = {},
+      templateId = 'executive_msp',
+      status: requestStatus = null
     } = req.body;
 
     if (!clientName || !clientEmail) {
@@ -291,22 +602,26 @@ router.post('/generate', authenticateToken, async (req, res) => {
       }
     }
 
-    // Generate unique quotation number: QT-YYYY-XXXX
-    const year = new Date().getFullYear();
-    const { rows: countRows } = await client.query('SELECT COUNT(*) as cnt FROM quotations');
-    const seq = parseInt(countRows[0].cnt || 0) + 1;
-    const quoteNumber = `QT-${year}-${String(seq).padStart(4, '0')}${version > 1 ? `-R${version}` : ''}`;
+    // Generate unique quotation number: Zoho Books format QT/26-27/0007 if custom is not passed
+    let quoteNumber = customQuoteNumber ? String(customQuoteNumber).trim() : '';
+    if (!quoteNumber) {
+      const fy = getFiscalYearCode();
+      const { rows: countRows } = await client.query('SELECT COUNT(*) as cnt FROM quotations');
+      const seq = parseInt(countRows[0]?.cnt || 0, 10) + 1;
+      quoteNumber = `QT/${fy}/${String(seq).padStart(4, '0')}${version > 1 ? `-R${version}` : ''}`;
+    }
 
     // Generate secure response token for Agree/Disagree buttons
     const responseToken = crypto.randomBytes(32).toString('hex');
 
     // Calculate dates
+    const quoteDateVal = quoteDate || new Date().toISOString().split('T')[0];
     const quoteValidUntil = validUntil || new Date(Date.now() + 15 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
 
     // Compute amounts if not explicitly supplied
     const computedSubtotal = subtotal !== undefined && subtotal !== null && !isNaN(parseFloat(subtotal))
       ? parseFloat(subtotal)
-      : items.reduce((sum, it) => sum + ((parseFloat(it.unitPrice) || 0) * (parseInt(it.quantity, 10) || 1)), 0);
+      : items.reduce((sum, it) => sum + ((parseFloat(it.rate || it.unitPrice) || 0) * (parseFloat(it.quantity) || 1) - (parseFloat(it.discount) || 0)), 0);
 
     const computedTaxPercent = taxPercent !== undefined && taxPercent !== null && !isNaN(parseFloat(taxPercent))
       ? parseFloat(taxPercent)
@@ -316,13 +631,17 @@ router.post('/generate', authenticateToken, async (req, res) => {
       ? parseFloat(taxAmount)
       : Math.round(computedSubtotal * (computedTaxPercent / 100) * 100) / 100;
 
+    const computedAdjustment = parseFloat(adjustment) || 0;
+    const computedRoundOff = parseFloat(roundOff) || 0;
+    const computedTdsTcs = parseFloat(tdsTcsAmount) || 0;
+
     const computedGrandTotal = grandTotal !== undefined && grandTotal !== null && !isNaN(parseFloat(grandTotal))
       ? parseFloat(grandTotal)
-      : Math.round((computedSubtotal + computedTaxAmount) * 100) / 100;
+      : Math.round((computedSubtotal + computedTaxAmount - (tdsTcsType === 'tds' ? computedTdsTcs : -computedTdsTcs) + computedAdjustment + computedRoundOff) * 100) / 100;
 
     // Resolve department_id
     let quoteDepartmentId = req.user.departmentId || null;
-    const renewalIds = items.map(it => it.renewalId).filter(Boolean);
+    const renewalIds = items.map(it => it.renewalId || it.id).filter(Boolean);
     if (!quoteDepartmentId && renewalIds.length > 0) {
       const { rows: deptRows } = await client.query(
         'SELECT department_id FROM renewals WHERE id = ANY($1::int[]) AND department_id IS NOT NULL LIMIT 1',
@@ -348,6 +667,9 @@ router.post('/generate', authenticateToken, async (req, res) => {
       quoteTenantId = tRows[0]?.id || null;
     }
 
+    // Determine status (draft vs sent)
+    const quoteStatus = requestStatus || (sendEmailNow ? 'sent' : 'draft');
+
     // Insert quotation into DB
     const insertQuery = `
       INSERT INTO quotations (
@@ -355,8 +677,22 @@ router.post('/generate', authenticateToken, async (req, res) => {
         items, subtotal, tax_percent, tax_amount, grand_total,
         valid_until, status, response_token, ai_pitch, ai_pricing_strategy,
         version, parent_quote_id, tenant_id, is_new_client, contact_person,
-        contact_number, client_gstin, billing_address, created_at, updated_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'sent', $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, NOW(), NOW())
+        contact_number, client_gstin, billing_address,
+        branch, reference_number, quote_date, salesperson, project_name, subject,
+        customer_notes, terms_conditions, discount_percent, discount_amount,
+        tds_tcs_type, tds_tcs_rate, tds_tcs_amount, adjustment, round_off,
+        attachments, pdf_template, custom_fields, branding, template_id, created_at, updated_at
+      ) VALUES (
+        $1, $2, $3, $4, $5, $6,
+        $7, $8, $9, $10, $11,
+        $12, $13, $14, $15, $16,
+        $17, $18, $19, $20, $21,
+        $22, $23, $24,
+        $25, $26, $27, $28, $29, $30,
+        $31, $32, $33, $34,
+        $35, $36, $37, $38, $39,
+        $40, $41, $42, $43, $44, NOW(), NOW()
+      )
       RETURNING *
     `;
 
@@ -373,6 +709,7 @@ router.post('/generate', authenticateToken, async (req, res) => {
       computedTaxAmount,
       computedGrandTotal,
       quoteValidUntil,
+      quoteStatus,
       responseToken,
       aiPitch || '',
       aiStrategy || '',
@@ -383,11 +720,31 @@ router.post('/generate', authenticateToken, async (req, res) => {
       clientContactPerson || '',
       clientPhone || '',
       clientGstin || '',
-      clientBillingAddress || ''
+      clientBillingAddress || '',
+      branch || 'Head Office',
+      referenceNumber || '',
+      quoteDateVal,
+      salesperson || salesName || req.user.full_name || 'Account Executive',
+      projectName || '',
+      subject || '',
+      customerNotes || '',
+      termsConditions || '',
+      parseFloat(discountPercent) || 0,
+      parseFloat(discountAmount) || 0,
+      tdsTcsType || '',
+      tdsTcsRate ? parseFloat(tdsTcsRate) : null,
+      computedTdsTcs,
+      computedAdjustment,
+      computedRoundOff,
+      JSON.stringify(attachments || []),
+      pdfTemplate || 'WOD',
+      JSON.stringify(customFields || []),
+      JSON.stringify(branding || {}),
+      templateId || 'executive_msp'
     ]);
 
-    // If existing client renewals are being quoted, link quotation number
-    if (!isNewClient) {
+    // If existing client renewals are being quoted and status is sent, link quotation number
+    if (!isNewClient && quoteStatus === 'sent') {
       if (renewalIds.length > 0) {
         await client.query(`
           UPDATE renewals 
@@ -415,10 +772,10 @@ router.post('/generate', authenticateToken, async (req, res) => {
       VALUES ($1, $2, $3, $4, $5)
     `, [
       req.user.id,
-      'create_quotation',
+      quoteStatus === 'draft' ? 'draft_quotation' : 'create_quotation',
       'quotation',
       createdQuote.id,
-      `Issued Quotation #${quoteNumber} (v${version}) for ${clientName} totaling ₹${Number(grandTotal).toLocaleString('en-IN')}`
+      `${quoteStatus === 'draft' ? 'Saved Draft' : 'Issued'} Quotation #${quoteNumber} (v${version}) for ${clientName} totaling ₹${Number(computedGrandTotal).toLocaleString('en-IN')}`
     ]);
 
     // Create Notification
@@ -428,46 +785,52 @@ router.post('/generate', authenticateToken, async (req, res) => {
     `, [
       req.user.id,
       req.user.role,
-      `Quotation #${quoteNumber} Sent`,
-      `Commercial renewal quotation sent to ${clientName} (${clientEmail}).`,
+      `Quotation #${quoteNumber} ${quoteStatus === 'draft' ? 'Saved as Draft' : 'Sent'}`,
+      `Quotation ${quoteNumber} for ${clientName} (${clientEmail}) ${quoteStatus === 'draft' ? 'saved as draft' : 'dispatched successfully'}.`,
       'success',
-      '/renewals'
+      '/quotations'
     ]);
 
     await client.query('COMMIT');
 
-    // Post the quotation to any connected finance application (non-blocking, never fails the request)
-    import('../services/finance/sync.js').then((m) => m.pushQuotationEverywhere(quoteTenantId, createdQuote.id)).catch(() => {});
+    // Post to connected finance application (non-blocking, never fails the request)
+    if (quoteStatus === 'sent') {
+      import('../services/finance/sync.js').then((m) => m.pushQuotationEverywhere(quoteTenantId, createdQuote.id)).catch(() => {});
+    }
 
-    // Send Email asynchronously via emailService
+    // Send Email asynchronously via emailService if sent
     let emailResult = { success: false };
-    if (sendEmailNow) {
-      const emailHtml = generateQuotationEmailHtml({
-        quoteNumber,
-        clientName,
-        clientEmail,
-        salesEmail: salesEmail || req.user.email,
-        salesName: salesName || req.user.full_name || 'Account Executive',
-        items,
-        subtotal,
-        taxPercent,
-        taxAmount,
-        grandTotal,
-        validUntil: quoteValidUntil,
-        aiPitch,
-        responseToken,
-        frontendUrl: process.env.FRONTEND_URL || `${req.protocol}://${req.get('host')}`,
-        version,
-        previousGrandTotal
-      });
+    if (quoteStatus === 'sent' && sendEmailNow) {
+      try {
+        const emailHtml = generateQuotationEmailHtml({
+          quoteNumber,
+          clientName,
+          clientEmail,
+          salesEmail: salesEmail || req.user.email,
+          salesName: salesperson || salesName || req.user.full_name || 'Account Executive',
+          items,
+          subtotal: computedSubtotal,
+          taxPercent: computedTaxPercent,
+          taxAmount: computedTaxAmount,
+          grandTotal: computedGrandTotal,
+          validUntil: quoteValidUntil,
+          aiPitch,
+          responseToken,
+          frontendUrl: process.env.FRONTEND_URL || `${req.protocol}://${req.get('host')}`,
+          version,
+          previousGrandTotal
+        });
 
-      emailResult = await sendEmail({
-        to: clientEmail,
-        cc: salesEmail || req.user.email,
-        subject: `Renewal Quotation #${quoteNumber} – ${clientName} [Action Required]`,
-        html: emailHtml,
-        from: '"Sidcorp Commercial Operations" <renewals@sidcorptech.net>'
-      });
+        emailResult = await sendEmail({
+          to: clientEmail,
+          cc: salesEmail || req.user.email,
+          subject: `Renewal Quotation #${quoteNumber} – ${clientName} [Action Required]`,
+          html: emailHtml,
+          from: '"Sidcorp Commercial Operations" <renewals@sidcorptech.net>'
+        });
+      } catch (mailErr) {
+        console.warn('Email dispatch warning:', mailErr.message);
+      }
     }
 
     res.status(201).json({
@@ -475,7 +838,7 @@ router.post('/generate', authenticateToken, async (req, res) => {
       quotation: createdQuote,
       emailSent: emailResult.success,
       isSimulated: emailResult.simulated || false,
-      message: `Quotation #${quoteNumber} created and sent successfully.`
+      message: quoteStatus === 'draft' ? `Quotation #${quoteNumber} saved as draft.` : `Quotation #${quoteNumber} created and sent successfully.`
     });
 
   } catch (err) {
@@ -1036,6 +1399,7 @@ router.get('/admin-filters', authenticateToken, async (req, res) => {
       currentDepartment,
       departments,
       teamMembers,
+      salesUsers: teamMembers.filter(m => m.role === 'user'),
       services: serviceRows.map(s => s.service),
     });
   } catch (err) {
@@ -1261,7 +1625,7 @@ router.post('/:id/resend', authenticateToken, async (req, res) => {
       grandTotal: parseFloat(quote.grand_total),
       validUntil: quote.valid_until,
       aiPitch: quote.ai_pitch,
-      salesName: 'Marslab Commercial Operations',
+      salesName: quote.sales_name || quote.salesperson || 'Commercial Sales Desk',
       salesEmail: quote.sales_email,
       responseToken: quote.response_token,
       baseUrl,
@@ -1281,6 +1645,148 @@ router.post('/:id/resend', authenticateToken, async (req, res) => {
     res.status(500).json({ error: 'Failed to resend quotation.' });
   }
 });
+
+// ============================================================
+// 9b. POST /api/quotations/:id/send-invoice
+// Dispatches official Tax Invoice email to customer with payment instructions
+// ============================================================
+router.post('/:id/send-invoice', authenticateToken, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { customSubject, customMessage, recipientEmail, ccEmail } = req.body;
+
+    const { rows } = await db.query('SELECT * FROM quotations WHERE id = $1', [id]);
+    if (rows.length === 0) return res.status(404).json({ error: 'Quotation / Invoice not found' });
+    const inv = rows[0];
+
+    const toEmail = recipientEmail || inv.client_email;
+    if (!toEmail) return res.status(400).json({ error: 'Recipient client email is required' });
+
+    const invoiceNumber = inv.invoice_number || `INV/${inv.quotation_number.replace('QT/', '')}`;
+    const gTotal = parseFloat(inv.grand_total || 0);
+    const aPaid = parseFloat(inv.amount_paid || 0);
+    const balanceDue = Math.max(0, gTotal - aPaid);
+
+    let brand = {
+      company_name: 'Enterprise Commercial Operations',
+      bank_name: 'Authorized Bank',
+      account_number: '50200000000000',
+      ifsc: 'HDFC0000001',
+      upi_id: 'billing@hdfcbank'
+    };
+    try {
+      const { rows: bRows } = await db.query('SELECT * FROM quotation_branding ORDER BY id ASC LIMIT 1');
+      if (bRows.length > 0 && bRows[0].company_name) brand = { ...brand, ...bRows[0] };
+    } catch (_) {}
+
+    const emailSubject = customSubject || `Tax Invoice #${invoiceNumber} – ${inv.client_name} [${brand.company_name}]`;
+
+    const htmlBody = `
+      <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 650px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; background: #ffffff;">
+        <div style="background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%); padding: 24px 32px; color: #ffffff;">
+          <table style="width: 100%;">
+            <tr>
+              <td>
+                <h1 style="margin: 0; font-size: 20px; font-weight: 800; letter-spacing: -0.5px;">${brand.company_name.toUpperCase()}</h1>
+                <p style="margin: 4px 0 0; font-size: 12px; opacity: 0.85;">Official Commercial Tax Invoice Dispatch</p>
+              </td>
+              <td style="text-align: right;">
+                <span style="display: inline-block; padding: 6px 14px; background: rgba(255,255,255,0.15); border: 1px solid rgba(255,255,255,0.3); border-radius: 20px; font-size: 12px; font-weight: 700;">
+                  TAX INVOICE
+                </span>
+              </td>
+            </tr>
+          </table>
+        </div>
+
+        <div style="padding: 32px;">
+          <p style="font-size: 14px; color: #334155; margin-top: 0;">
+            Dear <strong>${inv.client_name}</strong>,
+          </p>
+          <p style="font-size: 13px; color: #475569; line-height: 1.6;">
+            ${customMessage || 'Thank you for your business. Please find your commercial tax invoice details below. Kindly remit payment at your earliest convenience.'}
+          </p>
+
+          <div style="margin: 24px 0; padding: 18px 24px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px;">
+            <table style="width: 100%; font-size: 13px; color: #1e293b;">
+              <tr>
+                <td style="padding: 6px 0; color: #64748b;">Invoice Number:</td>
+                <td style="padding: 6px 0; font-weight: 700; text-align: right; font-family: monospace; color: #0f172a;">${invoiceNumber}</td>
+              </tr>
+              <tr>
+                <td style="padding: 6px 0; color: #64748b;">Quotation Reference:</td>
+                <td style="padding: 6px 0; text-align: right; font-family: monospace;">${inv.quotation_number}</td>
+              </tr>
+              <tr>
+                <td style="padding: 6px 0; color: #64748b;">Issue Date:</td>
+                <td style="padding: 6px 0; text-align: right;">${new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</td>
+              </tr>
+              <tr>
+                <td style="padding: 6px 0; color: #64748b;">Due Date:</td>
+                <td style="padding: 6px 0; text-align: right; font-weight: 600;">${inv.due_date ? new Date(inv.due_date).toLocaleDateString('en-IN') : 'Net 15 Days'}</td>
+              </tr>
+              <tr style="border-top: 1px solid #cbd5e1;">
+                <td style="padding: 10px 0 4px; font-size: 14px; font-weight: 700;">Total Invoiced:</td>
+                <td style="padding: 10px 0 4px; font-size: 14px; font-weight: 800; text-align: right;">₹${gTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+              </tr>
+              ${aPaid > 0 ? `
+              <tr>
+                <td style="padding: 4px 0; color: #16a34a; font-weight: 600;">Amount Paid:</td>
+                <td style="padding: 4px 0; color: #16a34a; font-weight: 700; text-align: right;">(-) ₹${aPaid.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+              </tr>
+              ` : ''}
+              <tr style="border-top: 1px dashed #cbd5e1;">
+                <td style="padding: 10px 0 0; font-size: 15px; font-weight: 800; color: #0284c7;">Balance Due:</td>
+                <td style="padding: 10px 0 0; font-size: 16px; font-weight: 900; text-align: right; color: #0284c7;">₹${balanceDue.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+              </tr>
+            </table>
+          </div>
+
+          <div style="margin: 24px 0; padding: 18px 24px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px;">
+            <h3 style="margin: 0 0 10px; font-size: 12px; font-weight: 800; color: #334155; text-transform: uppercase; letter-spacing: 0.5px;">Bank Remittance Details</h3>
+            <table style="width: 100%; font-size: 12px; color: #475569;">
+              <tr><td style="padding: 3px 0; width: 140px; color: #64748b;">Bank Name:</td><td style="padding: 3px 0; font-weight: 600;">${brand.bank_name || 'Authorized Bank'}</td></tr>
+              <tr><td style="padding: 3px 0; color: #64748b;">Account Name:</td><td style="padding: 3px 0; font-weight: 600;">${brand.company_name}</td></tr>
+              <tr><td style="padding: 3px 0; color: #64748b;">Current A/C No:</td><td style="padding: 3px 0; font-weight: 700; font-family: monospace;">${brand.account_number || '–'}</td></tr>
+              <tr><td style="padding: 3px 0; color: #64748b;">IFSC Code:</td><td style="padding: 3px 0; font-weight: 700; font-family: monospace;">${brand.ifsc || '–'}</td></tr>
+              ${brand.upi_id ? `<tr><td style="padding: 3px 0; color: #64748b;">UPI ID:</td><td style="padding: 3px 0; font-weight: 700; font-family: monospace; color: #0284c7;">${brand.upi_id}</td></tr>` : ''}
+            </table>
+          </div>
+
+          <p style="font-size: 12px; color: #94a3b8; text-align: center; margin-top: 32px; border-top: 1px solid #f1f5f9; padding-top: 16px;">
+            This is an electronically generated invoice from Commercial Billing Platform.
+          </p>
+        </div>
+      </div>
+    `;
+
+    await sendEmail({
+      to: toEmail,
+      cc: ccEmail || inv.sales_email,
+      subject: emailSubject,
+      html: htmlBody,
+      from: `"${brand.company_name}" <billing@enterprisesolutions.io>`,
+    });
+
+    // Update quote record
+    await db.query(`
+      UPDATE quotations 
+      SET updated_at = NOW() 
+      WHERE id = $1
+    `, [id]);
+
+    res.json({
+      success: true,
+      message: `Tax Invoice #${invoiceNumber} successfully dispatched to ${toEmail}!`,
+      invoiceNumber,
+      sentTo: toEmail
+    });
+  } catch (err) {
+    console.error('Error sending invoice:', err);
+    res.status(500).json({ error: 'Failed to send invoice email.' });
+  }
+});
+
 
 // ============================================================
 // 10. POST /api/quotations/ai-counter-pitch
@@ -1312,6 +1818,621 @@ To accommodate your budget parameters while safeguarding full enterprise SLA per
   } catch (err) {
     console.error('Error generating AI counter pitch:', err);
     res.status(500).json({ error: 'Failed to generate counter-proposal.' });
+  }
+});
+
+// ============================================================
+// 10b. GET /api/quotations/invoices
+// Fetches all invoiced records with payment summaries and KPIs
+// ============================================================
+router.get('/invoices', authenticateToken, async (req, res) => {
+  try {
+    const { rows: invoices } = await db.query(`
+      SELECT q.*, 
+             u.full_name as sender_name, 
+             u.email as sender_email,
+             d.name as department_name
+      FROM quotations q
+      LEFT JOIN users u ON q.created_by = u.id
+      LEFT JOIN departments d ON q.department_id = d.id
+      WHERE q.status IN ('invoiced', 'paid', 'partially_paid') OR q.invoice_number IS NOT NULL
+      ORDER BY COALESCE(q.invoiced_at, q.updated_at, q.created_at) DESC
+    `);
+
+    let totalInvoiced = 0;
+    let totalPaid = 0;
+    let totalPending = 0;
+    let paidCount = 0;
+    let unpaidCount = 0;
+    let partiallyPaidCount = 0;
+
+    for (const inv of invoices) {
+      const gTotal = parseFloat(inv.grand_total) || 0;
+      const aPaid = parseFloat(inv.amount_paid) || 0;
+      totalInvoiced += gTotal;
+      totalPaid += aPaid;
+      totalPending += Math.max(0, gTotal - aPaid);
+
+      const st = String(inv.payment_status || 'unpaid').toLowerCase();
+      if (st === 'paid') paidCount++;
+      else if (st === 'partially_paid') partiallyPaidCount++;
+      else unpaidCount++;
+    }
+
+    res.json({
+      invoices,
+      stats: {
+        totalInvoices: invoices.length,
+        totalInvoiced: Math.round(totalInvoiced * 100) / 100,
+        totalPaid: Math.round(totalPaid * 100) / 100,
+        totalPending: Math.round(totalPending * 100) / 100,
+        paidCount,
+        unpaidCount,
+        partiallyPaidCount
+      }
+    });
+  } catch (err) {
+    console.error('Error fetching invoices:', err);
+    res.status(500).json({ error: 'Failed to fetch invoices' });
+  }
+});
+
+// ============================================================
+// 11. GET /api/quotations/:id
+// Fetches full detail of a single quotation by ID or quotation_number
+// ============================================================
+router.get('/:id', authenticateToken, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const isNumeric = /^\d+$/.test(id);
+    const query = isNumeric
+      ? 'SELECT q.*, u.full_name as sender_name, u.email as sender_email FROM quotations q LEFT JOIN users u ON q.created_by = u.id WHERE q.id = $1'
+      : 'SELECT q.*, u.full_name as sender_name, u.email as sender_email FROM quotations q LEFT JOIN users u ON q.created_by = u.id WHERE q.quotation_number = $1';
+    
+    const { rows } = await db.query(query, [id]);
+    if (rows.length === 0) {
+      return res.status(404).json({ error: 'Quotation not found' });
+    }
+    res.json({ quotation: rows[0] });
+  } catch (err) {
+    console.error('Error fetching quotation details:', err);
+    res.status(500).json({ error: 'Failed to fetch quotation.' });
+  }
+});
+
+// ============================================================
+// 12. PUT /api/quotations/:id
+// Updates an existing quotation (e.g. editing draft or updating terms)
+// ============================================================
+router.put('/:id', authenticateToken, async (req, res) => {
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    const { id } = req.params;
+
+    const { rows: existingRows } = await client.query('SELECT * FROM quotations WHERE id = $1', [id]);
+    if (existingRows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Quotation not found' });
+    }
+    const current = existingRows[0];
+
+    const {
+      clientName = current.client_name,
+      clientEmail = current.client_email,
+      salesEmail = current.sales_email,
+      branch = current.branch || 'Head Office',
+      referenceNumber = current.reference_number || '',
+      quoteDate = current.quote_date,
+      validUntil = current.valid_until,
+      salesperson = current.salesperson || current.sales_email,
+      projectName = current.project_name || '',
+      subject = current.subject || '',
+      items = current.items || [],
+      subtotal,
+      taxPercent = current.tax_percent || 18,
+      taxAmount,
+      grandTotal,
+      customerNotes = current.customer_notes || '',
+      termsConditions = current.terms_conditions || '',
+      discountPercent = current.discount_percent || 0,
+      discountAmount = current.discount_amount || 0,
+      tdsTcsType = current.tds_tcs_type || '',
+      tdsTcsRate = current.tds_tcs_rate,
+      tdsTcsAmount = current.tds_tcs_amount || 0,
+      adjustment = current.adjustment || 0,
+      roundOff = current.round_off || 0,
+      attachments = current.attachments || [],
+      pdfTemplate = current.pdf_template || 'WOD',
+      status = current.status,
+      clientGstin = current.client_gstin || '',
+      clientBillingAddress = current.billing_address || ''
+    } = req.body;
+
+    const computedSubtotal = subtotal !== undefined && subtotal !== null && !isNaN(parseFloat(subtotal))
+      ? parseFloat(subtotal)
+      : (Array.isArray(items) ? items : []).reduce((sum, it) => sum + ((parseFloat(it.rate || it.unitPrice) || 0) * (parseFloat(it.quantity) || 1) - (parseFloat(it.discount) || 0)), 0);
+
+    const computedTaxPercent = parseFloat(taxPercent) || 18;
+    const computedTaxAmount = taxAmount !== undefined && taxAmount !== null && !isNaN(parseFloat(taxAmount))
+      ? parseFloat(taxAmount)
+      : Math.round(computedSubtotal * (computedTaxPercent / 100) * 100) / 100;
+
+    const computedAdjustment = parseFloat(adjustment) || 0;
+    const computedRoundOff = parseFloat(roundOff) || 0;
+    const computedTdsTcs = parseFloat(tdsTcsAmount) || 0;
+
+    const computedGrandTotal = grandTotal !== undefined && grandTotal !== null && !isNaN(parseFloat(grandTotal))
+      ? parseFloat(grandTotal)
+      : Math.round((computedSubtotal + computedTaxAmount - (tdsTcsType === 'tds' ? computedTdsTcs : -computedTdsTcs) + computedAdjustment + computedRoundOff) * 100) / 100;
+
+    const updateQuery = `
+      UPDATE quotations SET
+        client_name = $1,
+        client_email = $2,
+        sales_email = $3,
+        branch = $4,
+        reference_number = $5,
+        quote_date = $6,
+        valid_until = $7,
+        salesperson = $8,
+        project_name = $9,
+        subject = $10,
+        items = $11,
+        subtotal = $12,
+        tax_percent = $13,
+        tax_amount = $14,
+        grand_total = $15,
+        customer_notes = $16,
+        terms_conditions = $17,
+        discount_percent = $18,
+        discount_amount = $19,
+        tds_tcs_type = $20,
+        tds_tcs_rate = $21,
+        tds_tcs_amount = $22,
+        adjustment = $23,
+        round_off = $24,
+        attachments = $25,
+        pdf_template = $26,
+        status = $27,
+        client_gstin = $28,
+        billing_address = $29,
+        updated_at = NOW()
+      WHERE id = $30
+      RETURNING *
+    `;
+
+    const { rows: [updatedQuote] } = await client.query(updateQuery, [
+      clientName,
+      clientEmail,
+      salesEmail,
+      branch,
+      referenceNumber,
+      quoteDate,
+      validUntil,
+      salesperson,
+      projectName,
+      subject,
+      JSON.stringify(items),
+      computedSubtotal,
+      computedTaxPercent,
+      computedTaxAmount,
+      computedGrandTotal,
+      customerNotes,
+      termsConditions,
+      parseFloat(discountPercent) || 0,
+      parseFloat(discountAmount) || 0,
+      tdsTcsType,
+      tdsTcsRate ? parseFloat(tdsTcsRate) : null,
+      computedTdsTcs,
+      computedAdjustment,
+      computedRoundOff,
+      JSON.stringify(attachments),
+      pdfTemplate,
+      status,
+      clientGstin,
+      clientBillingAddress,
+      id
+    ]);
+
+    await client.query(`
+      INSERT INTO activity_logs (user_id, action, entity_type, entity_id, details)
+      VALUES ($1, $2, $3, $4, $5)
+    `, [
+      req.user.id,
+      'update_quotation',
+      'quotation',
+      id,
+      `Updated Quotation #${updatedQuote.quotation_number} (${updatedQuote.status})`
+    ]);
+
+    await client.query('COMMIT');
+
+    res.json({
+      success: true,
+      quotation: updatedQuote,
+      message: `Quotation #${updatedQuote.quotation_number} updated successfully.`
+    });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('Error updating quotation:', err);
+    res.status(500).json({ error: 'Failed to update quotation: ' + err.message });
+  } finally {
+    client.release();
+  }
+});
+
+// ============================================================
+// 13. POST /api/quotations/:id/convert-to-invoice
+// Converts quotation to an invoice (assigns sequential invoice_number, sets status to 'invoiced', sets renewal confirmation)
+// ============================================================
+router.post('/:id/convert-to-invoice', authenticateToken, async (req, res) => {
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    const { id } = req.params;
+
+    const { rows } = await client.query('SELECT * FROM quotations WHERE id = $1', [id]);
+    if (rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Quotation not found' });
+    }
+    const quote = rows[0];
+
+    // Determine sequential invoice number if not already present
+    let invoiceNum = quote.invoice_number;
+    if (!invoiceNum) {
+      const { rows: seqRows } = await client.query(`
+        SELECT invoice_number 
+        FROM quotations 
+        WHERE invoice_number LIKE 'INV/26-27/%' 
+        ORDER BY id DESC LIMIT 1
+      `);
+      let nextSeq = 1;
+      if (seqRows.length > 0 && seqRows[0].invoice_number) {
+        const parts = seqRows[0].invoice_number.split('/');
+        const lastNum = parseInt(parts[parts.length - 1], 10);
+        if (!isNaN(lastNum)) nextSeq = lastNum + 1;
+      }
+      invoiceNum = `INV/26-27/${String(nextSeq).padStart(4, '0')}`;
+    }
+
+    const dueDate = req.body?.dueDate || new Date(Date.now() + 15 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+    const paymentTerms = req.body?.paymentTerms || 'Net 15';
+
+    // Update quote status to invoiced with invoice details
+    const { rows: [updatedQuote] } = await client.query(`
+      UPDATE quotations 
+      SET status = 'invoiced',
+          invoice_number = COALESCE(invoice_number, $1),
+          invoiced_at = COALESCE(invoiced_at, NOW()),
+          due_date = COALESCE(due_date, $2::date),
+          payment_terms = COALESCE(payment_terms, $3),
+          payment_status = COALESCE(payment_status, 'unpaid'),
+          amount_paid = COALESCE(amount_paid, 0),
+          payment_history = COALESCE(payment_history, '[]'::jsonb),
+          updated_at = NOW() 
+      WHERE id = $4 
+      RETURNING *
+    `, [invoiceNum, dueDate, paymentTerms, id]);
+
+    // Update corresponding renewals
+    await client.query(`
+      UPDATE renewals 
+      SET renewal_confirmation = 'confirmed',
+          status = 'Renewed',
+          updated_at = NOW()
+      WHERE quotation_number = $1
+    `, [quote.quotation_number]);
+
+    // Log Activity
+    await client.query(`
+      INSERT INTO activity_logs (user_id, action, entity_type, entity_id, details)
+      VALUES ($1, $2, $3, $4, $5)
+    `, [
+      req.user.id,
+      'convert_to_invoice',
+      'quotation',
+      id,
+      `Converted Quotation #${quote.quotation_number} to Invoice #${invoiceNum} for ${quote.client_name}`
+    ]);
+
+    // Create Notification
+    await client.query(`
+      INSERT INTO notifications (user_id, role, title, message, type, link)
+      VALUES ($1, $2, $3, $4, $5, $6)
+    `, [
+      req.user.id,
+      req.user.role,
+      `Quotation #${quote.quotation_number} Converted to Invoice #${invoiceNum}`,
+      `Commercial invoice #${invoiceNum} created for ${quote.client_name}. Renewals marked as confirmed.`,
+      'success',
+      '/quotations?tab=invoices'
+    ]);
+
+    await client.query('COMMIT');
+
+    res.json({
+      success: true,
+      quotation: updatedQuote,
+      invoiceNumber: invoiceNum,
+      message: `Quotation #${quote.quotation_number} successfully converted to Invoice #${invoiceNum}.`
+    });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('Error converting quotation to invoice:', err);
+    res.status(500).json({ error: 'Failed to convert quotation to invoice.' });
+  } finally {
+    client.release();
+  }
+});
+
+// ============================================================
+// 13b. POST /api/quotations/:id/payments
+// Records a payment receipt against an invoice/quotation
+// ============================================================
+router.post('/:id/payments', authenticateToken, async (req, res) => {
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    const { id } = req.params;
+    const {
+      amount,
+      paymentDate = new Date().toISOString().split('T')[0],
+      paymentMode = 'Bank Transfer',
+      referenceNumber = '',
+      bankAccount = 'HDFC Bank - 50200081531173 (Ayanavaram)',
+      notes = ''
+    } = req.body;
+
+    const parsedAmount = parseFloat(amount);
+    if (isNaN(parsedAmount) || parsedAmount <= 0) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'Please enter a valid positive payment amount.' });
+    }
+
+    const { rows } = await client.query('SELECT * FROM quotations WHERE id = $1', [id]);
+    if (rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Quotation/Invoice not found.' });
+    }
+    const quote = rows[0];
+
+    const currentPaid = parseFloat(quote.amount_paid) || 0;
+    const grandTotal = parseFloat(quote.grand_total) || 0;
+    const newPaid = Math.round((currentPaid + parsedAmount) * 100) / 100;
+    const newPaymentStatus = newPaid >= grandTotal ? 'paid' : 'partially_paid';
+
+    let history = [];
+    if (Array.isArray(quote.payment_history)) {
+      history = quote.payment_history;
+    } else if (typeof quote.payment_history === 'string') {
+      try { history = JSON.parse(quote.payment_history); } catch { history = []; }
+    }
+
+    const paymentRecord = {
+      id: 'PAY-' + Date.now(),
+      amount: parsedAmount,
+      paymentDate,
+      paymentMode,
+      referenceNumber,
+      bankAccount,
+      notes,
+      recordedBy: req.user.full_name || req.user.username || 'System User',
+      recordedAt: new Date().toISOString()
+    };
+    history.push(paymentRecord);
+
+    const { rows: [updated] } = await client.query(`
+      UPDATE quotations
+      SET amount_paid = $1,
+          payment_status = $2,
+          payment_history = $3::jsonb,
+          updated_at = NOW()
+      WHERE id = $4
+      RETURNING *
+    `, [newPaid, newPaymentStatus, JSON.stringify(history), id]);
+
+    // Log Activity
+    await client.query(`
+      INSERT INTO activity_logs (user_id, action, entity_type, entity_id, details)
+      VALUES ($1, $2, $3, $4, $5)
+    `, [
+      req.user.id,
+      'record_payment',
+      'quotation',
+      id,
+      `Recorded payment of ₹${parsedAmount.toLocaleString('en-IN')} for ${quote.invoice_number || quote.quotation_number} (${newPaymentStatus})`
+    ]);
+
+    await client.query('COMMIT');
+
+    res.json({
+      success: true,
+      quotation: updated,
+      payment: paymentRecord,
+      message: `Payment of ₹${parsedAmount.toLocaleString('en-IN')} recorded successfully!`
+    });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('Error recording payment:', err);
+    res.status(500).json({ error: 'Failed to record payment.' });
+  } finally {
+    client.release();
+  }
+});
+
+// ============================================================
+// 14. POST /api/quotations/:id/status
+// Updates quote status (e.g. 'draft', 'sent', 'accepted', 'declined', 'expired', 'invoiced')
+// ============================================================
+router.post('/:id/status', authenticateToken, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status } = req.body;
+    const validStatuses = ['draft', 'sent', 'accepted', 'declined', 'expired', 'invoiced', 'agreed', 'disagreed', 'superseded'];
+    if (!validStatuses.includes(status)) {
+      return res.status(400).json({ error: `Invalid status: ${status}. Must be one of: ${validStatuses.join(', ')}` });
+    }
+
+    const { rows } = await db.query(
+      'UPDATE quotations SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING *',
+      [status, id]
+    );
+    if (rows.length === 0) return res.status(404).json({ error: 'Quotation not found' });
+
+    res.json({
+      success: true,
+      quotation: rows[0],
+      message: `Quotation #${rows[0].quotation_number} marked as ${status.toUpperCase()}.`
+    });
+  } catch (err) {
+    console.error('Error updating quotation status:', err);
+    res.status(500).json({ error: 'Failed to update quotation status.' });
+  }
+});
+
+// ============================================================
+// 15. POST /api/quotations/:id/duplicate
+// Clones quote with a new quote number and 'draft' status
+// ============================================================
+router.post('/:id/duplicate', authenticateToken, async (req, res) => {
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    const { id } = req.params;
+
+    const { rows } = await client.query('SELECT * FROM quotations WHERE id = $1', [id]);
+    if (rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Quotation not found' });
+    }
+    const orig = rows[0];
+
+    const fy = getFiscalYearCode();
+    const { rows: countRows } = await client.query('SELECT COUNT(*) as cnt FROM quotations');
+    const seq = parseInt(countRows[0]?.cnt || 0, 10) + 1;
+    const newQuoteNumber = `QT/${fy}/${String(seq).padStart(4, '0')}`;
+    const newResponseToken = crypto.randomBytes(32).toString('hex');
+
+    const insertQuery = `
+      INSERT INTO quotations (
+        quotation_number, client_name, client_email, sales_email, created_by, department_id,
+        items, subtotal, tax_percent, tax_amount, grand_total,
+        valid_until, status, response_token, ai_pitch, ai_pricing_strategy,
+        version, parent_quote_id, tenant_id, is_new_client, contact_person,
+        contact_number, client_gstin, billing_address,
+        branch, reference_number, quote_date, salesperson, project_name, subject,
+        customer_notes, terms_conditions, discount_percent, discount_amount,
+        tds_tcs_type, tds_tcs_rate, tds_tcs_amount, adjustment, round_off,
+        attachments, pdf_template, created_at, updated_at
+      ) VALUES (
+        $1, $2, $3, $4, $5, $6,
+        $7, $8, $9, $10, $11,
+        $12, 'draft', $13, $14, $15,
+        1, NULL, $16, $17, $18,
+        $19, $20, $21,
+        $22, $23, CURRENT_DATE, $24, $25, $26,
+        $27, $28, $29, $30,
+        $31, $32, $33, $34, $35,
+        $36, $37, NOW(), NOW()
+      )
+      RETURNING *
+    `;
+
+    const { rows: [clonedQuote] } = await client.query(insertQuery, [
+      newQuoteNumber,
+      orig.client_name,
+      orig.client_email,
+      req.user.email,
+      req.user.id,
+      orig.department_id,
+      orig.items,
+      orig.subtotal,
+      orig.tax_percent,
+      orig.tax_amount,
+      orig.grand_total,
+      new Date(Date.now() + 15 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+      newResponseToken,
+      orig.ai_pitch,
+      orig.ai_pricing_strategy,
+      orig.tenant_id,
+      orig.is_new_client,
+      orig.contact_person,
+      orig.contact_number,
+      orig.client_gstin,
+      orig.billing_address,
+      orig.branch || 'Head Office',
+      orig.reference_number || '',
+      orig.salesperson || req.user.full_name,
+      orig.project_name || '',
+      orig.subject || '',
+      orig.customer_notes || '',
+      orig.terms_conditions || '',
+      orig.discount_percent || 0,
+      orig.discount_amount || 0,
+      orig.tds_tcs_type || '',
+      orig.tds_tcs_rate,
+      orig.tds_tcs_amount || 0,
+      orig.adjustment || 0,
+      orig.round_off || 0,
+      orig.attachments || '[]',
+      orig.pdf_template || 'WOD'
+    ]);
+
+    await client.query('COMMIT');
+
+    res.status(201).json({
+      success: true,
+      quotation: clonedQuote,
+      message: `Cloned Quotation as #${newQuoteNumber} (Draft)`
+    });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('Error duplicating quotation:', err);
+    res.status(500).json({ error: 'Failed to duplicate quotation: ' + err.message });
+  } finally {
+    client.release();
+  }
+});
+
+// ============================================================
+// 16. DELETE /api/quotations/:id
+// Deletes a quotation and unlinks from renewals
+// ============================================================
+router.delete('/:id', authenticateToken, async (req, res) => {
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    const { id } = req.params;
+
+    const { rows } = await client.query('SELECT * FROM quotations WHERE id = $1', [id]);
+    if (rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Quotation not found' });
+    }
+    const quote = rows[0];
+
+    // Unlink renewals
+    await client.query(`
+      UPDATE renewals
+      SET quotation_number = NULL,
+          renewal_confirmation = 'not_sent',
+          updated_at = NOW()
+      WHERE quotation_number = $1
+    `, [quote.quotation_number]);
+
+    // Delete quotation
+    await client.query('DELETE FROM quotations WHERE id = $1', [id]);
+
+    await client.query('COMMIT');
+    res.json({ success: true, message: `Quotation #${quote.quotation_number} deleted.` });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('Error deleting quotation:', err);
+    res.status(500).json({ error: 'Failed to delete quotation.' });
+  } finally {
+    client.release();
   }
 });
 
