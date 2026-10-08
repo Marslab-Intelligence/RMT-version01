@@ -7,7 +7,8 @@ import {
   RotateCcw, Plus, Trash2, CheckCircle2, AlertCircle, Search, 
   Layers, X, Edit3, Mail, Image as ImageIcon, Type, 
   AlignLeft, AlignCenter, AlignRight, Users, Check, ChevronDown, 
-  ChevronUp, Bold, Italic, Underline, Palette, Sliders, Info, Copy, Clock
+  ChevronUp, Bold, Italic, Underline, Palette, Sliders, Info, Copy, Clock,
+  Upload, UploadCloud, HardDrive, Link2
 } from 'lucide-react';
 
 
@@ -59,6 +60,102 @@ export default function EmailTemplateStudio({ token, user }) {
   const [logoSize, setLogoSize] = useState('medium');
   const [logoPosition, setLogoPosition] = useState('left');
   const [showLogo, setShowLogo] = useState(false);
+  const [logoSourceMode, setLogoSourceMode] = useState('upload'); // 'upload' | 'url'
+  const [logoFileName, setLogoFileName] = useState('');
+  const [isDraggingLogo, setIsDraggingLogo] = useState(false);
+  const logoFileInputRef = useRef(null);
+
+  // Normalize / convert Google Drive links to direct image URL
+  const normalizeLogoUrl = (url) => {
+    if (!url || typeof url !== 'string') return '';
+    const trimmed = url.trim();
+    const fileIdMatch = trimmed.match(/\/file\/d\/([a-zA-Z0-9_-]+)/) || trimmed.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+    if (fileIdMatch && fileIdMatch[1] && (trimmed.includes('drive.google.com') || trimmed.includes('docs.google.com'))) {
+      return `https://lh3.googleusercontent.com/d/${fileIdMatch[1]}`;
+    }
+    return trimmed;
+  };
+
+  // Process uploaded image file from local device or drive
+  const processLogoFile = (file) => {
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      toast.error('Please upload a valid image file (PNG, JPG, SVG, WebP, GIF).');
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error('Logo image must be under 5MB.');
+      return;
+    }
+
+    // SVGs: keep clean vector format directly
+    if (file.type === 'image/svg+xml') {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        setLogoUrl(e.target.result);
+        setLogoFileName(`${file.name} (${Math.round(file.size / 1024)} KB)`);
+        setLogoSourceMode('upload');
+        setShowLogo(true);
+        toast.success(`SVG Logo "${file.name}" loaded successfully.`);
+      };
+      reader.readAsDataURL(file);
+      return;
+    }
+
+    // Raster images: optimize on canvas
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        const maxW = 600;
+        const maxH = 240;
+        let width = img.width;
+        let height = img.height;
+
+        const ratio = Math.min(maxW / width, maxH / height, 1);
+        width = Math.round(width * ratio);
+        height = Math.round(height * ratio);
+
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, width, height);
+
+        const mimeType = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+        const compressedDataUrl = canvas.toDataURL(mimeType, 0.92);
+        setLogoUrl(compressedDataUrl);
+        setLogoFileName(`${file.name} (${Math.round(file.size / 1024)} KB)`);
+        setLogoSourceMode('upload');
+        setShowLogo(true);
+        toast.success(`Logo "${file.name}" uploaded from device.`);
+      };
+      img.onerror = () => {
+        toast.error('Failed to parse image file.');
+      };
+      img.src = event.target.result;
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleLogoFileChange = (e) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      processLogoFile(file);
+    }
+    e.target.value = '';
+  };
+
+  const handleLogoDrop = (e) => {
+    e.preventDefault();
+    setIsDraggingLogo(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) {
+      processLogoFile(file);
+    }
+  };
   const [fontFamily, setFontFamily] = useState('sans');
   const [fontSize, setFontSize] = useState('14px');
   const [textAlign, setTextAlign] = useState('left');
@@ -171,10 +268,18 @@ export default function EmailTemplateStudio({ token, user }) {
     setEditingTemplate(template);
     setEditorSubject(template.subject || '');
     setEditorLetterContent(template.letter_content || '');
-    setLogoUrl(template.logo_url || '');
+    const currentLogo = template.logo_url || '';
+    setLogoUrl(currentLogo);
     setLogoSize(template.logo_size || 'medium');
     setLogoPosition(template.logo_position || 'left');
     setShowLogo(Boolean(template.logo_url));
+    if (currentLogo.startsWith('data:')) {
+      setLogoSourceMode('upload');
+      setLogoFileName('Custom uploaded logo');
+    } else {
+      setLogoSourceMode(currentLogo ? 'url' : 'upload');
+      setLogoFileName(currentLogo === '/Marslab_RLogo_Alpha_BG.svg' ? 'Marslab_RLogo_Alpha_BG.svg' : '');
+    }
     setFontFamily(template.font_family || 'sans');
     setFontSize(template.font_size || '14px');
     setTextAlign(template.text_align || 'left');
@@ -192,6 +297,8 @@ export default function EmailTemplateStudio({ token, user }) {
     setEditingTemplate(null);
     setEditorSubject('');
     setEditorLetterContent('');
+    setLogoUrl('');
+    setLogoFileName('');
     setShowRawHtml(false);
   };
 
@@ -1425,85 +1532,238 @@ Warm regards,
                           {showLogo && (
                             <button
                               type="button"
-                              onClick={() => setLogoUrl('/Marslab_RLogo_Alpha_BG.svg')}
-                              className="text-[11px] text-purple-600 dark:text-purple-400 hover:underline"
+                              onClick={() => {
+                                setLogoUrl('/Marslab_RLogo_Alpha_BG.svg');
+                                setLogoFileName('Marslab_RLogo_Alpha_BG.svg');
+                                setLogoSourceMode('url');
+                                toast.success('Default MarsLab Logo applied.');
+                              }}
+                              className="text-[11px] text-purple-600 dark:text-purple-400 hover:underline flex items-center gap-1 font-medium"
                             >
+                              <Sparkles className="w-3 h-3" />
                               Use Default MarsLab Logo
                             </button>
                           )}
                         </div>
 
                         {showLogo && (
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 rounded-xl bg-white dark:bg-stone-900 border border-surface-200 dark:border-surface-800">
-                            <div className="sm:col-span-3">
-                              <label className="block text-[10px] uppercase font-bold text-surface-400 mb-1">
-                                Logo Image URL
-                              </label>
-                              <input
-                                type="text"
-                                value={logoUrl}
-                                onChange={(e) => setLogoUrl(e.target.value)}
-                                placeholder="https://example.com/logo.png or /Marslab_RLogo_Alpha_BG.svg"
-                                className="w-full px-2.5 py-1.5 rounded-lg border border-surface-200 dark:border-surface-700 text-xs bg-surface-50 dark:bg-stone-800"
-                              />
+                          <div className="p-3.5 rounded-xl bg-white dark:bg-stone-900 border border-surface-200 dark:border-surface-800 space-y-3">
+                            
+                            {/* Source Mode Switcher Tabs */}
+                            <div className="flex items-center gap-1.5 p-1 rounded-lg bg-surface-100 dark:bg-stone-800/80 border border-surface-200/70 dark:border-surface-700/60 w-fit">
+                              <button
+                                type="button"
+                                onClick={() => setLogoSourceMode('upload')}
+                                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1.5 transition-all ${
+                                  logoSourceMode === 'upload'
+                                    ? 'bg-white dark:bg-stone-900 text-purple-600 dark:text-purple-400 shadow-sm'
+                                    : 'text-surface-500 hover:text-surface-800 dark:hover:text-surface-200'
+                                }`}
+                              >
+                                <HardDrive className="w-3.5 h-3.5" />
+                                Upload from Device / Drive
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setLogoSourceMode('url')}
+                                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1.5 transition-all ${
+                                  logoSourceMode === 'url'
+                                    ? 'bg-white dark:bg-stone-900 text-purple-600 dark:text-purple-400 shadow-sm'
+                                    : 'text-surface-500 hover:text-surface-800 dark:hover:text-surface-200'
+                                }`}
+                              >
+                                <Link2 className="w-3.5 h-3.5" />
+                                Image URL / Drive Link
+                              </button>
                             </div>
 
-                            {/* Logo Position */}
-                            <div>
-                              <label className="block text-[10px] uppercase font-bold text-surface-400 mb-1">
-                                Logo Placement
-                              </label>
-                              <div className="flex items-center rounded-lg border border-surface-200 dark:border-surface-700 p-0.5 bg-surface-100 dark:bg-stone-800">
-                                <button
-                                  type="button"
-                                  onClick={() => setLogoPosition('left')}
-                                  className={`flex-1 py-1 rounded-md text-[11px] font-semibold flex items-center justify-center gap-1 ${
-                                    logoPosition === 'left' ? 'bg-white dark:bg-stone-900 text-purple-600 shadow-sm' : 'text-surface-500'
+                            {/* Upload from Local Device or Local Drive */}
+                            {logoSourceMode === 'upload' && (
+                              <div className="space-y-2">
+                                <input
+                                  type="file"
+                                  ref={logoFileInputRef}
+                                  onChange={handleLogoFileChange}
+                                  accept="image/png,image/jpeg,image/jpg,image/webp,image/svg+xml,image/gif"
+                                  className="hidden"
+                                />
+
+                                <div
+                                  onDragOver={(e) => { e.preventDefault(); setIsDraggingLogo(true); }}
+                                  onDragLeave={() => setIsDraggingLogo(false)}
+                                  onDrop={handleLogoDrop}
+                                  onClick={() => logoFileInputRef.current?.click()}
+                                  className={`relative border-2 border-dashed rounded-xl p-4 text-center cursor-pointer transition-all ${
+                                    isDraggingLogo
+                                      ? 'border-purple-500 bg-purple-500/10'
+                                      : 'border-surface-300 dark:border-surface-700 hover:border-purple-400 bg-surface-50/50 dark:bg-stone-800/40'
                                   }`}
                                 >
-                                  <AlignLeft className="w-3 h-3" /> Left
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setLogoPosition('center')}
-                                  className={`flex-1 py-1 rounded-md text-[11px] font-semibold flex items-center justify-center gap-1 ${
-                                    logoPosition === 'center' ? 'bg-white dark:bg-stone-900 text-purple-600 shadow-sm' : 'text-surface-500'
-                                  }`}
-                                >
-                                  <AlignCenter className="w-3 h-3" /> Center
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setLogoPosition('right')}
-                                  className={`flex-1 py-1 rounded-md text-[11px] font-semibold flex items-center justify-center gap-1 ${
-                                    logoPosition === 'right' ? 'bg-white dark:bg-stone-900 text-purple-600 shadow-sm' : 'text-surface-500'
-                                  }`}
-                                >
-                                  <AlignRight className="w-3 h-3" /> Right
-                                </button>
+                                  <div className="flex flex-col items-center justify-center gap-1.5">
+                                    <div className="w-8 h-8 rounded-full bg-purple-100 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400 flex items-center justify-center">
+                                      <UploadCloud className="w-4 h-4" />
+                                    </div>
+                                    <div className="text-xs font-semibold text-surface-800 dark:text-surface-200">
+                                      Click to upload logo from device or local drive
+                                    </div>
+                                    <p className="text-[10px] text-surface-400 dark:text-surface-500">
+                                      PNG, JPG, SVG, WebP, GIF (max 5MB) • Drag & drop supported
+                                    </p>
+                                    <div className="mt-1">
+                                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-white dark:bg-stone-800 border border-surface-200 dark:border-surface-700 text-purple-600 dark:text-purple-400 shadow-sm">
+                                        <HardDrive className="w-3 h-3" /> Browse Files
+                                      </span>
+                                    </div>
+                                  </div>
+                                </div>
                               </div>
-                            </div>
+                            )}
 
-                            {/* Logo Size */}
-                            <div className="sm:col-span-2">
-                              <label className="block text-[10px] uppercase font-bold text-surface-400 mb-1">
-                                Logo Size
-                              </label>
-                              <div className="grid grid-cols-4 gap-1 rounded-lg border border-surface-200 dark:border-surface-700 p-0.5 bg-surface-100 dark:bg-stone-800">
-                                {LOGO_SIZES.map(s => (
+                            {/* Image URL / Google Drive Sharing Link */}
+                            {logoSourceMode === 'url' && (
+                              <div className="space-y-1.5">
+                                <label className="block text-[10px] uppercase font-bold text-surface-400">
+                                  Logo Image URL or Google Drive Link
+                                </label>
+                                <input
+                                  type="text"
+                                  value={logoUrl}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    const normalized = normalizeLogoUrl(val);
+                                    setLogoUrl(normalized);
+                                    if (normalized !== val) {
+                                      toast.success('Google Drive link converted to direct image URL.');
+                                      setLogoFileName('Google Drive Image');
+                                    }
+                                  }}
+                                  placeholder="https://example.com/logo.png or Google Drive share link"
+                                  className="w-full px-2.5 py-1.5 rounded-lg border border-surface-200 dark:border-surface-700 text-xs bg-surface-50 dark:bg-stone-800 text-surface-900 dark:text-surface-100"
+                                />
+                                {logoUrl.includes('googleusercontent.com') && (
+                                  <div className="text-[10px] text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+                                    <CheckCircle2 className="w-3 h-3" />
+                                    Google Drive link converted for direct email viewing.
+                                  </div>
+                                )}
+                              </div>
+                            )}
+
+                            {/* Current Active Logo Preview & Details Bar */}
+                            {logoUrl && (
+                              <div className="flex items-center justify-between p-2.5 rounded-lg bg-surface-100/70 dark:bg-stone-800/80 border border-surface-200/80 dark:border-surface-700/70">
+                                <div className="flex items-center gap-3 min-w-0">
+                                  <div className="w-14 h-9 rounded-md border border-surface-200 dark:border-surface-700 bg-[linear-gradient(45deg,#f1f5f9_25%,transparent_25%),linear-gradient(-45deg,#f1f5f9_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#f1f5f9_75%),linear-gradient(-45deg,transparent_75%,#f1f5f9_75%)] bg-[size:10px_10px] bg-[position:0_0,0_5px,5px_-5px,-5px_0] dark:bg-none dark:bg-stone-900 flex items-center justify-center p-1 overflow-hidden shrink-0">
+                                    <img
+                                      src={logoUrl}
+                                      alt="Logo Preview"
+                                      className="max-h-full max-w-full object-contain"
+                                      onError={(e) => {
+                                        e.target.style.display = 'none';
+                                      }}
+                                    />
+                                  </div>
+                                  <div className="min-w-0">
+                                    <div className="text-[11px] font-semibold text-surface-800 dark:text-surface-200 truncate">
+                                      {logoFileName || (logoUrl.startsWith('data:') ? 'Uploaded Device Image' : logoUrl.split('/').pop() || 'Company Logo')}
+                                    </div>
+                                    <div className="text-[10px] text-emerald-600 dark:text-emerald-400 flex items-center gap-1 font-medium">
+                                      <CheckCircle2 className="w-3 h-3" />
+                                      Active in Email Template
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center gap-1.5 shrink-0">
                                   <button
-                                    key={s.key}
                                     type="button"
-                                    onClick={() => setLogoSize(s.key)}
-                                    className={`py-1 rounded-md text-[10px] font-semibold text-center ${
-                                      logoSize === s.key ? 'bg-white dark:bg-stone-900 text-purple-600 shadow-sm' : 'text-surface-500'
+                                    onClick={() => {
+                                      if (logoSourceMode === 'upload') {
+                                        logoFileInputRef.current?.click();
+                                      } else {
+                                        setLogoUrl('');
+                                        setLogoFileName('');
+                                      }
+                                    }}
+                                    className="px-2 py-1 rounded text-[10px] font-semibold text-purple-600 dark:text-purple-400 hover:bg-purple-50 dark:hover:bg-purple-950/40"
+                                  >
+                                    {logoSourceMode === 'upload' ? 'Replace' : 'Clear'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setLogoUrl('');
+                                      setLogoFileName('');
+                                    }}
+                                    className="p-1 rounded text-surface-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
+                                    title="Remove Logo"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+
+                            {/* Logo Placement & Logo Size Controls */}
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-surface-200/60 dark:border-surface-700/50">
+                              {/* Logo Position */}
+                              <div>
+                                <label className="block text-[10px] uppercase font-bold text-surface-400 mb-1">
+                                  Logo Placement
+                                </label>
+                                <div className="flex items-center rounded-lg border border-surface-200 dark:border-surface-700 p-0.5 bg-surface-100 dark:bg-stone-800">
+                                  <button
+                                    type="button"
+                                    onClick={() => setLogoPosition('left')}
+                                    className={`flex-1 py-1 rounded-md text-[11px] font-semibold flex items-center justify-center gap-1 ${
+                                      logoPosition === 'left' ? 'bg-white dark:bg-stone-900 text-purple-600 shadow-sm' : 'text-surface-500'
                                     }`}
                                   >
-                                    {s.label.split(' ')[0]}
+                                    <AlignLeft className="w-3 h-3" /> Left
                                   </button>
-                                ))}
+                                  <button
+                                    type="button"
+                                    onClick={() => setLogoPosition('center')}
+                                    className={`flex-1 py-1 rounded-md text-[11px] font-semibold flex items-center justify-center gap-1 ${
+                                      logoPosition === 'center' ? 'bg-white dark:bg-stone-900 text-purple-600 shadow-sm' : 'text-surface-500'
+                                    }`}
+                                  >
+                                    <AlignCenter className="w-3 h-3" /> Center
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setLogoPosition('right')}
+                                    className={`flex-1 py-1 rounded-md text-[11px] font-semibold flex items-center justify-center gap-1 ${
+                                      logoPosition === 'right' ? 'bg-white dark:bg-stone-900 text-purple-600 shadow-sm' : 'text-surface-500'
+                                    }`}
+                                  >
+                                    <AlignRight className="w-3 h-3" /> Right
+                                  </button>
+                                </div>
+                              </div>
+
+                              {/* Logo Size */}
+                              <div className="sm:col-span-2">
+                                <label className="block text-[10px] uppercase font-bold text-surface-400 mb-1">
+                                  Logo Size
+                                </label>
+                                <div className="grid grid-cols-4 gap-1 rounded-lg border border-surface-200 dark:border-surface-700 p-0.5 bg-surface-100 dark:bg-stone-800">
+                                  {LOGO_SIZES.map(s => (
+                                    <button
+                                      key={s.key}
+                                      type="button"
+                                      onClick={() => setLogoSize(s.key)}
+                                      className={`py-1 rounded-md text-[10px] font-semibold text-center ${
+                                        logoSize === s.key ? 'bg-white dark:bg-stone-900 text-purple-600 shadow-sm' : 'text-surface-500'
+                                      }`}
+                                    >
+                                      {s.label.split(' ')[0]}
+                                    </button>
+                                  ))}
+                                </div>
                               </div>
                             </div>
+
                           </div>
                         )}
                       </div>

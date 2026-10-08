@@ -123,17 +123,37 @@ export async function sendEmailDirect({ to, cc, subject, html, from, replyTo, te
     if (cc) mailOptions.cc = cc;
     if (replyTo) mailOptions.replyTo = replyTo;
 
-    // Attach local branding images if referenced
+    // Attach local branding images or inline data URIs if referenced
     const attachments = [];
-    if (html && html.includes('cid:marslab_logo')) {
+    let processedHtml = html;
+
+    if (processedHtml && processedHtml.includes('cid:marslab_logo')) {
       const logoPath = getLogoPath('logo.png');
       if (logoPath) {
         attachments.push({ filename: 'logo.png', path: logoPath, cid: 'marslab_logo' });
       }
     }
+
+    // Auto-convert inline base64 data URIs into CID attachments so email clients (Gmail, Outlook) render them
+    if (processedHtml && processedHtml.includes('data:image/')) {
+      let imgCounter = 0;
+      processedHtml = processedHtml.replace(/src=["'](data:(image\/(png|jpeg|jpg|webp|gif|svg\+xml));base64,([A-Za-z0-9+/=\r\n]+))["']/gi, (match, dataUri, mimeType, ext, base64Data) => {
+        const cid = `embedded_logo_${imgCounter++}`;
+        const fileExt = ext.replace('+xml', '');
+        attachments.push({
+          filename: `company_logo_${imgCounter}.${fileExt}`,
+          content: Buffer.from(base64Data, 'base64'),
+          contentType: mimeType,
+          cid: cid,
+        });
+        return `src="cid:${cid}"`;
+      });
+    }
+
     if (attachments.length > 0) {
       mailOptions.attachments = attachments;
     }
+    mailOptions.html = processedHtml;
 
     const info = await activeTransporter.sendMail(mailOptions);
     console.log(`✅ Email sent to ${to}${cc ? ` (CC: ${cc})` : ''}: ${info.messageId}`);
