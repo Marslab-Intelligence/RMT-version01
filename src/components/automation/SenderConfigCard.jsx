@@ -21,7 +21,13 @@ export default function SenderConfigCard({ token, user }) {
   const [form, setForm] = useState({ sender_name: '', sender_email: '', reply_to_mode: 'owner' });
   const [state, setState] = useState({ config: null, defaultSenderName: 'Renewal Management', platformSenderEmail: '' });
 
-  const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+  const getHeaders = async () => {
+    const activeToken = token || (auth?.getValidToken ? await auth.getValidToken() : auth?.token);
+    return {
+      'Content-Type': 'application/json',
+      ...(activeToken ? { Authorization: `Bearer ${activeToken}` } : {})
+    };
+  };
 
   const applyState = (data, { keepEmail = false } = {}) => {
     setState({ config: data.config, defaultSenderName: data.defaultSenderName, platformSenderEmail: data.platformSenderEmail });
@@ -60,6 +66,7 @@ export default function SenderConfigCard({ token, user }) {
   const fetchConfig = async () => {
     try {
       setLoading(true);
+      const headers = await getHeaders();
       const res = await fetch('/api/automation/email-config', { headers });
       if (res.ok) applyState(await res.json());
     } catch {
@@ -69,7 +76,9 @@ export default function SenderConfigCard({ token, user }) {
     }
   };
 
-  useEffect(() => { if (token) fetchConfig(); }, [token]);
+  useEffect(() => {
+    fetchConfig();
+  }, [token, auth?.token]);
 
   const cfg = state.config;
   const pending = cfg?.pending_sender_email || null;
@@ -83,6 +92,7 @@ export default function SenderConfigCard({ token, user }) {
     }
     setSaving(true);
     try {
+      const headers = await getHeaders();
       const res = await fetch('/api/automation/email-config', { method: 'POST', headers, body: JSON.stringify(form) });
       const data = await res.json();
       if (!res.ok) {
@@ -107,6 +117,7 @@ export default function SenderConfigCard({ token, user }) {
   const handleVerify = async () => {
     setVerifying(true);
     try {
+      const headers = await getHeaders();
       const res = await fetch('/api/automation/email-config/verify', { method: 'POST', headers, body: JSON.stringify({ code }) });
       const data = await res.json();
       if (!res.ok) {
@@ -125,6 +136,7 @@ export default function SenderConfigCard({ token, user }) {
   };
 
   const handleCancelPending = async () => {
+    const headers = await getHeaders();
     const res = await fetch('/api/automation/email-config/cancel-verification', { method: 'POST', headers });
     if (res.ok) {
       applyState(await res.json());
@@ -140,6 +152,7 @@ export default function SenderConfigCard({ token, user }) {
     }
     setTesting(true);
     try {
+      const headers = await getHeaders();
       const res = await fetch('/api/automation/test-send', { method: 'POST', headers, body: JSON.stringify({ to: testEmailTarget }) });
       const data = await res.json();
       if (res.ok) toast.success(`Test email sent to ${testEmailTarget}. Check your inbox.`);

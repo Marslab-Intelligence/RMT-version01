@@ -232,3 +232,107 @@
        - Automatically updates `marslab_schema.tenants.contact_email` from demo placeholder to the verified sender email.
        - In `POST /api/automation/test-send`, if a test dispatch request targets a dummy demo email domain, it automatically routes to the verified tenant sender email.
   3. Verified production build (`npm run build`) succeeded in 9.60s with 0 errors.
+
+### Task 8: Custom Dashboard Schema & Backend API with Strict RBAC Scoping
+- Status: COMPLETED
+- Timestamp: 2026-10-13T11:06:00+05:30
+- Output:
+  1. Created migration `server/migrations/029_m29_custom_dashboard_configs.sql` and established `marslab_schema.user_dashboard_configs` table in PostgreSQL with `user_id`, `tenant_id`, `is_enabled`, `active_template`, `layout_config` (JSONB), and timestamps.
+  2. Developed `server/services/customDashboardService.js` containing:
+     - 14 modular widgets with strict role requirements (`minRole`) and profit permissions (`requiresProfit`).
+     - 5 industry-standard curated templates: Executive Velocity, Sales Quota & Pipeline Closer, Operations & Risk Guardian, Cashflow & Collections, and Minimalist Focus Deck.
+     - Natural Language Intelligence Layer: analyzes conversational English prompts, evaluates intents/personas, enforces strict RBAC safeguards (informing users if restricted company-wide metrics were requested while tailoring their authorized view), and generates optimal dashboard configurations.
+  3. Added backend routes in `server/routes/dashboard.js`:
+     - `GET /api/dashboard/custom-config`: fetches user configuration, available widgets, and standard templates.
+     - `POST /api/dashboard/custom-config`: saves/updates custom layout and active widgets.
+     - `POST /api/dashboard/ai-suggest`: evaluates conversational English prompt and returns tailored dashboard layout.
+     - `DELETE /api/dashboard/custom-config`: resets dashboard to default role view.
+  4. Tested and verified database connectivity and deterministic AI suggestion engine.
+
+### Task 10: Dynamic Custom Dashboard View Integration & Header Switcher
+- Status: COMPLETED
+- Timestamp: 2026-10-13T11:11:00+05:30
+- Output:
+  1. Developed `src/components/dashboard/CustomDashboardView.jsx` rendering:
+     - Real-time scoped KPIs (Revenue velocity, contracts summary, urgent priority pulse, pipeline health, guarded profit margins).
+     - Visual charts (Recharts AreaChart for 12-month trajectory, Recharts Donut Pie for product/service distribution).
+     - Priority action queue with 1-click contract navigation.
+     - Custom branding, theme accents (brand, indigo, emerald, amber, slate), and density modes (comfortable vs compact).
+  2. Enhanced `src/pages/Dashboard.jsx` with an interactive top switcher toolbar:
+     - Allows instant toggling between "Role Standard View" and "My Custom View (AI)".
+     - Direct "Customize Dashboard" quick-action link to Settings studio.
+     - Automatically honors user's default preference if custom view is enabled.
+  3. Created unit test suite `test/customDashboard.test.js` with 11 tests verifying RBAC permissions, template configurations, and natural language AI suggestion accuracy. 100% pass rate.
+
+### Task 11: Production Build, Testing & Quality Verification
+- Status: COMPLETED
+- Timestamp: 2026-10-13T11:13:00+05:30
+- Output:
+  1. Ran `npm run build` — verified full frontend compilation succeeded cleanly in 9.47s with 0 errors and all production bundles generated in `dist/`.
+  2. Verified test suite `node --test test/customDashboard.test.js` passed all 11 assertions.
+
+### Task 12: Real-Time Live Dashboard Mockup Viewport & Interactive Studio
+- Status: COMPLETED
+- Timestamp: 2026-10-13T12:08:00+05:30
+- Output:
+  1. Built `src/components/dashboard/LiveDashboardMockupPreview.jsx` providing an ultra-realistic, interactive miniature browser frame:
+     - Browser chrome controls (macOS traffic lights, SSL lock, `rms.marslab.work/dashboard`, auto-syncing status badge).
+     - Responsive device viewport toggles (`Desktop 100%` vs `Mobile 375px`) and full-screen modal expander.
+     - Ultra-realistic miniature replicas for all 14 modular widgets: KPI metric cards with real data/fallbacks, SVG sparkline gradient curves for Revenue Velocity, Donut SVG for Service Mix, status progress bars, and realistic action queues with client names, badges, and contract amounts.
+     - Direct 1-click removal button (`✕`) right inside the preview frame on widget hover.
+  2. Integrated into `src/components/dashboard/CustomDashboardStudio.jsx`:
+     - Live Dashboard Title Banner text input (real-time typing reflection).
+     - Theme Accent selector (`Brand Violet`, `Indigo Velocity`, `Emerald Growth`, `Amber Warmth`, `Slate Modern`).
+     - Density selector (`Comfortable` vs `Compact`).
+### Task 13: Fullscreen Studio Portal Fix & Innovative Interactive Simulator
+- Status: COMPLETED
+- Timestamp: 2026-10-13T15:33:00+05:30
+- Output:
+  1. Identified root cause of clipping in Image 2: The parent container had CSS animation/stacking contexts (`animate-fade-in` and `overflow-hidden`), constraining `position: fixed` elements to a squished horizontal band.
+  2. Fixed using `createPortal(..., document.body)` in `LiveDashboardMockupPreview.jsx` to break out of all parent CSS stacking contexts and render true 100vw/100vh fullscreen.
+  3. Added innovative pro-grade features in Fullscreen Mode:
+     - Responsive multi-device studio: Desktop (100% fluid), Laptop (1040px), Tablet (768px), and Mobile Phone (390px iPhone bezel with status bar, dynamic island, and 5G indicators).
+     - Zoom controller: 75%, 100%, 125% with smooth CSS scaling.
+     - Mode switcher: "Design Mode" (widget reordering arrows, badges, quick removal) vs "Live Simulator Mode" (simulated live sync animations, data drilldown hovers).
+     - Fullscreen Slide-out Widget Tray ("Manage Active Widgets") allowing users to add/remove any available widget in real time without leaving fullscreen.
+     - Direct "Save & Apply" action button right in the fullscreen top dock.
+     - Theme palette switcher pills and keyboard ESC handler for seamless exit.
+  4. Build verified with `npm run build` (0 errors), 11/11 tests passing, and visually validated in browser sandbox.
+
+### Task 14: CEO Dashboard Strategic Transformation (Noise Reduction & Executive Focus)
+- Status: COMPLETED
+- Timestamp: 2026-10-13T15:47:00+05:30
+- Output:
+  1. Removed low-level operational clutter, contradictory news flashes, and item counts ("Products & Services: 18") from the executive command center.
+  2. Built the 4 Core Strategic Executive Numbers:
+     - Company Operating Health Score (`70/100` Moderate, transparent dimensional drivers).
+     - Projected Next-Quarter Revenue (`₹4,53,354` Base Model, +806.7% projected trajectory).
+     - Total Identified Financial Risk (`₹3,85,000` churn risk across urgent retention accounts).
+     - Strategic Improvement Potential (`+₹8,20,000` actionable ROI across 3 plays).
+  3. Structured 3 Dedicated Executive Pillars:
+     - **Pillar 1: Company Outlook & Forecast Engine** (`CompanyOutlookSection` + Multi-quarter Revenue vs Gross Profit AreaChart trajectory + Department contributions).
+     - **Pillar 2: Corporate Risk Radar** (`ExecutiveRiskRadar.jsx` with Client Churn, Supplier Concentration, and Department Retention Drag, quantified financial exposures, and root causes).
+     - **Pillar 3: Strategic Company Improvement Playbook** (`ExecutiveImprovementPlaybook.jsx` with Churn Salvage Protocol, Supplier Renegotiation, High-Margin Cybersecurity/Cloud Push, and direct interactive directive buttons).
+  4. Verified production build (`npm run build` in 9.57s, 0 errors), 11/11 tests passing, and visually validated in browser sandbox.
+
+### Task 15: Live Client Approval & Rejection Tracker Restoration (Quote Builder & Document)
+- Status: COMPLETED
+- Timestamp: 2026-10-13T16:05:00+05:30
+- Output:
+  1. **Quote Builder Live Tracker (`UnifiedMspQuoteBuilder.jsx`)**:
+     - Built prominent top **Live Client Approval & Rejection Tracker Banner** supporting real-time tracking across all lifecycle states (`Agreed / Approved (Won)`, `Disagreed / Revision Requested`, `Sent / Awaiting Client Action`, `Draft`).
+     - Added 1-click interactive actions: `Copy Client Link`, `Open Portal ↗`, `Mark Agreed`, `Mark Revisions`, and `Convert to Invoice`.
+     - Synced real-time state (`quoteStatus`, `respondedAt`, `clientFeedback`, `responseToken`) across both "1. Commercial Quotation Builder" and "2. Live Client Document & Email Preview" tabs.
+  2. **Quotation Document Digital Stamp & Ribbons (`ZohoQuotePaper.jsx`)**:
+     - Added corner watermark ribbons for `Revision Req.` (`#e11d48`) alongside `Accepted` (`#0d9488`), `Sent` (`#2563eb`), and `Draft` (`#d97706`).
+     - Added official **Client Digital Approval & Response Audit Stamp** in Section 10 directly beside the Authorized Signatory:
+       - **Agreed**: Verified green seal with Client Name, Email, Approval Timestamp, SHA256 Audit Hash, and remarks.
+       - **Disagreed / Revision Requested**: Rose alert seal with client objection remarks, timestamp, and review status.
+       - **Awaiting / Sent**: Live pulsing radar badge showing portal tracking status.
+  3. **Split View Activity Audit Trail (`ZohoQuoteSplitView.jsx`)**:
+     - Added chronological client decision events (`✓ Client Digitally Approved Proposal`, `✕ Client Requested Revisions / Disagreed`, `Commercial Email Dispatched`) with timestamps and client remarks.
+  4. **Backend Route & State Sync (`server/routes/quotations.js` & `QuotationsPage.jsx`)**:
+     - Added `POST /api/quotations/:id/disagree` endpoint.
+     - Connected immediate state re-sync for `selectedQuoteForView` upon marking agreed or revisions requested.
+  5. Verified clean build (`npm run build` in 10.58s, 0 errors) and validated in browser sandbox.
+

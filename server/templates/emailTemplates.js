@@ -15,7 +15,7 @@ function isEmpty(val) {
   return s === '' || s === 'null' || s === 'undefined' || s === 'n/a' || s === '-';
 }
 
-export function clientReminderEmail({ clientName, service, renewalDate, daysLeft, product, description, companyName, unsubscribeUrl }) {
+export function clientReminderEmail({ clientName, service, renewalDate, daysLeft, product, description, companyName, unsubscribeUrl, logoUrl = null }) {
   // Sanitize user-provided values for safe HTML inclusion
   clientName = escapeHtml(clientName);
   service = escapeHtml(service);
@@ -164,29 +164,15 @@ export function clientReminderEmail({ clientName, service, renewalDate, daysLeft
           <!-- Header Banner -->
           <tr>
             <td style="background:${gradient};padding:40px 40px 36px 40px;color:#ffffff;border-top-left-radius:24px;border-top-right-radius:24px;">
-              <!-- Logos and Pill Badge -->
+              <!-- Optional Logo (Only rendered if logoUrl is provided, no empty white boxes) -->
+              ${logoUrl ? `
               <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:16px;">
                 <tr>
                   <td align="left" style="vertical-align:middle;">
-                    <table cellpadding="0" cellspacing="0" style="background-color:#ffffff;border-radius:12px;padding:8px 16px;display:inline-block;border:0;">
-                      <tr>
-                        <td style="vertical-align:middle;height:28px;">
-                          <img src="cid:sidcorptech_logo" alt="SidCorpTech Logo" style="height:28px;display:block;border:0;" />
-                        </td>
-                      </tr>
-                    </table>
-                  </td>
-                  <td align="right" style="vertical-align:middle;">
-                    <table cellpadding="0" cellspacing="0" style="background-color:#ffffff;border-radius:12px;padding:8px 16px;display:inline-block;border:0;">
-                      <tr>
-                        <td style="vertical-align:middle;height:28px;">
-                          <img src="cid:marslab_logo" alt="MarsLab Logo" style="height:24px;display:block;border:0;" />
-                        </td>
-                      </tr>
-                    </table>
+                    <img src="${logoUrl}" alt="${orgName}" style="height:28px;max-width:180px;object-fit:contain;display:block;border:0;" />
                   </td>
                 </tr>
-              </table>
+              </table>` : ''}
 
               <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:20px;">
                 <tr>

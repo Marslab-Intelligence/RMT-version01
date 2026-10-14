@@ -5,13 +5,14 @@ import {
   Printer, ArrowLeft, ChevronDown, Layers, Receipt, CreditCard,
   Upload, Settings2, Palette, RefreshCw, FileText, Download,
   CheckCircle2, Clock, HelpCircle, ExternalLink, Hash, Percent,
-  Image as ImageIcon
+  Image as ImageIcon, Lock, XCircle, MessageSquare, Share2
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import AppSelect from '../AppSelect';
 import GlassSelect from '../GlassSelect';
 import { formatCurrency, formatDate } from '../../utils/formatters';
 import ZohoQuotePaper from './ZohoQuotePaper';
+import ServiceCombobox from './ServiceCombobox';
 
 // Standard Indian Rupee Number to Words Formatter
 function numberToIndianWords(num) {
@@ -67,6 +68,29 @@ export default function UnifiedMspQuoteBuilder({
   user = {}
 }) {
   const isEdit = Boolean(initialQuote?.id);
+  const [quoteStatus, setQuoteStatus] = useState(initialQuote?.status || 'draft');
+  const [respondedAt, setRespondedAt] = useState(initialQuote?.responded_at || null);
+  const [clientFeedback, setClientFeedback] = useState(initialQuote?.client_feedback || '');
+  const [responseToken, setResponseToken] = useState(initialQuote?.response_token || '');
+
+  useEffect(() => {
+    if (initialQuote) {
+      setQuoteStatus(initialQuote.status || 'draft');
+      setRespondedAt(initialQuote.responded_at || null);
+      setClientFeedback(initialQuote.client_feedback || '');
+      setResponseToken(initialQuote.response_token || '');
+    }
+  }, [initialQuote]);
+
+  const isQuoteSent = Boolean(
+    initialQuote?.id &&
+    (quoteStatus === 'sent' || quoteStatus === 'agreed' || quoteStatus === 'accepted') &&
+    quoteStatus !== 'invoiced' &&
+    !initialQuote.invoice_number
+  );
+  const isAlreadyInvoiced = Boolean(
+    quoteStatus === 'invoiced' || initialQuote?.invoice_number
+  );
 
   // Sub-tab: 'edit' | 'preview'
   const [subTab, setSubTab] = useState('edit');
@@ -267,12 +291,12 @@ export default function UnifiedMspQuoteBuilder({
 
     // 3. Load Catalog Services
     setLoadingCatalog(true);
-    fetch('/api/services', { headers })
+    fetch('/api/quotations/catalog-services', { headers })
       .then(res => res.ok ? res.json() : [])
       .then(data => {
-        if (Array.isArray(data)) setCatalogServices(data.filter(s => s.is_active));
+        if (Array.isArray(data)) setCatalogServices(data);
       })
-      .catch(() => {})
+      .catch((err) => console.error('Failed to load catalog services:', err))
       .finally(() => setLoadingCatalog(false));
 
     // 4. Load Team Members (sales users)
@@ -348,6 +372,35 @@ export default function UnifiedMspQuoteBuilder({
       updated.totalPrice = Math.max(0, lineTotal);
       return updated;
     }));
+  };
+
+  // Handle auto-filling all details when a service is selected from dropdown
+  const handleSelectServiceForItem = (itemId, serviceObj) => {
+    setLineItems(prev => prev.map(item => {
+      if (item.id !== itemId) return item;
+      const qty = parseFloat(item.quantity) || 1;
+      const rate = parseFloat(serviceObj.unitRate) || 0;
+      const disc = parseFloat(item.discount) || 0;
+      let lineTotal = 0;
+      if (item.discountType === '%') {
+        const raw = qty * rate;
+        lineTotal = raw - (raw * (disc / 100));
+      } else {
+        lineTotal = (qty * rate) - disc;
+      }
+
+      return {
+        ...item,
+        service: serviceObj.name || '',
+        description: serviceObj.description || item.description || '',
+        category: serviceObj.category || item.category || 'Software',
+        hsnSac: serviceObj.hsnSac || item.hsnSac || '998315',
+        unitPrice: rate,
+        taxPercent: serviceObj.taxPercent !== undefined ? serviceObj.taxPercent : (item.taxPercent || 18),
+        totalPrice: Math.max(0, lineTotal)
+      };
+    }));
+    toast.success(`Auto-filled details for "${serviceObj.name}"!`, { icon: '✨', duration: 2500 });
   };
 
   const handleAddItemRow = (customDefaults = {}) => {
@@ -670,90 +723,20 @@ export default function UnifiedMspQuoteBuilder({
     };
   }, [templates, selectedTemplateKey]);
 
-  // Handle 1-Click Convert to Invoice
+  // Handle 1-Click Convert to Invoice (Only permitted after quotation is sent)
   const handleConvertToInvoiceDirect = async () => {
-    if (!clientName.trim()) {
-      toast.error('Please specify a client name before converting to invoice');
+    if (!initialQuote?.id || !isQuoteSent) {
+      toast.error('The quotation must be sent to the client first before converting to an invoice. Please click "Save & Send" first.');
       return;
     }
+    if (isAlreadyInvoiced) {
+      toast.error(`This quotation has already been converted to Invoice #${initialQuote.invoice_number || 'INV'}.`);
+      return;
+    }
+
     setSubmitting(true);
     try {
-      let quoteId = initialQuote?.id;
-      if (!quoteId) {
-        // Automatically save quotation draft first
-        const payload = {
-          clientName: clientName.trim(),
-          clientEmail: clientEmail.trim(),
-          salesEmail: salesEmail.trim(),
-          salesName: salesperson,
-          items: lineItems.map(it => ({
-            service: it.service,
-            description: it.description,
-            category: it.category,
-            hsnSac: it.hsnSac,
-            period: it.period,
-            quantity: it.quantity,
-            unit: it.unit,
-            unitPrice: it.unitPrice,
-            discount: it.discount,
-            discountType: it.discountType,
-            taxPercent: it.taxPercent,
-            totalPrice: it.totalPrice
-          })),
-          subtotal: grossSubtotal,
-          taxPercent,
-          taxAmount,
-          grandTotal,
-          validUntil,
-          quoteDate,
-          branch,
-          quoteNumber: quoteNumber.trim() || `QT/25-26/${String(Math.floor(Math.random() * 9000) + 1000)}`,
-          referenceNumber: referenceNumber.trim(),
-          salesperson,
-          projectName: projectName.trim(),
-          subject: subject.trim(),
-          paymentTerms,
-          deliveryTimeline,
-          customerNotes,
-          termsConditions,
-          discountPercent: discountType === 'percent' ? commercialDiscount : 0,
-          discountAmount,
-          tdsTcsType,
-          tdsTcsRate,
-          tdsTcsAmount: computedTdsTcs,
-          adjustment,
-          roundOff: roundOffAmount,
-          isNewClient,
-          clientContactPerson,
-          clientPhone,
-          clientGstin,
-          clientBillingAddress,
-          departmentId: selectedDepartmentId || null,
-          parentQuoteId: parentQuote?.id || null,
-          sendEmailNow: false,
-          status: 'draft',
-          customFields,
-          branding,
-          templateId: selectedTemplateKey
-        };
-
-        const createRes = await fetch('/api/quotations/generate', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(apiToken ? { Authorization: `Bearer ${apiToken}` } : {})
-          },
-          body: JSON.stringify(payload)
-        });
-        const createData = await createRes.json();
-        if (!createRes.ok) throw new Error(createData.error || 'Failed to save quotation before converting');
-        quoteId = createData.quotation?.id;
-      }
-
-      if (!quoteId) throw new Error('Could not identify quote ID to convert');
-
-      // Call convert to invoice API
-      const convRes = await fetch(`/api/quotations/${quoteId}/convert-to-invoice`, {
+      const convRes = await fetch(`/api/quotations/${initialQuote.id}/convert-to-invoice`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -769,13 +752,93 @@ export default function UnifiedMspQuoteBuilder({
       );
 
       if (onSaveSuccess) {
-        onSaveSuccess(convData.quotation || { ...initialQuote, id: quoteId, status: 'invoiced', invoice_number: convData.invoice_number });
+        onSaveSuccess(convData.quotation || { ...initialQuote, id: initialQuote.id, status: 'invoiced', invoice_number: convData.invoice_number });
       }
     } catch (err) {
       toast.error(err.message || 'Error converting to invoice');
     } finally {
       setSubmitting(false);
     }
+  };
+
+  // Handle Verbal Won / Mark Agreed
+  const handleMarkAgreed = async () => {
+    if (!initialQuote?.id) {
+      setQuoteStatus('agreed');
+      setRespondedAt(new Date().toISOString());
+      toast.success('Client marked as Agreed / Won!');
+      return;
+    }
+    try {
+      const res = await fetch(`/api/quotations/${initialQuote.id}/agree`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(apiToken ? { Authorization: `Bearer ${apiToken}` } : {})
+        }
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to agree quotation');
+      setQuoteStatus('agreed');
+      setRespondedAt(data.quotation?.responded_at || new Date().toISOString());
+      toast.success(data.message || 'Quotation marked as Agreed / Won!');
+      if (onSaveSuccess) onSaveSuccess(data.quotation);
+    } catch (err) {
+      toast.error(err.message);
+    }
+  };
+
+  // Handle Mark Disagreed / Revisions Requested
+  const handleMarkDisagreed = async (reason = '') => {
+    const feedbackText = reason || prompt('Enter client feedback / revision reason:', clientFeedback || 'Client requested commercial adjustment') || 'Client requested revisions.';
+    if (!initialQuote?.id) {
+      setQuoteStatus('disagreed');
+      setRespondedAt(new Date().toISOString());
+      setClientFeedback(feedbackText);
+      toast.success('Marked quotation as Revisions Requested.');
+      return;
+    }
+    try {
+      const res = await fetch(`/api/quotations/${initialQuote.id}/disagree`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(apiToken ? { Authorization: `Bearer ${apiToken}` } : {})
+        },
+        body: JSON.stringify({ feedback: feedbackText })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to update quotation');
+      setQuoteStatus('disagreed');
+      setRespondedAt(data.quotation?.responded_at || new Date().toISOString());
+      setClientFeedback(feedbackText);
+      toast.success('Quotation marked as Changes Requested.');
+      if (onSaveSuccess) onSaveSuccess(data.quotation);
+    } catch (err) {
+      toast.error(err.message);
+    }
+  };
+
+  const handleCopyClientLink = () => {
+    const token = responseToken || initialQuote?.response_token;
+    if (!token) {
+      toast.error('Client link will be active once quotation is sent.');
+      return;
+    }
+    const origin = window.location.origin;
+    const url = `${origin}/quotations/respond?token=${encodeURIComponent(token)}`;
+    navigator.clipboard.writeText(url);
+    toast.success('Client approval link copied to clipboard!', { icon: '🔗' });
+  };
+
+  const handleOpenClientPortal = () => {
+    const token = responseToken || initialQuote?.response_token;
+    if (!token) {
+      toast.error('Please dispatch quotation first to access live client portal.');
+      return;
+    }
+    const url = `/quotations/respond?token=${encodeURIComponent(token)}`;
+    window.open(url, '_blank');
   };
 
   const quoteForPreview = useMemo(() => {
@@ -794,7 +857,11 @@ export default function UnifiedMspQuoteBuilder({
       quote_date: quoteDate,
       valid_until: validUntil,
       payment_terms: paymentTerms,
-      status: initialQuote?.status || 'draft',
+      status: quoteStatus,
+      responded_at: respondedAt,
+      client_feedback: clientFeedback,
+      response_token: responseToken || initialQuote?.response_token,
+      security_token: initialQuote?.security_token,
       invoice_number: initialQuote?.invoice_number,
       items: lineItems.map((it, idx) => ({
         id: it.id || idx,
@@ -828,11 +895,166 @@ export default function UnifiedMspQuoteBuilder({
     subject, quoteDate, validUntil, paymentTerms, lineItems, grossSubtotal,
     discountAmount, taxPercent, taxAmount, roundOffAmount, adjustment,
     grandTotal, customerNotes, termsConditions, branding, customFields,
-    selectedTemplateKey
+    selectedTemplateKey, quoteStatus, respondedAt, clientFeedback, responseToken
   ]);
 
   return (
     <div className="space-y-6">
+      {/* ─────────────────────────────────────────────────────────────
+          LIVE CLIENT APPROVAL & REJECTION TRACKER BANNER
+      ────────────────────────────────────────────────────────────── */}
+      <div className={`p-4 rounded-2xl border transition-all ${
+        (quoteStatus === 'agreed' || quoteStatus === 'accepted')
+          ? 'bg-gradient-to-r from-emerald-50 via-teal-50 to-emerald-50 dark:from-emerald-950/40 dark:via-teal-950/30 dark:to-emerald-950/40 border-emerald-300 dark:border-emerald-700/60 shadow-sm'
+          : (quoteStatus === 'disagreed' || quoteStatus === 'rejected')
+          ? 'bg-gradient-to-r from-rose-50 via-amber-50 to-rose-50 dark:from-rose-950/40 dark:via-amber-950/30 dark:to-rose-950/40 border-rose-300 dark:border-rose-700/60 shadow-sm'
+          : quoteStatus === 'sent'
+          ? 'bg-gradient-to-r from-blue-50 via-indigo-50 to-sky-50 dark:from-blue-950/40 dark:via-indigo-950/30 dark:to-sky-950/40 border-blue-300 dark:border-blue-700/60 shadow-sm'
+          : 'bg-white dark:bg-surface-800/80 border-surface-200 dark:border-surface-700 shadow-2xs'
+      }`}>
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          {/* Status info & icon */}
+          <div className="flex items-start sm:items-center gap-3">
+            {(quoteStatus === 'agreed' || quoteStatus === 'accepted') ? (
+              <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-md">
+                <CheckCircle2 className="w-5 h-5" />
+              </div>
+            ) : (quoteStatus === 'disagreed' || quoteStatus === 'rejected') ? (
+              <div className="w-10 h-10 rounded-xl bg-rose-600 text-white flex items-center justify-center shrink-0 shadow-md">
+                <XCircle className="w-5 h-5" />
+              </div>
+            ) : quoteStatus === 'sent' ? (
+              <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-md relative">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-xl bg-blue-400 opacity-40"></span>
+                <Clock className="w-5 h-5 relative" />
+              </div>
+            ) : (
+              <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0 border border-amber-300/40">
+                <FileSpreadsheet className="w-5 h-5" />
+              </div>
+            )}
+
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[10px] font-extrabold uppercase tracking-widest text-surface-500 dark:text-surface-400">
+                  Live Client Track:
+                </span>
+                {(quoteStatus === 'agreed' || quoteStatus === 'accepted') ? (
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-emerald-600 text-white shadow-xs inline-flex items-center gap-1">
+                    <Check className="w-3 h-3" /> CLIENT APPROVED (WON)
+                  </span>
+                ) : (quoteStatus === 'disagreed' || quoteStatus === 'rejected') ? (
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-rose-600 text-white shadow-xs inline-flex items-center gap-1">
+                    <X className="w-3 h-3" /> REVISIONS REQUESTED
+                  </span>
+                ) : quoteStatus === 'sent' ? (
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-blue-600 text-white shadow-xs inline-flex items-center gap-1">
+                    <span className="w-2 h-2 rounded-full bg-white animate-pulse"></span> AWAITING CLIENT ACTION
+                  </span>
+                ) : (
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200">
+                    DRAFT (UNSENT)
+                  </span>
+                )}
+
+                {respondedAt && (
+                  <span className="text-[11px] text-surface-500">
+                    • Recorded: {formatDate(respondedAt)}
+                  </span>
+                )}
+              </div>
+
+              {/* Remarks or sub-text */}
+              {(quoteStatus === 'agreed' || quoteStatus === 'accepted') ? (
+                <p className="text-xs text-emerald-900 dark:text-emerald-200 mt-1">
+                  Client accepted this proposal online! Active renewals &amp; SLAs are enrolled. Ready for formal GST Invoicing.
+                  {clientFeedback && <span className="block italic text-[11px] text-emerald-800 dark:text-emerald-300 font-medium mt-0.5">"{clientFeedback}"</span>}
+                </p>
+              ) : (quoteStatus === 'disagreed' || quoteStatus === 'rejected') ? (
+                <p className="text-xs text-rose-900 dark:text-rose-200 mt-1">
+                  Client requested revisions: <strong className="font-semibold italic">"{clientFeedback || 'Price adjustment or scope terms review requested.'}"</strong>
+                </p>
+              ) : quoteStatus === 'sent' ? (
+                <p className="text-xs text-blue-900 dark:text-blue-200 mt-1">
+                  Official proposal dispatched to <strong className="underline">{clientEmail || 'client'}</strong>. Client can view, accept or request changes in real-time.
+                </p>
+              ) : (
+                <p className="text-xs text-surface-600 dark:text-surface-400 mt-0.5">
+                  Compose line items and click <strong>"Send to Client"</strong> to trigger real-time approval tracking.
+                </p>
+              )}
+            </div>
+          </div>
+
+          {/* Quick Actions & Live Simulator */}
+          <div className="flex items-center gap-2 flex-wrap shrink-0">
+            {/* Copy Client Link */}
+            {(responseToken || initialQuote?.response_token) && (
+              <button
+                type="button"
+                onClick={handleCopyClientLink}
+                className="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-white dark:bg-surface-800 text-surface-700 dark:text-surface-300 border border-surface-200 dark:border-surface-700 hover:bg-surface-50 dark:hover:bg-surface-700 transition-colors flex items-center gap-1 cursor-pointer"
+                title="Copy client approval link"
+              >
+                <Copy className="w-3 h-3 text-brand-600" />
+                <span>Copy Client Link</span>
+              </button>
+            )}
+
+            {/* Open Client Response Portal */}
+            {(responseToken || initialQuote?.response_token) && (
+              <button
+                type="button"
+                onClick={handleOpenClientPortal}
+                className="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-white dark:bg-surface-800 text-surface-700 dark:text-surface-300 border border-surface-200 dark:border-surface-700 hover:bg-surface-50 dark:hover:bg-surface-700 transition-colors flex items-center gap-1 cursor-pointer"
+                title="Test / Open Client Portal"
+              >
+                <ExternalLink className="w-3 h-3 text-blue-600" />
+                <span>Open Portal ↗</span>
+              </button>
+            )}
+
+            {/* Quick status actions */}
+            {quoteStatus !== 'agreed' && quoteStatus !== 'accepted' && (
+              <button
+                type="button"
+                onClick={handleMarkAgreed}
+                className="px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-colors flex items-center gap-1 cursor-pointer"
+                title="Client agreed verbally over call or email"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>Mark Agreed</span>
+              </button>
+            )}
+
+            {quoteStatus !== 'disagreed' && quoteStatus !== 'rejected' && (
+              <button
+                type="button"
+                onClick={() => handleMarkDisagreed()}
+                className="px-3 py-1.5 rounded-xl text-xs font-bold bg-rose-50 hover:bg-rose-100 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300 border border-rose-200 dark:border-rose-800 transition-colors flex items-center gap-1 cursor-pointer"
+                title="Client requested revisions"
+              >
+                <XCircle className="w-3.5 h-3.5" />
+                <span>Mark Revisions</span>
+              </button>
+            )}
+
+            {/* Convert to Invoice CTA if agreed */}
+            {(quoteStatus === 'agreed' || quoteStatus === 'accepted') && !isAlreadyInvoiced && (
+              <button
+                type="button"
+                onClick={handleConvertToInvoiceDirect}
+                disabled={submitting}
+                className="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white shadow-md flex items-center gap-1 cursor-pointer animate-pulse"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>Convert to Invoice</span>
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
       {/* ─────────────────────────────────────────────────────────────
           TOP CONTROL BAR: Mode, Sub-Tabs, Template Selector & Branding
       ────────────────────────────────────────────────────────────── */}
@@ -1366,8 +1588,11 @@ export default function UnifiedMspQuoteBuilder({
                       type="button"
                       onClick={() => handleAddItemRow({
                         service: cat.name,
-                        description: cat.description || 'Standard Managed Enterprise Service',
-                        unitPrice: 1500
+                        description: cat.description || `${cat.name} enterprise subscription with SLA.`,
+                        category: cat.category || 'Software',
+                        hsnSac: cat.hsnSac || '998315',
+                        unitPrice: cat.unitRate || 1500,
+                        taxPercent: cat.taxPercent || 18
                       })}
                       className="px-2.5 py-1 text-xs rounded-lg bg-white dark:bg-surface-800 border border-surface-200 dark:border-surface-700 hover:border-indigo-400 transition-colors flex items-center gap-1.5 cursor-pointer font-medium"
                     >
@@ -1403,7 +1628,7 @@ export default function UnifiedMspQuoteBuilder({
             </div>
 
             {/* Table */}
-            <div className="overflow-x-auto rounded-xl border border-surface-200 dark:border-surface-700/80">
+            <div className="overflow-x-auto min-h-[360px] pb-28 rounded-xl border border-surface-200 dark:border-surface-700/80">
               <table className="w-full text-left text-xs min-w-[900px]">
                 <thead className="bg-surface-50 dark:bg-surface-900/80 text-surface-600 dark:text-surface-300 text-[11px] font-bold border-b border-surface-200 dark:border-surface-700">
                   <tr>
@@ -1426,12 +1651,14 @@ export default function UnifiedMspQuoteBuilder({
                         {index + 1}
                       </td>
                       <td className="py-3 px-3 space-y-1">
-                        <input
-                          type="text"
+                        <ServiceCombobox
                           value={item.service}
-                          onChange={(e) => handleItemChange(item.id, 'service', e.target.value)}
+                          onChange={(val) => handleItemChange(item.id, 'service', val)}
+                          onSelectService={(serviceObj) => handleSelectServiceForItem(item.id, serviceObj)}
+                          catalogServices={catalogServices}
+                          clientServices={availableServices}
+                          clientName={clientName}
                           placeholder="Service / Product Name (e.g. AWS Cloud Services)"
-                          className="w-full px-2.5 py-1.5 text-xs font-bold rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-surface-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-brand-500"
                         />
                         <textarea
                           rows={2}
@@ -1816,15 +2043,37 @@ export default function UnifiedMspQuoteBuilder({
 
                 {/* Action Buttons */}
                 <div className="space-y-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={handleConvertToInvoiceDirect}
-                    disabled={submitting}
-                    className="w-full py-2.5 px-3 rounded-xl font-bold text-xs bg-emerald-600 hover:bg-emerald-700 text-white flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer disabled:opacity-50"
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>Convert to Invoice</span>
-                  </button>
+                  {isQuoteSent && (
+                    <button
+                      type="button"
+                      onClick={handleConvertToInvoiceDirect}
+                      disabled={submitting}
+                      className="w-full py-2.5 px-3 rounded-xl font-bold text-xs bg-emerald-600 hover:bg-emerald-700 text-white flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer disabled:opacity-50"
+                      title="Convert this sent quotation into an official GST tax invoice"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>Convert to Invoice</span>
+                    </button>
+                  )}
+
+                  {!isQuoteSent && !isAlreadyInvoiced && (
+                    <button
+                      type="button"
+                      disabled
+                      className="w-full py-2.5 px-3 rounded-xl font-medium text-xs bg-surface-100 dark:bg-surface-800 text-surface-400 dark:text-surface-500 flex items-center justify-center gap-1.5 border border-dashed border-surface-200 dark:border-surface-700 cursor-not-allowed"
+                      title="Quotation must be sent to the client before converting to an invoice"
+                    >
+                      <Lock className="w-3.5 h-3.5 text-surface-400" />
+                      <span>Convert to Invoice (Send Quote First)</span>
+                    </button>
+                  )}
+
+                  {isAlreadyInvoiced && (
+                    <div className="w-full py-2.5 px-3 rounded-xl font-bold text-xs bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center justify-center gap-1.5">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>Converted to Invoice #{initialQuote?.invoice_number}</span>
+                    </div>
+                  )}
 
                   <div className="grid grid-cols-2 gap-2">
                     <button
@@ -1876,16 +2125,29 @@ export default function UnifiedMspQuoteBuilder({
             </div>
 
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={handleConvertToInvoiceDirect}
-                disabled={submitting}
-                className="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer disabled:opacity-50"
-                title="Convert this quotation to an official GST tax invoice"
-              >
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>Convert to Invoice</span>
-              </button>
+              {isQuoteSent && (
+                <button
+                  type="button"
+                  onClick={handleConvertToInvoiceDirect}
+                  disabled={submitting}
+                  className="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer disabled:opacity-50"
+                  title="Convert this quotation to an official GST tax invoice"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>Convert to Invoice</span>
+                </button>
+              )}
+              {!isQuoteSent && !isAlreadyInvoiced && (
+                <button
+                  type="button"
+                  disabled
+                  className="px-3 py-1.5 rounded-lg text-xs font-medium bg-surface-100 dark:bg-surface-700 text-surface-400 dark:text-surface-500 flex items-center gap-1.5 border border-dashed border-surface-300 dark:border-surface-600 cursor-not-allowed"
+                  title="Quotation must be sent to the client before converting to an invoice"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>Convert to Invoice (Send First)</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => window.print()}
@@ -1911,7 +2173,10 @@ export default function UnifiedMspQuoteBuilder({
             <ZohoQuotePaper
               quote={quoteForPreview}
               onConvertToInvoice={handleConvertToInvoiceDirect}
-              showConvertToInvoiceBtn={true}
+              showConvertToInvoiceBtn={isQuoteSent}
+              onUpdateBranding={(newBranding) => setBranding(prev => ({ ...prev, ...newBranding }))}
+              apiToken={apiToken}
+              isEditable={true}
             />
           </div>
         </div>
@@ -2052,27 +2317,127 @@ export default function UnifiedMspQuoteBuilder({
                 </div>
               </div>
 
-              {/* Authorized Signatory Details */}
+              {/* UPI ID & UPI QR Code Upload */}
               <div className="grid grid-cols-2 gap-3 pt-2 border-t border-surface-100 dark:border-surface-700">
                 <div>
-                  <label className="block font-bold text-surface-700 dark:text-surface-300 mb-1">Authorized Signatory Name</label>
+                  <label className="block font-bold text-surface-700 dark:text-surface-300 mb-1">UPI ID (VPA) for Auto-QR</label>
                   <input
                     type="text"
-                    value={branding.signatory_name || ''}
-                    onChange={(e) => setBranding(prev => ({ ...prev, signatory_name: e.target.value }))}
-                    placeholder="e.g. Authorized Signatory"
-                    className="w-full px-3 py-2 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700"
+                    value={branding.upi_id || ''}
+                    onChange={(e) => setBranding(prev => ({ ...prev, upi_id: e.target.value }))}
+                    placeholder="e.g. billing@hdfcbank"
+                    className="w-full px-3 py-2 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 font-mono text-xs"
                   />
+                  <p className="text-[10px] text-surface-400 mt-1">Generates dynamic scannable QR on quote</p>
                 </div>
                 <div>
-                  <label className="block font-bold text-surface-700 dark:text-surface-300 mb-1">Signatory Title / Designation</label>
-                  <input
-                    type="text"
-                    value={branding.signatory_title || ''}
-                    onChange={(e) => setBranding(prev => ({ ...prev, signatory_title: e.target.value }))}
-                    placeholder="e.g. Director / Authorized Signatory"
-                    className="w-full px-3 py-2 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700"
-                  />
+                  <label className="block font-bold text-surface-700 dark:text-surface-300 mb-1">Custom UPI QR Code Image</label>
+                  <div className="flex items-center gap-2 mt-1">
+                    <input
+                      type="file"
+                      accept="image/*"
+                      id="builder-upi-qr-upload"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) {
+                          const reader = new FileReader();
+                          reader.onload = (ev) => {
+                            setBranding(prev => ({ ...prev, upi_qr_url: ev.target.result }));
+                          };
+                          reader.readAsDataURL(file);
+                        }
+                      }}
+                    />
+                    <label
+                      htmlFor="builder-upi-qr-upload"
+                      className="px-3 py-1.5 rounded-lg bg-surface-100 hover:bg-surface-200 text-xs font-semibold cursor-pointer border border-surface-300 flex items-center gap-1.5 text-surface-800"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      {branding.upi_qr_url ? 'Change QR' : 'Upload QR'}
+                    </label>
+                    {branding.upi_qr_url && (
+                      <div className="flex items-center gap-1.5">
+                        <img src={branding.upi_qr_url} alt="QR" className="w-7 h-7 object-contain rounded border" />
+                        <button
+                          type="button"
+                          onClick={() => setBranding(prev => ({ ...prev, upi_qr_url: '' }))}
+                          className="text-[10px] text-rose-500 hover:underline"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Authorized Signatory Details */}
+              <div className="space-y-3 pt-2 border-t border-surface-100 dark:border-surface-700">
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-bold text-surface-700 dark:text-surface-300 mb-1">Authorized Signatory Name</label>
+                    <input
+                      type="text"
+                      value={branding.signatory_name || ''}
+                      onChange={(e) => setBranding(prev => ({ ...prev, signatory_name: e.target.value }))}
+                      placeholder="e.g. Authorized Signatory"
+                      className="w-full px-3 py-2 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-surface-700 dark:text-surface-300 mb-1">Signatory Title / Designation</label>
+                    <input
+                      type="text"
+                      value={branding.signatory_title || ''}
+                      onChange={(e) => setBranding(prev => ({ ...prev, signatory_title: e.target.value }))}
+                      placeholder="e.g. Director / Authorized Signatory"
+                      className="w-full px-3 py-2 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-surface-700 dark:text-surface-300 mb-1">Authentic Signature Image (PNG / JPG)</label>
+                  <div className="flex items-center gap-3">
+                    <input
+                      type="file"
+                      accept="image/*"
+                      id="builder-signature-upload"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) {
+                          const reader = new FileReader();
+                          reader.onload = (ev) => {
+                            setBranding(prev => ({ ...prev, signature_url: ev.target.result }));
+                          };
+                          reader.readAsDataURL(file);
+                        }
+                      }}
+                    />
+                    <label
+                      htmlFor="builder-signature-upload"
+                      className="px-3 py-1.5 rounded-lg bg-surface-100 hover:bg-surface-200 text-xs font-semibold cursor-pointer border border-surface-300 flex items-center gap-1.5 text-surface-800"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      {branding.signature_url ? 'Change Signature' : 'Upload Signature Image'}
+                    </label>
+                    {branding.signature_url ? (
+                      <div className="flex items-center gap-2">
+                        <img src={branding.signature_url} alt="Signature" className="h-7 max-w-[120px] object-contain border rounded p-0.5 bg-white" />
+                        <button
+                          type="button"
+                          onClick={() => setBranding(prev => ({ ...prev, signature_url: '' }))}
+                          className="text-xs text-rose-500 hover:underline"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    ) : (
+                      <span className="text-[11px] text-surface-400 italic">Defaults to elegant cursive signature</span>
+                    )}
+                  </div>
                 </div>
               </div>
 

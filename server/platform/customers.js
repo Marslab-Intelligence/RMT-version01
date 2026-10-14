@@ -525,4 +525,46 @@ router.post('/:tenantId/actions/:action', async (req, res) => {
   }
 });
 
+// ── DELETE /api/platform/customers/:tenantId ──────────────────────────────────
+// Permanently removes a tenant and all its associated data (cascade).
+// Restricted to master admins with the 'owner' or 'admin' platform role.
+router.delete('/:tenantId', async (req, res) => {
+  const { tenantId } = req.params;
+  const { reason } = req.body || {};
+
+  try {
+    // Verify tenant exists before attempting deletion
+    const { rows: tenantCheck } = await db.query(
+      `SELECT id, slug, company_name FROM marslab_schema.tenants WHERE id = $1`,
+      [tenantId]
+    );
+    if (tenantCheck.length === 0) {
+      return res.status(404).json({ error: 'Tenant not found.' });
+    }
+    const tenant = tenantCheck[0];
+
+    // Write audit log BEFORE the cascade delete (so the record still exists)
+    await logPlatformAudit(req.masterAdmin.id, req.masterAdmin.email, 'tenant.deleted', {
+      targetType: 'tenant',
+      targetId: tenantId,
+      before: { slug: tenant.slug, company_name: tenant.company_name },
+      note: reason || 'Removed by master platform console',
+      ip: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
+
+    // Cascade delete — FK ON DELETE CASCADE handles all child tables
+    await db.query(`DELETE FROM marslab_schema.tenants WHERE id = $1`, [tenantId]);
+
+    return res.json({
+      success: true,
+      message: `Client "${tenant.company_name}" has been permanently removed from the platform.`,
+    });
+  } catch (err) {
+    console.error(`[platform/customers DELETE /${req.params.tenantId}]`, err);
+    return res.status(500).json({ error: 'Failed to delete client.' });
+  }
+});
+
 export default router;
+

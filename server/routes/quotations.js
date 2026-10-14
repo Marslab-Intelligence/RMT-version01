@@ -32,8 +32,8 @@ function getFiscalYearCode(d = new Date()) {
 router.get('/next-number', authenticateToken, async (req, res) => {
   try {
     const fy = getFiscalYearCode();
-    const { rows } = await db.query('SELECT COUNT(*) as cnt FROM quotations');
-    const seq = parseInt(rows[0]?.cnt || 0, 10) + 1;
+    const { rows } = await db.query('SELECT GREATEST(COUNT(*), COALESCE(MAX(id), 0)) as max_cnt FROM quotations');
+    const seq = parseInt(rows[0]?.max_cnt || 0, 10) + 1;
     const nextNumber = `QT/${fy}/${String(seq).padStart(4, '0')}`;
     res.json({
       nextNumber,
@@ -49,6 +49,157 @@ router.get('/next-number', authenticateToken, async (req, res) => {
 });
 
 // ============================================================
+// 1b. GET /api/quotations/catalog-services
+// Returns all product pricing catalog items and renewal services
+// for searchable autocomplete with auto-fill attributes
+// ============================================================
+router.get('/catalog-services', authenticateToken, async (req, res) => {
+  try {
+    // 1. Fetch from product_pricing
+    const pricingRes = await db.query(`
+      SELECT 
+        id, 
+        vendor, 
+        product_name, 
+        service_category, 
+        list_price, 
+        erp_price, 
+        purchase_cost, 
+        sales_cost, 
+        description 
+      FROM product_pricing
+      ORDER BY vendor ASC, product_name ASC
+    `);
+
+    // 2. Fetch distinct services from renewals
+    const renewalRes = await db.query(`
+      SELECT DISTINCT ON (LOWER(TRIM(service)))
+        id,
+        vendor,
+        service,
+        product,
+        value,
+        sales_cost,
+        description
+      FROM renewals
+      WHERE service IS NOT NULL AND TRIM(service) != ''
+        AND (is_deleted IS NULL OR is_deleted = FALSE)
+      ORDER BY LOWER(TRIM(service)), id DESC
+    `);
+
+    const normalizeCategory = (cat, name = '') => {
+      const lower = `${cat || ''} ${name || ''}`.toLowerCase();
+      if (lower.includes('cloud') || lower.includes('aws') || lower.includes('azure') || lower.includes('hosting')) {
+        return 'Cloud Infrastructure';
+      }
+      if (lower.includes('sla') || lower.includes('managed') || lower.includes('support') || lower.includes('maintenance')) {
+        return 'Managed Service / SLA';
+      }
+      if (lower.includes('security') || lower.includes('sophos') || lower.includes('sentinel') || lower.includes('firewall') || lower.includes('antivirus') || lower.includes('xdr')) {
+        return 'Cybersecurity';
+      }
+      if (lower.includes('hardware') || lower.includes('laptop') || lower.includes('server') || lower.includes('router') || lower.includes('switch')) {
+        return 'Hardware';
+      }
+      if (lower.includes('consulting') || lower.includes('professional') || lower.includes('implementation') || lower.includes('migration')) {
+        return 'Professional Services';
+      }
+      return 'Software';
+    };
+
+    const getHsnSac = (category) => {
+      switch (category) {
+        case 'Cloud Infrastructure': return '998315';
+        case 'Managed Service / SLA': return '998313';
+        case 'Cybersecurity': return '998315';
+        case 'Hardware': return '847130';
+        case 'Professional Services': return '998311';
+        default: return '998315';
+      }
+    };
+
+    const serviceMap = new Map();
+
+    for (const p of pricingRes.rows) {
+      const pName = (p.product_name || '').trim();
+      if (!pName) continue;
+      const key = `${p.vendor ? p.vendor + ' ' : ''}${pName}`.toLowerCase();
+      const displayName = p.vendor && !pName.toLowerCase().includes(p.vendor.toLowerCase())
+        ? `${p.vendor} - ${pName}`
+        : pName;
+      const category = normalizeCategory(p.service_category, pName);
+      const rate = parseFloat(p.list_price) || parseFloat(p.sales_cost) || parseFloat(p.erp_price) || 0;
+
+      serviceMap.set(key, {
+        id: `prod_${p.id}`,
+        name: displayName,
+        rawName: pName,
+        vendor: p.vendor || '',
+        category,
+        hsnSac: getHsnSac(category),
+        unitRate: rate,
+        taxPercent: 18,
+        description: p.description || `${displayName} subscription and licensing coverage with dedicated SLA.`,
+        source: 'product_catalog'
+      });
+    }
+
+    for (const r of renewalRes.rows) {
+      const rName = (r.service || '').trim();
+      if (!rName) continue;
+      const key = rName.toLowerCase();
+      if (!serviceMap.has(key)) {
+        const category = normalizeCategory(r.product, rName);
+        const rate = parseFloat(r.sales_cost) || parseFloat(r.value) || 0;
+        serviceMap.set(key, {
+          id: `ren_${r.id}`,
+          name: rName,
+          rawName: rName,
+          vendor: r.vendor || '',
+          category,
+          hsnSac: getHsnSac(category),
+          unitRate: rate,
+          taxPercent: 18,
+          description: r.description || `${rName} ongoing managed cloud & license service plan.`,
+          source: 'renewals'
+        });
+      }
+    }
+
+    // Standard enterprise presets
+    const presets = [
+      { name: 'Microsoft 365 Business Premium', vendor: 'Microsoft', category: 'Software', hsnSac: '998315', unitRate: 1850, description: 'Cloud Productivity, Advanced Security & Device Management suite with Teams, Exchange & Defender.', taxPercent: 18 },
+      { name: 'Microsoft 365 Business Standard', vendor: 'Microsoft', category: 'Software', hsnSac: '998315', unitRate: 980, description: 'Fully installed Office desktop apps, business email & cloud storage.', taxPercent: 18 },
+      { name: 'Microsoft 365 Business Basic', vendor: 'Microsoft', category: 'Software', hsnSac: '998315', unitRate: 180, description: 'Web and mobile apps for Word, Excel, PowerPoint, with 1 TB OneDrive & Exchange.', taxPercent: 18 },
+      { name: 'AWS Cloud Infrastructure Hosting', vendor: 'Amazon Web Services', category: 'Cloud Infrastructure', hsnSac: '998315', unitRate: 15000, description: 'Enterprise AWS compute instances, VPC architecture, automated snapshot backups & 99.99% SLA.', taxPercent: 18 },
+      { name: 'Google Workspace Business Starter', vendor: 'Google', category: 'Software', hsnSac: '998315', unitRate: 175, description: 'Custom business email, 30 GB pooled storage per user, 100-participant video meetings.', taxPercent: 18 },
+      { name: 'Google Workspace Business Standard', vendor: 'Google', category: 'Software', hsnSac: '998315', unitRate: 840, description: 'Business email, 2 TB pooled storage, 150-participant video meetings with recording.', taxPercent: 18 },
+      { name: 'Sophos Intercept X Advanced with XDR', vendor: 'Sophos', category: 'Cybersecurity', hsnSac: '998315', unitRate: 2450, description: 'Next-gen endpoint protection, anti-ransomware CryptoGuard & cross-product threat investigation.', taxPercent: 18 },
+      { name: 'SentinelOne Singularity Complete', vendor: 'SentinelOne', category: 'Cybersecurity', hsnSac: '998315', unitRate: 2850, description: 'Autonomous AI-powered EDR with automated 1-click remediation and rollback.', taxPercent: 18 },
+      { name: 'Veeam Backup & Replication Enterprise', vendor: 'Veeam', category: 'Software', hsnSac: '998315', unitRate: 4200, description: 'Comprehensive backup, recovery and data security across cloud, virtual and physical workloads.', taxPercent: 18 },
+      { name: 'Fortinet FortiGate UTM Annual License', vendor: 'Fortinet', category: 'Cybersecurity', hsnSac: '998315', unitRate: 18500, description: 'Unified Threat Management subscription including IPS, Antivirus, Web Filtering & FortiCare 24/7.', taxPercent: 18 },
+      { name: 'Enterprise Managed IT SLA Support', vendor: 'Internal MSP', category: 'Managed Service / SLA', hsnSac: '998313', unitRate: 8500, description: 'Comprehensive 24/7/365 infrastructure monitoring, proactive patch management, and priority ticketing.', taxPercent: 18 }
+    ];
+
+    for (const preset of presets) {
+      const key = preset.name.toLowerCase();
+      if (!serviceMap.has(key)) {
+        serviceMap.set(key, {
+          id: `preset_${key.replace(/[^a-z0-9]/g, '_')}`,
+          ...preset,
+          rawName: preset.name,
+          source: 'standard_catalog'
+        });
+      }
+    }
+
+    const catalogList = Array.from(serviceMap.values()).sort((a, b) => a.name.localeCompare(b.name));
+    res.json(catalogList);
+  } catch (err) {
+    console.error('Error fetching catalog services:', err);
+    res.status(500).json({ error: 'Failed to fetch catalog services' });
+  }
+});
 // 1. GET /api/quotations/clients
 // Returns distinct clients with total services & nearest renewal date
 // Includes both existing active renewal clients and new prospect clients!
@@ -443,8 +594,9 @@ router.put('/branding', authenticateToken, async (req, res) => {
           account_number = $14, ifsc = $15, branch = $16, upi_id = $17,
           signatory_name = $18, signatory_title = $19, msme_udyam = $20,
           msme_type = $21, include_msme = $22, include_banking = $23,
-          registered_office = $24, updated_at = NOW()
-        WHERE id = $25
+          registered_office = $24, signature_url = $25, upi_qr_url = $26,
+          updated_at = NOW()
+        WHERE id = $27
         RETURNING *
       `, [
         b.company_name || 'Enterprise Solutions & Services',
@@ -471,6 +623,8 @@ router.put('/branding', authenticateToken, async (req, res) => {
         b.include_msme !== false,
         b.include_banking !== false,
         b.registered_office || b.address || '',
+        b.signature_url || '',
+        b.upi_qr_url || '',
         existing[0].id
       ]);
       res.json({ branding: updated });
@@ -480,8 +634,9 @@ router.put('/branding', authenticateToken, async (req, res) => {
           company_name, tagline, address, gstin, pan, cin, email, phone, website,
           logo_url, default_tax_percent, default_tax_type, bank_name, account_number,
           ifsc, branch, upi_id, signatory_name, signatory_title, msme_udyam,
-          msme_type, include_msme, include_banking, registered_office
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)
+          msme_type, include_msme, include_banking, registered_office,
+          signature_url, upi_qr_url
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26)
         RETURNING *
       `, [
         b.company_name || 'Enterprise Solutions & Services',
@@ -507,7 +662,9 @@ router.put('/branding', authenticateToken, async (req, res) => {
         b.msme_type || 'Micro',
         b.include_msme !== false,
         b.include_banking !== false,
-        b.registered_office || b.address || ''
+        b.registered_office || b.address || '',
+        b.signature_url || '',
+        b.upi_qr_url || ''
       ]);
       res.json({ branding: inserted });
     }
@@ -606,8 +763,10 @@ router.post('/generate', authenticateToken, async (req, res) => {
     let quoteNumber = customQuoteNumber ? String(customQuoteNumber).trim() : '';
     if (!quoteNumber) {
       const fy = getFiscalYearCode();
-      const { rows: countRows } = await client.query('SELECT COUNT(*) as cnt FROM quotations');
-      const seq = parseInt(countRows[0]?.cnt || 0, 10) + 1;
+      await client.query("SET LOCAL app.bypass_rls = 'on'");
+      const { rows: countRows } = await client.query('SELECT COUNT(*) as cnt, MAX(id) as max_id FROM quotations');
+      await client.query("SET LOCAL app.bypass_rls = 'off'");
+      const seq = Math.max(parseInt(countRows[0]?.cnt || 0, 10), parseInt(countRows[0]?.max_id || 0, 10)) + 1;
       quoteNumber = `QT/${fy}/${String(seq).padStart(4, '0')}${version > 1 ? `-R${version}` : ''}`;
     }
 
@@ -802,7 +961,7 @@ router.post('/generate', authenticateToken, async (req, res) => {
     let emailResult = { success: false };
     if (quoteStatus === 'sent' && sendEmailNow) {
       try {
-        const emailHtml = generateQuotationEmailHtml({
+        const emailOptions = {
           quoteNumber,
           clientName,
           clientEmail,
@@ -814,20 +973,55 @@ router.post('/generate', authenticateToken, async (req, res) => {
           taxAmount: computedTaxAmount,
           grandTotal: computedGrandTotal,
           validUntil: quoteValidUntil,
-          aiPitch,
+          quoteDate: quoteDateVal,
+          branch,
+          termsConditions,
           responseToken,
           frontendUrl: process.env.FRONTEND_URL || `${req.protocol}://${req.get('host')}`,
           version,
-          previousGrandTotal
-        });
+          status: 'sent',
+          previousGrandTotal,
+        };
+
+        const emailHtml = generateQuotationEmailHtml(emailOptions);
+
+        // Generate matching PDF attachment using Puppeteer
+        const attachments = [];
+        try {
+          const { generatePdfFromHtml } = await import('../services/pdfService.js');
+          const pdfHtml = generateQuotationEmailHtml({ ...emailOptions, forPdf: true });
+          const pdfBuffer = await generatePdfFromHtml(pdfHtml);
+          const safeFilename = `Quotation_${String(quoteNumber).replace(/[\/\\]/g, '_')}.pdf`;
+          attachments.push({
+            filename: safeFilename,
+            content: pdfBuffer,
+            contentType: 'application/pdf',
+          });
+        } catch (pdfErr) {
+          console.warn('PDF generation warning:', pdfErr.message);
+        }
+
+        const { getTenantSenderConfig } = await import('../services/emailService.js');
+        const tenantSender = await getTenantSenderConfig(req.user.tenantId);
 
         emailResult = await sendEmail({
           to: clientEmail,
           cc: salesEmail || req.user.email,
-          subject: `Renewal Quotation #${quoteNumber} – ${clientName} [Action Required]`,
+          subject: `Quotation #${quoteNumber} – ${clientName}`,
           html: emailHtml,
-          from: '"Sidcorp Commercial Operations" <renewals@sidcorptech.net>'
+          from: tenantSender.senderString,
+          tenantId: req.user.tenantId,
+          attachments,
         });
+
+        if (emailResult.success) {
+          await db.query(
+            `INSERT INTO email_logs (
+              tenant_id, client_name, service, recipient_email, recipient_type, email_type, subject, status
+            ) VALUES ($1, $2, $3, $4, 'client', 'quotation', $5, 'sent')`,
+            [req.user.tenantId, clientName, service, clientEmail, `Quotation #${quoteNumber} – ${clientName}`]
+          ).catch((e) => console.warn('Failed to record email log:', e.message));
+        }
       } catch (mailErr) {
         console.warn('Email dispatch warning:', mailErr.message);
       }
@@ -1280,6 +1474,147 @@ router.post('/respond', async (req, res) => {
 });
 
 // ============================================================
+// 7.1 GET /api/quotations/one-click-respond
+// Instant 1-click confirmation endpoint directly from email links
+// ============================================================
+router.get('/one-click-respond', async (req, res) => {
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    const token = clean(req.query.token);
+    const rawAction = req.query.action || req.query.decision || 'agree';
+    const action = String(rawAction).toLowerCase().trim();
+    const feedback = clean(req.query.feedback) || (action === 'disagree' ? 'Client requested revision via 1-click email action.' : null);
+
+    if (!token || !action || !['agree', 'disagree'].includes(action)) {
+      await client.query('ROLLBACK');
+      return res.status(400).send(`
+        <!DOCTYPE html><html><head><meta charset="utf-8"><title>Response Error</title></head>
+        <body style="font-family:sans-serif;text-align:center;padding:50px;background:#f8fafc;">
+          <div style="max-width:500px;margin:auto;background:#fff;padding:30px;border-radius:12px;box-shadow:0 4px 15px rgba(0,0,0,0.05);">
+            <h2 style="color:#ef4444;">⚠️ Invalid or Missing Response Token</h2>
+            <p style="color:#64748b;">The link you clicked appears to be incomplete or expired.</p>
+          </div>
+        </body></html>
+      `);
+    }
+
+    const { rows: quotes } = await client.query(
+      'SELECT * FROM quotations WHERE response_token = $1',
+      [token]
+    );
+
+    if (quotes.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).send(`
+        <!DOCTYPE html><html><head><meta charset="utf-8"><title>Quotation Expired</title></head>
+        <body style="font-family:sans-serif;text-align:center;padding:50px;background:#f8fafc;">
+          <div style="max-width:500px;margin:auto;background:#fff;padding:30px;border-radius:12px;box-shadow:0 4px 15px rgba(0,0,0,0.05);">
+            <h2 style="color:#ef4444;">⚠️ Quotation Not Found</h2>
+            <p style="color:#64748b;">This quotation token has expired or has already been fulfilled.</p>
+          </div>
+        </body></html>
+      `);
+    }
+
+    const quote = quotes[0];
+    const newStatus = action === 'agree' ? 'agreed' : 'disagreed';
+
+    // Update quotation record
+    const { rows: [updatedQuote] } = await client.query(`
+      UPDATE quotations
+      SET status = $1,
+          client_feedback = COALESCE($2, client_feedback),
+          responded_at = NOW(),
+          updated_at = NOW()
+      WHERE id = $3
+      RETURNING *
+    `, [newStatus, feedback || null, quote.id]);
+
+    if (action === 'agree') {
+      await convertAgreedQuoteToRenewals(client, updatedQuote);
+    } else {
+      await client.query(`
+        INSERT INTO notifications (user_id, role, title, message, type, link)
+        VALUES ($1, 'sales', $2, $3, 'warning', '/renewals')
+      `, [
+        quote.created_by,
+        `⚠️ Revision Requested: ${quote.client_name}`,
+        `Client requested revision on Quote #${quote.quotation_number}.`,
+      ]);
+
+      await client.query(`
+        INSERT INTO activity_logs (user_id, action, entity_type, entity_id, details)
+        VALUES ($1, 'quotation_disagreed', 'quotation', $2, $3)
+      `, [
+        quote.created_by,
+        quote.id,
+        `Client ${quote.client_name} requested revision on Quotation #${quote.quotation_number} via 1-click email response.`
+      ]);
+    }
+
+    await client.query('COMMIT');
+
+    const formattedAmount = Number(quote.grand_total).toLocaleString('en-IN', { minimumFractionDigits: 2 });
+    return res.send(`
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Quotation #${quote.quotation_number} Confirmed</title>
+      </head>
+      <body style="margin:0;padding:40px 16px;background-color:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,sans-serif;-webkit-font-smoothing:antialiased;">
+        <div style="max-width:540px;margin:0 auto;background:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 12px 30px rgba(0,0,0,0.06);border:1px solid #e2e8f0;text-align:center;">
+          <div style="background:${action === 'agree' ? 'linear-gradient(135deg, #15803d, #16a34a)' : 'linear-gradient(135deg, #b91c1c, #dc2626)'};padding:36px 32px;color:#ffffff;">
+            <div style="font-size:44px;margin-bottom:12px;">${action === 'agree' ? '🎉' : '📝'}</div>
+            <h1 style="margin:0;font-size:24px;font-weight:800;letter-spacing:-0.5px;">
+              ${action === 'agree' ? 'Quotation Accepted Successfully!' : 'Revision Request Received'}
+            </h1>
+            <p style="margin:8px 0 0 0;font-size:13px;opacity:0.92;">
+              Quote Ref #${quote.quotation_number} • ${quote.client_name}
+            </p>
+          </div>
+          <div style="padding:32px 32px 36px 32px;color:#334155;">
+            <p style="font-size:15px;line-height:1.6;margin:0 0 20px 0;font-weight:500;">
+              ${action === 'agree' 
+                ? 'Thank you for your confirmation! Your commercial agreement and service coverage are now officially active.' 
+                : 'Thank you for your feedback. Our solutions desk has been notified and will reach out with a revised counter quotation shortly.'}
+            </p>
+            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:16px 20px;text-align:left;font-size:13px;margin-bottom:24px;">
+              <div style="display:flex;justify-content:space-between;margin-bottom:6px;">
+                <span style="color:#64748b;">Quotation Number:</span>
+                <strong style="color:#0f172a;font-family:monospace;">${quote.quotation_number}</strong>
+              </div>
+              <div style="display:flex;justify-content:space-between;margin-bottom:6px;">
+                <span style="color:#64748b;">Total Value:</span>
+                <strong style="color:#16a34a;">₹${formattedAmount}</strong>
+              </div>
+              <div style="display:flex;justify-content:space-between;">
+                <span style="color:#64748b;">Status:</span>
+                <span style="background:${action === 'agree' ? '#dcfce7' : '#fee2e2'};color:${action === 'agree' ? '#15803d' : '#991b1b'};padding:2px 8px;border-radius:100px;font-size:11px;font-weight:700;text-transform:uppercase;">
+                  ${action === 'agree' ? 'Accepted & Won' : 'Revision Pending'}
+                </span>
+              </div>
+            </div>
+            <p style="font-size:12px;color:#94a3b8;margin:0;">
+              ✓ You can close this browser window safely. An official record has been logged in your account history.
+            </p>
+          </div>
+        </div>
+      </body>
+      </html>
+    `);
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('Error handling 1-click quotation response:', err);
+    res.status(500).send('An error occurred recording your response.');
+  } finally {
+    client.release();
+  }
+});
+
+// ============================================================
 // 7.2 POST /api/quotations/:id/agree
 // Internal endpoint: Super Admin or Sales marks a quotation as Agreed
 // Automatically onboards client and creates renewals on the timeline
@@ -1319,6 +1654,50 @@ router.post('/:id/agree', authenticateToken, async (req, res) => {
     await client.query('ROLLBACK');
     console.error('Error marking quote as agreed:', err);
     res.status(500).json({ error: err.message || 'Failed to agree quotation.' });
+  } finally {
+    client.release();
+  }
+});
+
+// ============================================================
+// 7.3 POST /api/quotations/:id/disagree
+// Internal endpoint: Sales or Client records Disagree / Revision Requested
+// ============================================================
+router.post('/:id/disagree', authenticateToken, async (req, res) => {
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    const { id } = req.params;
+    const feedback = clean(req.body.feedback) || 'Client requested pricing / terms revisions.';
+
+    const { rows: quotes } = await client.query('SELECT * FROM quotations WHERE id = $1', [id]);
+    if (quotes.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Quotation not found.' });
+    }
+
+    const quote = quotes[0];
+    const { rows: [updatedQuote] } = await client.query(`
+      UPDATE quotations
+      SET status = 'disagreed',
+          client_feedback = $1,
+          responded_at = COALESCE(responded_at, NOW()),
+          updated_at = NOW()
+      WHERE id = $2
+      RETURNING *
+    `, [feedback, id]);
+
+    await client.query('COMMIT');
+
+    res.json({
+      success: true,
+      quotation: updatedQuote,
+      message: `Quotation #${quote.quotation_number} marked as Changes Requested.`
+    });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('Error marking quote as disagreed:', err);
+    res.status(500).json({ error: err.message || 'Failed to update quotation status.' });
   } finally {
     client.release();
   }
@@ -2078,6 +2457,28 @@ router.post('/:id/convert-to-invoice', authenticateToken, async (req, res) => {
       return res.status(404).json({ error: 'Quotation not found' });
     }
     const quote = rows[0];
+
+    // Validate quotation status: Only allowed if quote has already been sent to client
+    if (quote.status === 'draft') {
+      await client.query('ROLLBACK');
+      return res.status(400).json({
+        error: 'This quotation is still in draft state. It must be sent to the client before converting to an invoice.'
+      });
+    }
+
+    if (quote.status === 'invoiced' || quote.invoice_number) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({
+        error: `Quotation #${quote.quotation_number} has already been converted to Invoice #${quote.invoice_number || 'INV'}.`
+      });
+    }
+
+    if (!['sent', 'agreed'].includes(quote.status)) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({
+        error: `Cannot convert quotation with status "${quote.status}" to an invoice. Quotation must be sent to the client first.`
+      });
+    }
 
     // Determine sequential invoice number if not already present
     let invoiceNum = quote.invoice_number;

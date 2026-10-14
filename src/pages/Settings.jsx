@@ -1,12 +1,13 @@
 import React, { useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { Save, User, Shield, Settings as SettingsIcon, KeyRound, Zap, Camera, Trash2, Sun, Moon, Palette, PanelLeft, LogOut, LifeBuoy, Monitor, Check } from 'lucide-react';
+import { Save, User, Shield, Settings as SettingsIcon, KeyRound, Zap, Camera, Trash2, Sun, Moon, Palette, PanelLeft, LogOut, LifeBuoy, Monitor, Check, LayoutGrid } from 'lucide-react';
 import toast from 'react-hot-toast';
 import StatusBadge from '../components/common/StatusBadge';
 import MfaSettingsCard from '../components/auth/MfaSettingsCard';
 import MfaPolicyCard from '../components/auth/MfaPolicyCard';
 import { useTheme } from '../context/ThemeContext';
 import Support from './Support';
+import CustomDashboardStudio from '../components/dashboard/CustomDashboardStudio';
 import { ChangeEmailCard, OwnershipCard, DevicesCard } from '../components/auth/AccountSecurityCards';
 import { useSearchParams } from 'react-router-dom';
 import { confirmDialog } from '../components/ConfirmHost';
@@ -37,7 +38,7 @@ export default function Settings() {
   const { user, token, setUser, logout } = useAuth();
   const { isDarkMode, setTheme, themeMode, setThemeMode } = useTheme();
   const [params] = useSearchParams();
-  const [activeTab, setActiveTab] = useState(['profile', 'appearance', 'security', 'support', 'system'].includes(params.get('tab')) ? params.get('tab') : 'profile');
+  const [activeTab, setActiveTab] = useState(['profile', 'appearance', 'custom_dashboard', 'security', 'support', 'system'].includes(params.get('tab')) ? params.get('tab') : 'profile');
   const fileRef = useRef(null);
   const [nameDraft, setNameDraft] = useState(user?.fullName || '');
   const [savingName, setSavingName] = useState(false);
@@ -186,6 +187,23 @@ export default function Settings() {
           >
             <Palette className="w-4 h-4 flex-shrink-0" />
             <span>Appearance</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('custom_dashboard')}
+            className={`w-full flex items-center justify-between px-4 py-3 rounded-2xl font-bold text-xs transition-all border text-left ${
+              activeTab === 'custom_dashboard'
+                ? 'bg-white/80 dark:bg-slate-900/80 text-brand-600 dark:text-brand-400 border-brand-500/30 shadow-md backdrop-blur-xl'
+                : 'bg-white/40 dark:bg-white/5 text-slate-600 dark:text-slate-400 border-transparent hover:bg-white/60 dark:hover:bg-white/10'
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <LayoutGrid className="w-4 h-4 flex-shrink-0" />
+              <span>Custom Dashboard</span>
+            </div>
+            <span className="px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider bg-brand-500/15 text-brand-600 dark:text-brand-400 rounded-md border border-brand-500/30">
+              AI
+            </span>
           </button>
 
           <button
@@ -470,6 +488,10 @@ export default function Settings() {
                 </label>
               </div>
             </>
+          )}
+
+          {activeTab === 'custom_dashboard' && (
+            <CustomDashboardStudio />
           )}
 
           {activeTab === 'security' && (

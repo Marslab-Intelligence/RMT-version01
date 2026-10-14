@@ -555,11 +555,37 @@ export default function QuotationsPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to agree quotation');
       toast.success(data.message || 'Quotation accepted! Client renewals active on email timeline.');
+      if (data.quotation) {
+        setSelectedQuoteForView(data.quotation);
+      }
       fetchQuotations();
     } catch (err) {
       toast.error(err.message);
     } finally {
       setAgreeingQuoteId(null);
+    }
+  };
+
+  const handleMarkQuoteDisagreed = async (quote, feedback) => {
+    try {
+      const activeToken = await getAuthToken();
+      const res = await fetch(`/api/quotations/${quote.id}/disagree`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(activeToken ? { Authorization: `Bearer ${activeToken}` } : {}),
+        },
+        body: JSON.stringify({ feedback: feedback || 'Client requested revisions.' })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to update quotation');
+      toast.success(data.message || 'Quotation marked as Changes Requested.');
+      if (data.quotation) {
+        setSelectedQuoteForView(data.quotation);
+      }
+      fetchQuotations();
+    } catch (err) {
+      toast.error(err.message);
     }
   };
 

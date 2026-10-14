@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
-import { Search, X, Phone, Mail, MapPin, User, Building2, Loader2, ChevronLeft, ChevronRight, Copy, ArrowUp, ArrowDown, LayoutList, Layers, Filter } from 'lucide-react';
+import { Search, X, Phone, Mail, MapPin, User, Building2, Loader2, ChevronLeft, ChevronRight, Copy, ArrowUp, ArrowDown, LayoutList, Layers, Filter, Send, ExternalLink } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../../context/AuthContext';
 import GlassDatePicker from '../../components/GlassDatePicker';
@@ -19,6 +19,10 @@ const initials = (name = '') => name.split(/\s+/).filter(Boolean).slice(0, 2).ma
 function ClientDrawer({ renewal, token, color, onClose }) {
   const [client, setClient] = useState(null);
   const [error, setError] = useState('');
+  const [showEmailModal, setShowEmailModal] = useState(false);
+  const [emailSubject, setEmailSubject] = useState('');
+  const [emailMessage, setEmailMessage] = useState('');
+  const [sendingEmail, setSendingEmail] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -34,12 +38,51 @@ function ClientDrawer({ renewal, token, color, onClose }) {
   }, [renewal.id, token]);
 
   useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    const onKey = (e) => { if (e.key === 'Escape') { if (showEmailModal) setShowEmailModal(false); else onClose(); } };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [onClose, showEmailModal]);
 
   const copy = (text, label) => { navigator.clipboard?.writeText(text); toast.success(`${label} copied`); };
+
+  const handleOpenEmailModal = () => {
+    setEmailSubject(`Regarding Service Renewal - ${renewal.client_name} (${renewal.unique_id})`);
+    setEmailMessage(
+      `Dear ${client?.contactPerson || client?.name || 'Customer'},\n\nWe are following up regarding your renewal for ${renewal.service || 'service'} (Reference ID: ${renewal.unique_id}).\n\nPlease let us know if you have any questions or require an updated quotation.\n\nBest regards,\nOperations Team`
+    );
+    setShowEmailModal(true);
+  };
+
+  const handleSendEmail = async (e) => {
+    e.preventDefault();
+    if (!emailSubject.trim() || !emailMessage.trim()) {
+      toast.error('Subject and message cannot be empty');
+      return;
+    }
+    setSendingEmail(true);
+    try {
+      const res = await fetch(`/api/infra/renewals/${renewal.id}/send-email`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          recipientEmail: client.email,
+          subject: emailSubject,
+          message: emailMessage
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to send email');
+      toast.success(`Email successfully sent to ${client.email}`);
+      setShowEmailModal(false);
+    } catch (err) {
+      toast.error(err.message || 'Error sending email');
+    } finally {
+      setSendingEmail(false);
+    }
+  };
 
   const Row = ({ icon: Icon, label, children, copyText }) => (
     <div className="flex gap-3 py-3 border-b border-surface-200/70 dark:border-surface-700/60 last:border-0 group">
@@ -65,10 +108,34 @@ function ClientDrawer({ renewal, token, color, onClose }) {
               <span className="w-1.5 h-1.5 rounded-full" style={{ background: color.solid }} /> {renewal.department_name}
             </span>
           </div>
-          {client && (client.phone || client.email) && (
-            <div className="flex gap-2 mt-4">
-              {client.phone && <a href={`tel:${client.phone}`} className="btn-primary flex-1 !justify-center flex items-center gap-2 text-xs"><Phone className="w-4 h-4" /> Call</a>}
-              {client.email && <a href={`mailto:${client.email}`} className="btn-secondary flex-1 !justify-center flex items-center gap-2 text-xs"><Mail className="w-4 h-4" /> Email</a>}
+
+          {/* Email Option: Direct action to send email to the client (no call option) */}
+          {client?.email && (
+            <div className="mt-4 flex gap-2">
+              <button
+                type="button"
+                onClick={handleOpenEmailModal}
+                className="btn-primary flex-1 !justify-center flex items-center gap-2 text-xs py-2.5 font-bold shadow-sm transition cursor-pointer"
+              >
+                <Mail className="w-4 h-4" /> Send Email to Client
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  window.dispatchEvent(new CustomEvent('open-infra-mailbox', {
+                    detail: {
+                      recipient: client.email,
+                      subject: `Regarding ${renewal.service || 'Service'} Renewal - ${renewal.client_name} (${renewal.unique_id})`,
+                      message: `Dear ${client.contactPerson || renewal.client_name},\n\nWe are following up regarding your upcoming renewal for ${renewal.service || 'service'} (Reference ID: ${renewal.unique_id}).\n\nPlease let us know if you have any questions or require an updated quotation.\n\nBest regards,\nOperations Team`
+                    }
+                  }));
+                }}
+                className="btn-secondary !justify-center flex items-center gap-1.5 text-xs py-2.5 font-bold shadow-sm transition cursor-pointer px-3"
+                title="Open in Real Mailbox Drawer"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Mailbox</span>
+              </button>
             </div>
           )}
         </div>
@@ -82,11 +149,105 @@ function ClientDrawer({ renewal, token, color, onClose }) {
               <Row icon={Phone} label="Phone number" copyText={client.phone}>{client.phone}</Row>
               <Row icon={Mail} label="Email" copyText={client.email}>{client.email}</Row>
               <Row icon={MapPin} label="Address" copyText={client.address}>{client.address}</Row>
-              {client.entity && <Row icon={Building2} label="Entity">{client.entity}</Row>}
               {client.reference && <Row icon={Building2} label="Reference">{client.reference}</Row>}
             </div>
           )}
         </div>
+
+        {/* Dedicated Email Composer Modal */}
+        {showEmailModal && client?.email && (
+          <div className="fixed inset-0 z-[250] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in" onClick={() => setShowEmailModal(false)}>
+            <div
+              className="bg-white dark:bg-surface-800 rounded-2xl border border-surface-200 dark:border-surface-700 shadow-2xl max-w-lg w-full p-5 space-y-4 animate-in zoom-in-95"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between pb-3 border-b border-surface-200 dark:border-surface-700">
+                <div className="flex items-center gap-2">
+                  <div className="p-2 rounded-xl bg-brand-500/10 text-brand-600 dark:text-brand-400">
+                    <Mail className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-surface-900 dark:text-white">Send Email to Client</h3>
+                    <p className="text-[11px] text-surface-500 dark:text-surface-400">To: {client.email}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowEmailModal(false)}
+                  className="p-1 rounded-lg text-surface-400 hover:text-surface-700 dark:hover:text-white cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <form onSubmit={handleSendEmail} className="space-y-3.5 text-xs">
+                <div>
+                  <label className="block font-bold text-surface-700 dark:text-surface-300 mb-1">Recipient</label>
+                  <input
+                    type="text"
+                    disabled
+                    value={`${client.contactPerson ? client.contactPerson + ' <' : ''}${client.email}${client.contactPerson ? '>' : ''}`}
+                    className="w-full px-3 py-2 rounded-xl bg-surface-100 dark:bg-surface-900/60 border border-surface-200 dark:border-surface-700 text-surface-600 dark:text-surface-400 font-mono text-xs cursor-not-allowed"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-surface-700 dark:text-surface-300 mb-1">Subject</label>
+                  <input
+                    type="text"
+                    required
+                    value={emailSubject}
+                    onChange={(e) => setEmailSubject(e.target.value)}
+                    placeholder="Enter email subject"
+                    className="w-full px-3 py-2 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-surface-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-surface-700 dark:text-surface-300 mb-1">Message Body</label>
+                  <textarea
+                    rows={6}
+                    required
+                    value={emailMessage}
+                    onChange={(e) => setEmailMessage(e.target.value)}
+                    placeholder="Compose your message to the client..."
+                    className="w-full px-3 py-2 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-surface-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500 leading-relaxed font-sans"
+                  />
+                </div>
+
+                <div className="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-surface-100 dark:border-surface-700">
+                  <a
+                    href={`mailto:${client.email}?subject=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(emailMessage)}`}
+                    className="text-[11px] font-semibold text-brand-600 dark:text-brand-400 hover:underline flex items-center gap-1"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>Open in Desktop Mail App</span>
+                  </a>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowEmailModal(false)}
+                      className="px-3 py-1.5 rounded-xl border border-surface-200 dark:border-surface-700 text-surface-600 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-700 font-semibold cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={sendingEmail}
+                      className="btn-primary flex items-center gap-1.5 px-4 py-1.5 font-bold cursor-pointer disabled:opacity-50"
+                    >
+                      {sendingEmail ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                      <span>{sendingEmail ? 'Sending...' : 'Send Email'}</span>
+                    </button>
+                  </div>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
       </aside>
     </div>,
     document.body

@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import {
   X, Edit3, Send, Share2, Printer, CheckCircle2, ChevronDown,
   Paperclip, MessageSquare, MoreHorizontal, Sparkles, Plus,
-  FileText, Clock, Trash2, Copy, Eye, Check, AlertCircle, Search
+  FileText, Clock, Trash2, Copy, Eye, Check, AlertCircle, Search,
+  Lock
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import ZohoQuotePaper from './ZohoQuotePaper';
@@ -90,6 +91,14 @@ export default function ZohoQuoteSplitView({
   // Action: Convert to Invoice
   const handleConvertToInvoice = async () => {
     if (!selectedQuote?.id) return;
+    if (selectedQuote.status === 'draft' || (!['sent', 'agreed'].includes(selectedQuote.status))) {
+      toast.error('The quotation must be sent to the client before converting to an invoice.');
+      return;
+    }
+    if (selectedQuote.status === 'invoiced' || selectedQuote.invoice_number) {
+      toast.error(`Quotation has already been converted to Invoice #${selectedQuote.invoice_number || 'INV'}.`);
+      return;
+    }
     setIsProcessing(true);
     try {
       const res = await fetch(`/api/quotations/${selectedQuote.id}/convert-to-invoice`, {
@@ -440,13 +449,23 @@ export default function ZohoQuoteSplitView({
                     <CheckCircle2 className="w-3.5 h-3.5" /> Mark Won
                   </button>
                 )}
-                <button
-                  onClick={handleConvertToInvoice}
-                  disabled={isProcessing}
-                  className="px-3 py-1.5 bg-brand-600 hover:bg-brand-700 text-white rounded-lg flex items-center gap-1 transition-colors shadow-sm font-bold cursor-pointer disabled:opacity-50"
-                >
-                  <CheckCircle2 className="w-3.5 h-3.5" /> Convert to Invoice
-                </button>
+                {['sent', 'agreed'].includes(selectedQuote.status) ? (
+                  <button
+                    onClick={handleConvertToInvoice}
+                    disabled={isProcessing}
+                    className="px-3 py-1.5 bg-brand-600 hover:bg-brand-700 text-white rounded-lg flex items-center gap-1 transition-colors shadow-sm font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" /> Convert to Invoice
+                  </button>
+                ) : (
+                  <button
+                    disabled
+                    className="px-3 py-1.5 bg-slate-100 text-slate-400 rounded-lg flex items-center gap-1 text-xs font-medium cursor-not-allowed border border-dashed border-slate-200"
+                    title="Quotation must be sent to the client before converting to an invoice"
+                  >
+                    <Lock className="w-3.5 h-3.5 text-slate-400" /> Convert to Invoice (Send Quote First)
+                  </button>
+                )}
               </div>
             )}
 
@@ -640,7 +659,15 @@ export default function ZohoQuoteSplitView({
               quote={selectedQuote}
               isInvoice={selectedQuote.status === 'invoiced' || Boolean(selectedQuote.invoice_number)}
               onConvertToInvoice={handleConvertToInvoice}
-              showConvertToInvoiceBtn={selectedQuote.status !== 'invoiced' && !selectedQuote.invoice_number}
+              showConvertToInvoiceBtn={(['sent', 'agreed'].includes(selectedQuote.status)) && selectedQuote.status !== 'invoiced' && !selectedQuote.invoice_number}
+              onUpdateBranding={(newBranding) => {
+                setSelectedQuote(prev => ({
+                  ...prev,
+                  branding: { ...(prev?.branding || {}), ...newBranding }
+                }));
+              }}
+              apiToken={apiToken}
+              isEditable={true}
             />
           ) : (
             /* Activity Tab */
@@ -661,20 +688,57 @@ export default function ZohoQuoteSplitView({
                   </p>
                 </div>
 
-                {selectedQuote.status === 'sent' && (
+                {(selectedQuote.status === 'sent' || selectedQuote.status === 'agreed' || selectedQuote.status === 'disagreed' || selectedQuote.status === 'invoiced') && (
                   <div className="relative">
                     <div className="absolute -left-[31px] top-0.5 w-3.5 h-3.5 rounded-full bg-indigo-600 border-2 border-white"></div>
                     <p className="font-bold text-slate-900">Commercial Email Dispatched</p>
                     <p className="text-slate-500 text-[11px]">
                       Delivered to {selectedQuote.client_email} with instant acceptance link.
                     </p>
+                    <p className="text-[10px] text-slate-400 mt-0.5">
+                      {formatDate(selectedQuote.created_at)}
+                    </p>
+                  </div>
+                )}
+
+                {(selectedQuote.status === 'agreed' || selectedQuote.status === 'accepted' || (selectedQuote.status === 'invoiced' && selectedQuote.responded_at)) && (
+                  <div className="relative">
+                    <div className="absolute -left-[31px] top-0.5 w-3.5 h-3.5 rounded-full bg-emerald-500 border-2 border-white shadow-xs"></div>
+                    <p className="font-bold text-emerald-800">✓ Client Digitally Approved Proposal</p>
+                    <p className="text-slate-600 text-[11px]">
+                      Official proposal agreed and accepted by {selectedQuote.client_name} ({selectedQuote.client_email}).
+                    </p>
+                    {selectedQuote.client_feedback && (
+                      <p className="text-slate-700 italic text-[11px] mt-0.5 bg-emerald-50 p-1.5 rounded border border-emerald-200">
+                        "{selectedQuote.client_feedback}"
+                      </p>
+                    )}
+                    <p className="text-[10px] text-emerald-600 mt-0.5 font-medium">
+                      {selectedQuote.responded_at ? `${formatDate(selectedQuote.responded_at)} at ${new Date(selectedQuote.responded_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'Verified via Client Portal'}
+                    </p>
+                  </div>
+                )}
+
+                {(selectedQuote.status === 'disagreed' || selectedQuote.status === 'rejected') && (
+                  <div className="relative">
+                    <div className="absolute -left-[31px] top-0.5 w-3.5 h-3.5 rounded-full bg-rose-500 border-2 border-white shadow-xs"></div>
+                    <p className="font-bold text-rose-800">✕ Client Requested Revisions / Disagreed</p>
+                    <p className="text-slate-600 text-[11px]">
+                      Client logged objection or requested commercial/scope adjustments.
+                    </p>
+                    <div className="text-rose-900 italic text-[11px] mt-1 bg-rose-50 p-2 rounded border border-rose-200">
+                      <strong>Client Feedback:</strong> "{selectedQuote.client_feedback || 'Client requested pricing/terms revisions.'}"
+                    </div>
+                    <p className="text-[10px] text-rose-500 mt-0.5 font-medium">
+                      {selectedQuote.responded_at ? `${formatDate(selectedQuote.responded_at)}` : 'Logged via Response Link'}
+                    </p>
                   </div>
                 )}
 
                 {selectedQuote.status === 'invoiced' && (
                   <div className="relative">
-                    <div className="absolute -left-[31px] top-0.5 w-3.5 h-3.5 rounded-full bg-emerald-600 border-2 border-white"></div>
-                    <p className="font-bold text-emerald-800">Converted to Invoice</p>
+                    <div className="absolute -left-[31px] top-0.5 w-3.5 h-3.5 rounded-full bg-purple-600 border-2 border-white"></div>
+                    <p className="font-bold text-purple-900">Converted to Official Invoice</p>
                     <p className="text-slate-500 text-[11px]">
                       Renewal confirmations updated. Sales Invoice generated for ₹{Number(selectedQuote.grand_total || 0).toLocaleString('en-IN')}.
                     </p>

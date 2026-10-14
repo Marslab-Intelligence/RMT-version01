@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import ZohoQuotePaper from './ZohoQuotePaper';
+import ServiceCombobox from './ServiceCombobox';
 import { useAuth } from '../../context/AuthContext';
 
 function numberToIndianWords(num) {
@@ -67,8 +68,8 @@ export default function ZohoNewQuoteModal({
   };
 
   const handleConvertToInvoice = async () => {
-    if (!initialQuote?.id) {
-      toast.error('Please save this quotation first before converting to an invoice.');
+    if (!initialQuote?.id || !['sent', 'agreed'].includes(initialQuote.status)) {
+      toast.error('The quotation must be sent to the client before converting to an invoice.');
       return;
     }
     setIsSaving(true);
@@ -190,9 +191,10 @@ export default function ZohoNewQuoteModal({
   });
   const [showBulkAddModal, setShowBulkAddModal] = useState(false);
   const [bulkSelectedIds, setBulkSelectedIds] = useState([]);
+  const [catalogServices, setCatalogServices] = useState([]);
   const [isSaving, setIsSaving] = useState(false);
 
-  // Fetch clients, next quote number, and actual application users with role === 'user'
+  // Fetch clients, next quote number, catalog services, and actual application users with role === 'user'
   const loadMetadata = async () => {
     try {
       const headers = apiToken ? { Authorization: `Bearer ${apiToken}` } : {};
@@ -234,6 +236,13 @@ export default function ZohoNewQuoteModal({
             });
           }
         }
+      }
+
+      // 4. Catalog services for searchable line items
+      const sRes = await fetch('/api/quotations/catalog-services', { headers });
+      if (sRes.ok) {
+        const sData = await sRes.json();
+        if (Array.isArray(sData)) setCatalogServices(sData);
       }
     } catch (err) {
       console.error('Error loading quote form metadata:', err);
@@ -421,6 +430,23 @@ export default function ZohoNewQuoteModal({
       copy[index] = { ...copy[index], [field]: value };
       return copy;
     });
+  };
+
+  const handleSelectServiceForIndex = (index, serviceObj) => {
+    setItems(prev => {
+      const copy = [...prev];
+      copy[index] = {
+        ...copy[index],
+        service: serviceObj.name || '',
+        description: serviceObj.description || copy[index].description || '',
+        category: serviceObj.category || copy[index].category || 'Software',
+        hsnSac: serviceObj.hsnSac || copy[index].hsnSac || '998315',
+        rate: parseFloat(serviceObj.unitRate) || copy[index].rate || 0,
+        taxPercent: serviceObj.taxPercent !== undefined ? serviceObj.taxPercent : (copy[index].taxPercent || 18)
+      };
+      return copy;
+    });
+    toast.success(`Auto-filled details for "${serviceObj.name}"!`, { icon: '✨', duration: 2500 });
   };
 
   const addItemRow = () => {
@@ -654,8 +680,8 @@ export default function ZohoNewQuoteModal({
               <span className="hidden md:inline">Download PDF</span>
             </button>
 
-            {/* Convert to Invoice Button (for saved quotes) */}
-            {initialQuote?.id && (
+            {/* Convert to Invoice Button (only for sent quotes) */}
+            {initialQuote?.id && ['sent', 'agreed'].includes(initialQuote.status) && (
               <button
                 type="button"
                 onClick={handleConvertToInvoice}
@@ -1183,12 +1209,14 @@ export default function ZohoNewQuoteModal({
 
                           {/* Item Details */}
                           <td className="py-3 px-3 align-top space-y-1.5">
-                            <input
-                              type="text"
-                              placeholder="Product or Service Name (e.g. AWS Cloud Infrastructure Renewal)"
+                            <ServiceCombobox
                               value={row.service}
-                              onChange={(e) => updateItem(idx, 'service', e.target.value)}
-                              className="w-full px-3 py-1.5 border border-slate-200 dark:border-surface-700 rounded-lg font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-600 text-xs bg-white dark:bg-surface-800"
+                              onChange={(val) => updateItem(idx, 'service', val)}
+                              onSelectService={(serviceObj) => handleSelectServiceForIndex(idx, serviceObj)}
+                              catalogServices={catalogServices}
+                              clientServices={clientServices}
+                              clientName={customerName}
+                              placeholder="Product or Service Name (e.g. AWS Cloud Infrastructure Renewal)"
                             />
                             <textarea
                               rows={2}

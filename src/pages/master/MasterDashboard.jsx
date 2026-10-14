@@ -50,7 +50,8 @@ import {
   XCircle,
   Ban,
   Check,
-  X
+  X,
+  Trash2
 } from 'lucide-react';
 
 const PLAN_COLORS = {
@@ -334,6 +335,36 @@ function MasterDashboardInner({ initialTab }) {
       toast.error('Failed to execute action');
     } finally {
       setSubmittingAction(false);
+    }
+  };
+
+  // Delete (permanently remove) a client from the platform
+  const handleDeleteClient = async (tenant) => {
+    const confirmed = await confirmDialog({
+      title: `Permanently remove "${tenant.company_name}"?`,
+      message: `This will irreversibly delete the client workspace, all users, subscriptions, and every associated record. This action cannot be undone.`,
+      confirmText: 'Delete Client',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
+
+    try {
+      const res = await fetch(`/api/platform/customers/${tenant.id}`, {
+        method: 'DELETE',
+        headers: getHeaders(),
+        body: JSON.stringify({ reason: 'Removed via master platform console' }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error || 'Failed to remove client');
+        return;
+      }
+      toast.success(data.message || 'Client removed successfully');
+      // Clear selected tenant if it was the deleted one
+      if (selectedTenant?.id === tenant.id) setSelectedTenant(null);
+      fetchPlatformData();
+    } catch (err) {
+      toast.error('Network error while removing client');
     }
   };
 
@@ -1607,6 +1638,14 @@ function MasterDashboardInner({ initialTab }) {
                               title="Inspect MFA & Users"
                             >
                               <ShieldCheck className="w-4 h-4 text-purple-600 dark:text-purple-400" />
+                            </button>
+
+                            <button
+                              onClick={() => handleDeleteClient(c)}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:text-zinc-500 dark:hover:text-red-400 dark:hover:bg-red-950/40 transition cursor-pointer"
+                              title="Permanently Remove Client"
+                            >
+                              <Trash2 className="w-4 h-4" />
                             </button>
                           </div>
                         </td>

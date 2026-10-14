@@ -103,7 +103,7 @@ export async function getTenantSenderConfig(targetTenantId = null) {
 /**
  * Direct low-level email sender supporting custom transporters and tenant branding.
  */
-export async function sendEmailDirect({ to, cc, subject, html, from, replyTo, tenantId = null }) {
+export async function sendEmailDirect({ to, cc, subject, html, from, replyTo, tenantId = null, attachments: customAttachments = [] }) {
   const senderConfig = await getTenantSenderConfig(tenantId);
   const fromAddress = from || senderConfig.senderString;
   const activeTransporter = systemTransporter;
@@ -124,7 +124,7 @@ export async function sendEmailDirect({ to, cc, subject, html, from, replyTo, te
     if (replyTo) mailOptions.replyTo = replyTo;
 
     // Attach local branding images or inline data URIs if referenced
-    const attachments = [];
+    const attachments = [...(customAttachments || [])];
     let processedHtml = html;
 
     if (processedHtml && processedHtml.includes('cid:marslab_logo')) {

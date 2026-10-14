@@ -44,7 +44,7 @@ const child = spawn(process.execPath, ['server/index.js'], {
     PORT: port,
     PGDATABASE: demoDb,
     DEMO_INSTANCE: 'true',
-    EMAIL_ENABLED: 'false',
+    EMAIL_ENABLED: process.env.EMAIL_ENABLED ?? 'true',
     NODE_ENV: 'development',
     // Own secrets + cookie so sessions never mix with the production app on another port.
     JWT_SECRET: `${process.env.JWT_SECRET}-demo`,

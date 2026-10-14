@@ -4,6 +4,13 @@ import { authenticateToken, requireRole } from '../middleware/auth.js';
 import { canViewCostAndMargin } from '../auth/permissions.js';
 import { processRenewals } from '../services/scheduler.js';
 import { buildScopeClause, notificationRoleBuckets } from '../utils/scope.js';
+import {
+  getUserDashboardConfig,
+  saveUserDashboardConfig,
+  generateAiDashboardSuggestion,
+  getFilteredWidgetsForUser,
+  STANDARD_TEMPLATES,
+} from '../services/customDashboardService.js';
 
 const router = Router();
 
@@ -445,6 +452,72 @@ router.get('/charts/monthly', authenticateToken, async (req, res) => {
   } catch (err) {
     console.error('Monthly chart fetch error:', err);
     res.status(500).json({ error: 'Failed to fetch monthly chart data.' });
+  }
+});
+
+// ── CUSTOM DASHBOARD & INTELLIGENCE LAYER (Strict RBAC Scoped) ───────────────
+// Get current user custom dashboard config, templates & allowed widgets
+router.get('/custom-config', authenticateToken, async (req, res) => {
+  try {
+    const config = await getUserDashboardConfig(req.user, req.tenant);
+    const availableWidgets = getFilteredWidgetsForUser(req.user, req.tenant);
+    res.json({
+      config,
+      availableWidgets,
+      standardTemplates: STANDARD_TEMPLATES,
+    });
+  } catch (err) {
+    console.error('Custom dashboard config fetch error:', err);
+    res.status(500).json({ error: 'Failed to fetch custom dashboard configuration.' });
+  }
+});
+
+// Save or update user custom dashboard config
+router.post('/custom-config', authenticateToken, async (req, res) => {
+  try {
+    const result = await saveUserDashboardConfig(req.user, req.tenant, req.body || {});
+    res.json(result);
+  } catch (err) {
+    console.error('Custom dashboard config save error:', err);
+    res.status(500).json({ error: 'Failed to save custom dashboard configuration.' });
+  }
+});
+
+// Intelligence Layer: generate suggested custom dashboard from natural language English prompt
+router.post('/ai-suggest', authenticateToken, async (req, res) => {
+  try {
+    const { prompt } = req.body || {};
+    if (!prompt || typeof prompt !== 'string' || !prompt.trim()) {
+      return res.status(400).json({ error: 'Please provide a description of the dashboard you would like to build.' });
+    }
+    const suggestion = generateAiDashboardSuggestion({
+      prompt: prompt.trim(),
+      user: req.user,
+      tenant: req.tenant,
+    });
+    res.json(suggestion);
+  } catch (err) {
+    console.error('AI dashboard suggest error:', err);
+    res.status(500).json({ error: 'Failed to generate AI dashboard suggestion.' });
+  }
+});
+
+// Reset user custom dashboard to system default
+router.delete('/custom-config', authenticateToken, async (req, res) => {
+  try {
+    await db.query(
+      `DELETE FROM marslab_schema.user_dashboard_configs WHERE user_id = $1`,
+      [req.user.id]
+    );
+    const defaultConfig = await getUserDashboardConfig(req.user, req.tenant);
+    res.json({
+      success: true,
+      message: 'Dashboard reset to default role layout.',
+      config: defaultConfig,
+    });
+  } catch (err) {
+    console.error('Custom dashboard reset error:', err);
+    res.status(500).json({ error: 'Failed to reset custom dashboard.' });
   }
 });
 

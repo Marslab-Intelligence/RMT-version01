@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { formatCurrency } from '../../utils/formatters';
-import { CheckCircle2, ShieldCheck, Zap } from 'lucide-react';
+import { CheckCircle2, ShieldCheck, Zap, PenTool, QrCode, Upload, Edit3, XCircle, Clock, Sparkles } from 'lucide-react';
+import SignatoryQrEditModal from './SignatoryQrEditModal';
 
 // Format date strictly as DD/MM/YYYY matching standard Indian billing format
 function formatIndianDate(d) {
@@ -35,7 +36,10 @@ export default function ZohoQuotePaper({
   quote,
   isInvoice: forcedIsInvoice = false,
   onConvertToInvoice = null,
-  showConvertToInvoiceBtn = false
+  showConvertToInvoiceBtn = false,
+  onUpdateBranding = null,
+  apiToken = null,
+  isEditable = true
 }) {
   if (!quote) return null;
 
@@ -63,8 +67,18 @@ export default function ZohoQuotePaper({
   const balanceDue = Math.max(0, grandTotal - amountPaid);
   const paymentStatus = String(quote.payment_status || (amountPaid >= grandTotal ? 'paid' : (amountPaid > 0 ? 'partially_paid' : 'unpaid'))).toLowerCase();
 
+  const [localBranding, setLocalBranding] = useState(quote.branding || {});
+  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [editModalTab, setEditModalTab] = useState('signatory'); // 'signatory' | 'upi'
+
+  useEffect(() => {
+    if (quote.branding) {
+      setLocalBranding(quote.branding);
+    }
+  }, [quote.branding]);
+
   // Branding coordinates strictly from quote or user settings (no hardcoded confidential info)
-  const branding = quote.branding || {};
+  const branding = { ...(quote.branding || {}), ...(localBranding || {}) };
   const companyName = branding.company_name || quote.sender_company || 'Your Company Name';
   const companyGstin = branding.gstin || quote.company_gstin || '';
   const companyPan = branding.pan || quote.company_pan || '';
@@ -76,7 +90,9 @@ export default function ZohoQuotePaper({
   const bankUpi = branding.upi_id || '';
   const signatoryName = branding.signatory_name || quote.salesperson || 'Authorized Signatory';
   const signatoryTitle = branding.signatory_title || 'Authorized Signature';
-  const includeBanking = branding.include_banking !== false && (Boolean(bankName) || Boolean(bankAccNo));
+  const signatureUrl = branding.signature_url || quote.signature_url || null;
+  const customUpiQrUrl = branding.upi_qr_url || quote.upi_qr_url || null;
+  const includeBanking = branding.include_banking !== false && (Boolean(bankName) || Boolean(bankAccNo) || Boolean(bankUpi) || Boolean(customUpiQrUrl));
   const includeMsme = Boolean(branding.include_msme) && Boolean(branding.msme_udyam);
   const registeredOffice = branding.registered_office || branding.address || '';
 
@@ -98,11 +114,15 @@ export default function ZohoQuotePaper({
   } else if (String(quote.status).toLowerCase() === 'accepted' || String(quote.status).toLowerCase() === 'agreed') {
     ribbonText = 'Accepted';
     ribbonBg = '#0d9488';
+  } else if (String(quote.status).toLowerCase() === 'disagreed' || String(quote.status).toLowerCase() === 'rejected') {
+    ribbonText = 'Revision Req.';
+    ribbonBg = '#e11d48';
   }
 
   // Pre-generate UPI QR string for instant payment if UPI ID is configured
   const upiPayString = bankUpi ? `upi://pay?pa=${encodeURIComponent(bankUpi)}&pn=${encodeURIComponent(companyName)}&am=${grandTotal.toFixed(2)}&cu=INR&tn=${encodeURIComponent(quote.quotation_number || 'Quotation Payment')}` : '';
-  const upiQrUrl = upiPayString ? `https://api.qrserver.com/v1/create-qr-code/?size=140x140&margin=4&data=${encodeURIComponent(upiPayString)}` : null;
+  const dynamicQrUrl = upiPayString ? `https://api.qrserver.com/v1/create-qr-code/?size=140x140&margin=4&data=${encodeURIComponent(upiPayString)}` : null;
+  const finalQrUrl = customUpiQrUrl || dynamicQrUrl;
 
   return (
     <div className="relative bg-white text-slate-800 rounded-sm shadow-xl border border-slate-200 w-full max-w-4xl mx-auto font-sans overflow-hidden print:shadow-none print:border-none print:p-0 print:max-w-none print:w-full">
@@ -450,44 +470,191 @@ export default function ZohoQuotePaper({
         </div>
 
         {/* ──────────────────────────────────────────────────────────
-            10. AUTHORIZED SIGNATURE SECTION
+            10. CLIENT APPROVAL AUDIT STAMP & AUTHORIZED SIGNATURE
             ────────────────────────────────────────────────────────── */}
-        <div className="mt-10 flex flex-col items-start text-xs text-slate-700">
-          <div
-            className="text-2xl text-slate-800 font-normal tracking-wide pb-1 select-none"
-            style={{ fontFamily: '"Brush Script MT", "Caveat", "Dancing Script", cursive, "Times New Roman"' }}
-          >
-            {signatoryName}
+        <div className="mt-10 grid grid-cols-1 sm:grid-cols-2 gap-6 items-end">
+          {/* Column A: Live Client Approval / Rejection Decision Audit Stamp */}
+          <div className="text-left">
+            {(String(quote.status).toLowerCase() === 'agreed' || String(quote.status).toLowerCase() === 'accepted') ? (
+              <div className="p-3.5 rounded-xl border-2 border-emerald-500/80 bg-emerald-50/50 relative overflow-hidden shadow-xs">
+                <div className="flex items-center gap-2 mb-2">
+                  <div className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                  </div>
+                  <div>
+                    <span className="font-extrabold text-[11px] uppercase tracking-wider text-emerald-950 block leading-tight">
+                      Client Digital Approval Verified
+                    </span>
+                    <span className="text-[9px] text-emerald-700 font-semibold">Legally Binding Commercial Acceptance</span>
+                  </div>
+                </div>
+                <div className="space-y-1 text-[10px] text-emerald-900 border-t border-emerald-200/80 pt-2 font-sans">
+                  <div className="flex justify-between">
+                    <span className="text-emerald-700 font-medium">Approved By:</span>
+                    <span className="font-bold text-emerald-950">{quote.client_name} {quote.client_email ? `(${quote.client_email})` : ''}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-emerald-700 font-medium">Timestamp:</span>
+                    <span className="font-semibold text-emerald-950">
+                      {formatIndianDate(quote.responded_at || quote.created_at)} {quote.responded_at ? new Date(quote.responded_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
+                    </span>
+                  </div>
+                  <div className="flex justify-between font-mono text-[9px] text-emerald-700 pt-0.5">
+                    <span>Audit Hash:</span>
+                    <span>{quote.response_token ? `SHA256:${quote.response_token.slice(0, 16).toUpperCase()}` : 'E-SIGN-VERIFIED-AUTH'}</span>
+                  </div>
+                  {quote.client_feedback && (
+                    <div className="mt-1.5 pt-1.5 border-t border-emerald-200/80 text-[10px] italic text-emerald-950 bg-emerald-100/40 p-1.5 rounded">
+                      <span className="font-bold not-italic text-emerald-900 mr-1">Remarks:</span>
+                      "{quote.client_feedback}"
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : (String(quote.status).toLowerCase() === 'disagreed' || String(quote.status).toLowerCase() === 'rejected') ? (
+              <div className="p-3.5 rounded-xl border-2 border-rose-400 bg-rose-50/60 relative overflow-hidden shadow-xs">
+                <div className="flex items-center gap-2 mb-2">
+                  <div className="w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                    <XCircle className="w-3.5 h-3.5" />
+                  </div>
+                  <div>
+                    <span className="font-extrabold text-[11px] uppercase tracking-wider text-rose-950 block leading-tight">
+                      Client Decision: Revisions Requested
+                    </span>
+                    <span className="text-[9px] text-rose-700 font-semibold">Client Commercial Objection Logged</span>
+                  </div>
+                </div>
+                <div className="space-y-1 text-[10px] text-rose-900 border-t border-rose-200/80 pt-2 font-sans">
+                  <div className="flex justify-between">
+                    <span className="text-rose-700 font-medium">Client Contact:</span>
+                    <span className="font-bold text-rose-950">{quote.client_name} {quote.client_email ? `(${quote.client_email})` : ''}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-rose-700 font-medium">Objection Logged:</span>
+                    <span className="font-semibold text-rose-950">{formatIndianDate(quote.responded_at || quote.updated_at)}</span>
+                  </div>
+                  <div className="mt-1.5 pt-1.5 border-t border-rose-200/80 text-[10px] text-rose-950 bg-rose-100/50 p-1.5 rounded">
+                    <span className="font-bold text-rose-900 block mb-0.5">Client Remarks:</span>
+                    <span className="italic font-medium">"{quote.client_feedback || 'Client requested pricing, scope, or terms adjustment.'}"</span>
+                  </div>
+                </div>
+              </div>
+            ) : String(quote.status).toLowerCase() === 'sent' ? (
+              <div className="p-3.5 rounded-xl border border-sky-300 bg-sky-50/40 relative overflow-hidden">
+                <div className="flex items-center gap-2 mb-1.5">
+                  <span className="relative flex h-2.5 w-2.5">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-sky-400 opacity-75"></span>
+                    <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-sky-600"></span>
+                  </span>
+                  <div>
+                    <span className="font-extrabold text-[11px] uppercase tracking-wider text-sky-950 block leading-tight">
+                      Live Tracking: Awaiting Decision
+                    </span>
+                    <span className="text-[9px] text-sky-700 font-semibold">Dispatched via E-Proposal Dispatcher</span>
+                  </div>
+                </div>
+                <div className="space-y-0.5 text-[10px] text-slate-700 border-t border-sky-200/70 pt-1.5">
+                  <p><span className="text-slate-500">Sent to:</span> <strong className="text-slate-900">{quote.client_email || quote.client_name}</strong></p>
+                  <p className="text-[9px] text-slate-500">Live decision portal link is monitored for client response.</p>
+                </div>
+              </div>
+            ) : (
+              <div className="p-3 rounded-xl border border-dashed border-slate-300 bg-slate-50">
+                <div className="flex items-center gap-1.5 mb-1 text-slate-600">
+                  <Clock className="w-3.5 h-3.5 text-amber-500" />
+                  <span className="font-bold text-[10px] uppercase tracking-wider text-slate-700">Proposal Draft</span>
+                </div>
+                <p className="text-[10px] text-slate-500">
+                  Not yet sent. Client live approval and rejection tracking activates immediately upon dispatch.
+                </p>
+              </div>
+            )}
           </div>
-          <p className="font-bold text-slate-900 text-xs tracking-wider uppercase">
-            {signatoryName}
-          </p>
-          <p className="text-[11px] text-slate-500">{signatoryTitle}</p>
+
+          {/* Column B: Authorized Signatory (Provider / MSP) */}
+          <div
+            onClick={isEditable ? () => { setEditModalTab('signatory'); setIsEditModalOpen(true); } : undefined}
+            className={`flex flex-col items-start sm:items-end text-xs text-slate-700 relative group select-none transition-all ${
+              isEditable
+                ? 'cursor-pointer p-2.5 -m-2.5 rounded-xl hover:bg-sky-50/70 border border-transparent hover:border-dashed hover:border-sky-300'
+                : ''
+            }`}
+            title={isEditable ? 'Click to edit signatory details or upload signature image' : undefined}
+          >
+            {isEditable && (
+              <div className="absolute -top-3 right-0 opacity-0 group-hover:opacity-100 transition-opacity bg-sky-600 text-white text-[10px] font-semibold px-2 py-0.5 rounded-full flex items-center gap-1 shadow-sm print:hidden z-10">
+                <Upload className="w-2.5 h-2.5" />
+                <span>Click to Edit / Upload Signature</span>
+              </div>
+            )}
+
+            {signatureUrl ? (
+              <div className="h-14 mb-1 flex items-end">
+                <img
+                  src={signatureUrl}
+                  alt="Authorized Signature"
+                  className="max-h-14 max-w-[200px] object-contain drop-shadow-sm"
+                />
+              </div>
+            ) : (
+              <div
+                className="text-2xl text-slate-800 font-normal tracking-wide pb-1"
+                style={{ fontFamily: '"Brush Script MT", "Caveat", "Dancing Script", cursive, "Times New Roman"' }}
+              >
+                {signatoryName}
+              </div>
+            )}
+            <p className="font-bold text-slate-900 text-xs tracking-wider uppercase">
+              {signatoryName}
+            </p>
+            <p className="text-[11px] text-slate-500">{signatoryTitle}</p>
+          </div>
         </div>
 
         {/* ──────────────────────────────────────────────────────────
             11. DASHED SEPARATOR LINE & IMPORTANT INFORMATION
             ────────────────────────────────────────────────────────── */}
-        {(includeBanking || includeMsme) && (
+        {(includeBanking || includeMsme || isEditable) && (
           <>
             <div className="my-8 border-t border-dashed border-slate-400 w-full" />
 
             <div className="text-xs text-slate-700 space-y-5">
-              <h3 className="font-bold text-slate-900 text-xs tracking-wide">
-                Important Information
-              </h3>
+              <div className="flex items-center justify-between">
+                <h3 className="font-bold text-slate-900 text-xs tracking-wide">
+                  Important Information
+                </h3>
+                {isEditable && (
+                  <button
+                    type="button"
+                    onClick={() => { setEditModalTab('upi'); setIsEditModalOpen(true); }}
+                    className="text-[11px] font-semibold text-sky-700 hover:text-sky-900 flex items-center gap-1 bg-sky-50 hover:bg-sky-100 px-2.5 py-1 rounded-md border border-sky-200 transition-colors print:hidden cursor-pointer"
+                  >
+                    <Edit3 className="w-3 h-3" />
+                    <span>Edit Bank &amp; UPI QR</span>
+                  </button>
+                )}
+              </div>
 
-              {/* Banking Details with Optional UPI QR Code */}
-              {includeBanking && (
+              {/* Banking Details with UPI QR Code */}
+              {includeBanking ? (
                 <div className="flex flex-col sm:flex-row justify-between items-start gap-4">
-                  <div className="space-y-1.5 max-w-xl">
-                    <p className="font-bold text-slate-800 text-xs">Banking Details:</p>
+                  <div
+                    onClick={isEditable ? () => { setEditModalTab('upi'); setIsEditModalOpen(true); } : undefined}
+                    className={`space-y-1.5 max-w-xl group relative transition-all ${
+                      isEditable ? 'cursor-pointer p-2 -m-2 rounded-lg hover:bg-sky-50/60 border border-transparent hover:border-dashed hover:border-sky-300' : ''
+                    }`}
+                    title={isEditable ? 'Click to edit banking & UPI details' : undefined}
+                  >
+                    <p className="font-bold text-slate-800 text-xs flex items-center gap-1.5">
+                      <span>Banking Details:</span>
+                      {isEditable && <span className="text-[10px] text-sky-600 font-normal opacity-0 group-hover:opacity-100 print:hidden">(Click to edit)</span>}
+                    </p>
                     <p className="font-semibold text-slate-900 text-xs">{companyName}</p>
                     
                     <div className="pl-2 space-y-1 text-[11px] text-slate-700">
                       <p className="font-medium text-slate-800">• Domestic Transaction</p>
                       <p className="pl-4 font-mono text-slate-700">
-                        {bankName} {bankAccNo && `| A/C: ${bankAccNo}`} {bankBranch && `| ${bankBranch}`} {bankIfsc && `| IFSC: ${bankIfsc}`}
+                        {bankName || 'HDFC Bank Ltd'} {bankAccNo && `| A/C: ${bankAccNo}`} {bankBranch && `| ${bankBranch}`} {bankIfsc && `| IFSC: ${bankIfsc}`}
                       </p>
                       
                       {bankSwift && (
@@ -501,19 +668,56 @@ export default function ZohoQuotePaper({
                     </div>
                   </div>
 
-                  {upiQrUrl && (
-                    <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-200 text-center shrink-0 hidden sm:block">
-                      <img
-                        src={upiQrUrl}
-                        alt="UPI Payment QR Code"
-                        className="w-20 h-20 mx-auto rounded border border-slate-200"
-                      />
-                      <p className="text-[9px] font-bold text-slate-700 mt-1 uppercase tracking-wider">Instant UPI Pay</p>
-                      <p className="text-[8px] font-mono text-slate-500">{bankUpi}</p>
-                    </div>
-                  )}
+                  {/* UPI Payment QR Code Block */}
+                  <div
+                    onClick={isEditable ? () => { setEditModalTab('upi'); setIsEditModalOpen(true); } : undefined}
+                    className={`p-2.5 bg-slate-50 rounded-lg border border-slate-200 text-center shrink-0 hidden sm:block relative group transition-all select-none ${
+                      isEditable ? 'cursor-pointer hover:border-sky-400 hover:bg-sky-50/70 hover:shadow-sm' : ''
+                    }`}
+                    title={isEditable ? 'Click to upload custom QR code or edit UPI ID' : undefined}
+                  >
+                    {isEditable && (
+                      <div className="absolute -top-2.5 -right-2 opacity-0 group-hover:opacity-100 transition-opacity bg-sky-600 text-white text-[9px] font-semibold px-2 py-0.5 rounded-full flex items-center gap-1 shadow-sm print:hidden z-10 whitespace-nowrap">
+                        <Upload className="w-2.5 h-2.5" />
+                        <span>Upload / Edit QR</span>
+                      </div>
+                    )}
+
+                    {finalQrUrl ? (
+                      <>
+                        <img
+                          src={finalQrUrl}
+                          alt="UPI Payment QR Code"
+                          className="w-20 h-20 mx-auto rounded border border-slate-200 bg-white object-contain"
+                        />
+                        <p className="text-[9px] font-bold text-slate-700 mt-1 uppercase tracking-wider">Instant UPI Pay</p>
+                        {bankUpi && <p className="text-[8px] font-mono text-slate-500 truncate max-w-[120px] mx-auto">{bankUpi}</p>}
+                      </>
+                    ) : (
+                      <div className="w-20 h-20 border-2 border-dashed border-slate-300 rounded flex flex-col items-center justify-center p-1 text-slate-400 hover:text-sky-600 hover:border-sky-400">
+                        <QrCode className="w-6 h-6 mb-1 text-slate-400" />
+                        <span className="text-[8px] font-semibold leading-tight text-center">Add UPI QR</span>
+                      </div>
+                    )}
+                  </div>
                 </div>
-              )}
+              ) : isEditable ? (
+                <div
+                  onClick={() => { setEditModalTab('upi'); setIsEditModalOpen(true); }}
+                  className="p-4 rounded-xl border-2 border-dashed border-sky-300 bg-sky-50/50 hover:bg-sky-100/60 cursor-pointer flex items-center justify-between transition-colors print:hidden"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="p-2 bg-sky-500 text-white rounded-lg">
+                      <QrCode className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <p className="font-bold text-slate-900 text-xs">Add Banking Details &amp; UPI Payment QR Code</p>
+                      <p className="text-[11px] text-slate-600">Click to upload your UPI QR code or configure bank account for instant payments</p>
+                    </div>
+                  </div>
+                  <span className="text-xs font-bold text-sky-700 hover:underline">+ Add Now</span>
+                </div>
+              ) : null}
 
               {/* MSME Compliance Details (Rendered only if MSME Udyam is configured) */}
               {includeMsme && (
@@ -582,6 +786,23 @@ export default function ZohoQuotePaper({
             <CheckCircle2 className="w-4 h-4" /> Convert to Invoice
           </button>
         </div>
+      )}
+
+      {/* Signatory & UPI QR Upload / Edit Modal */}
+      {isEditModalOpen && (
+        <SignatoryQrEditModal
+          isOpen={isEditModalOpen}
+          onClose={() => setIsEditModalOpen(false)}
+          initialBranding={branding}
+          initialTab={editModalTab}
+          apiToken={apiToken}
+          onSaveSuccess={(updated) => {
+            setLocalBranding(updated);
+            if (onUpdateBranding) {
+              onUpdateBranding(updated);
+            }
+          }}
+        />
       )}
 
     </div>

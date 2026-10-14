@@ -2309,15 +2309,7 @@ export default function RenewalsList() {
             })()}
           </div>
 
-          {/* Table Density Toggle */}
-          <button 
-            onClick={toggleCompact}
-            className={`btn-secondary flex-shrink-0 flex items-center gap-1.5 py-1.5 px-2.5 text-xs ${isCompact ? 'bg-brand-50 text-brand-700 border-brand-300 dark:bg-brand-900/20 dark:text-brand-400' : ''}`}
-            title="Toggle Compact View (Excel-like density)"
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5" />
-            {isCompact ? 'Compact View' : 'Normal View'}
-          </button>
+
 
           <button onClick={handleExportCSV} className="btn-secondary flex-shrink-0 flex items-center gap-1.5 py-1.5 px-2.5 text-xs">
             <Download className="w-3.5 h-3.5" /> Export All

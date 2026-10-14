@@ -1255,9 +1255,10 @@ router.get('/expired-no-reason', authenticateToken, async (req, res) => {
 // flips once at the 30-day boundary.
 
 // Get single renewal
-router.get('/:id', authenticateToken, async (req, res) => {
+router.get('/:id', authenticateToken, async (req, res, next) => {
   try {
     const paramId = req.params.id;
+    if (paramId === 'export-all') return next('route');   // registered further down: must not be read as an id
     if (!paramId || (isNaN(Number(paramId)) && !/^[0-9a-fA-F-]{36}$/.test(paramId))) {
       return res.status(400).json({ error: 'Invalid renewal ID parameter.' });
     }

@@ -475,12 +475,6 @@ router.get('/email-config', authenticateToken, requireRole('super_admin'), async
           WHERE tenant_id = $2 AND role = 'super_admin' AND (email LIKE '%@demo.rmt.%' OR email LIKE '%@demo.rmt.local')`,
         [verifiedEmail, req.user.tenantId]
       );
-      await db.query(
-        `UPDATE marslab_schema.tenants
-            SET contact_email = $1
-          WHERE id = $2 AND (contact_email LIKE '%@demo.rmt.%' OR contact_email LIKE '%@demo.rmt.local' OR contact_email IS NULL)`,
-        [verifiedEmail, req.user.tenantId]
-      );
     }
 
     res.json({ ...senderState, updatedUser });
@@ -888,11 +882,42 @@ router.post('/templates/:key/test-send', authenticateToken, requireRole('super_a
     }
 
     const tenantSender = await getTenantSenderConfig(req.user.tenantId);
-    const testSubject = subject
-      ? interpolateVariables(subject, SAMPLE_VARIABLE_DATA)
-      : `[Live Test Preview] Renewal Notification`;
-
     let htmlToSend = body_html;
+    let tplSubject = subject;
+
+    if (!htmlToSend || htmlToSend === '<p>Sample template test</p>') {
+      let resolvedKey = req.params.key;
+      const mTimeline = String(resolvedKey).match(/^timeline_(\d+)$/);
+      if (mTimeline) {
+        resolvedKey = `renewal_stage_${mTimeline[1]}d`;
+      } else if (/^\d+$/.test(resolvedKey)) {
+        resolvedKey = `renewal_stage_${resolvedKey}d`;
+      }
+
+      const tpl = await getTemplate(req.user.tenantId, resolvedKey);
+      if (tpl) {
+        if (!tplSubject && tpl.subject) {
+          tplSubject = tpl.subject;
+        }
+        if (tpl.body_html) {
+          htmlToSend = tpl.body_html;
+        } else if (tpl.letter_content) {
+          htmlToSend = buildEmailHtmlFromDesign({
+            letterContent: tpl.letter_content,
+            logoUrl: tpl.logo_url || logo_url,
+            logoSize: tpl.logo_size || logo_size,
+            logoPosition: tpl.logo_position || logo_position,
+            fontFamily: tpl.font_family || font_family,
+            fontSize: tpl.font_size || font_size,
+            textAlign: tpl.text_align || text_align,
+            accentColor: tpl.accent_color || accent_color,
+            title: tpl.name || 'Renewal Notification',
+            subtitle: tpl.subject,
+          });
+        }
+      }
+    }
+
     if (letter_content && (!htmlToSend || htmlToSend === '<p>Sample template test</p>')) {
       htmlToSend = buildEmailHtmlFromDesign({
         letterContent: letter_content,
@@ -903,9 +928,13 @@ router.post('/templates/:key/test-send', authenticateToken, requireRole('super_a
         fontSize: font_size,
         textAlign: text_align,
         accentColor: accent_color,
-        title: testSubject,
+        title: tplSubject || 'Renewal Notification',
       });
     }
+
+    const testSubject = tplSubject
+      ? interpolateVariables(tplSubject, SAMPLE_VARIABLE_DATA)
+      : `[Live Test Preview] Renewal Notification`;
 
     const testHtml = htmlToSend
       ? interpolateVariables(htmlToSend, SAMPLE_VARIABLE_DATA)

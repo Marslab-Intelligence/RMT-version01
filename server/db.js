@@ -728,6 +728,9 @@ export const initDb = async () => {
       ALTER TABLE quotations ADD COLUMN IF NOT EXISTS due_date DATE;
       ALTER TABLE quotations ADD COLUMN IF NOT EXISTS payment_terms VARCHAR(255) DEFAULT 'Net 15';
       ALTER TABLE quotations DROP CONSTRAINT IF EXISTS quotations_status_check;
+      ALTER TABLE quotation_branding ADD COLUMN IF NOT EXISTS signature_url TEXT;
+      ALTER TABLE quotation_branding ADD COLUMN IF NOT EXISTS upi_qr_url TEXT;
+      ALTER TABLE email_logs ADD COLUMN IF NOT EXISTS message_body TEXT;
       CREATE INDEX IF NOT EXISTS idx_quotations_client ON quotations(LOWER(client_name));
       CREATE INDEX IF NOT EXISTS idx_quotations_status ON quotations(status);
       CREATE INDEX IF NOT EXISTS idx_quotations_invoice_num ON quotations(invoice_number);
