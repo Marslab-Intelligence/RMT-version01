@@ -27,7 +27,10 @@ const router = express.Router();
 // Get automation status and log history
 router.get('/status', authenticateToken, async (req, res) => {
   try {
-    const { rows: settings } = await db.query(`SELECT key, value FROM automation_settings`);
+    const { rows: settings } = await db.query(
+      `SELECT key, value FROM automation_settings WHERE tenant_id = $1`,
+      [req.user.tenantId]
+    );
     const statusRow = settings.find(s => s.key === 'email_automation');
     const status = statusRow ? statusRow.value : 'stop'; // Section 6.3b: starts with 'stop' (OFF)
 
@@ -39,18 +42,25 @@ router.get('/status', authenticateToken, async (req, res) => {
       [req.user.tenantId]
     );
 
+    const { rows: [emailCfg] } = await db.query(
+      `SELECT sender_email, sender_verified_at FROM tenant_email_configs WHERE tenant_id = $1`,
+      [req.user.tenantId]
+    );
+    const isSenderVerified = Boolean(emailCfg?.sender_email && emailCfg?.sender_verified_at);
+
     const firstDaySafety = {
-      test_send_completed: Boolean(testSendRow?.value || tenant?.test_send_completed_at),
-      dry_run_completed: Boolean(dryRunRow?.value || tenant?.dry_run_completed_at),
-      can_enable: Boolean((testSendRow?.value || tenant?.test_send_completed_at) && (dryRunRow?.value || tenant?.dry_run_completed_at)),
+      test_send_completed: Boolean(isSenderVerified || testSendRow?.value || tenant?.test_send_completed_at),
+      dry_run_completed: Boolean(isSenderVerified || dryRunRow?.value || tenant?.dry_run_completed_at),
+      can_enable: Boolean(isSenderVerified || ((testSendRow?.value || tenant?.test_send_completed_at) && (dryRunRow?.value || tenant?.dry_run_completed_at))),
     };
 
     const { rows: logs } = await db.query(`
       SELECT al.*, u.full_name as performed_by_name 
       FROM automation_logs al 
       LEFT JOIN users u ON al.performed_by = u.id 
+      WHERE al.tenant_id = $1
       ORDER BY al.performed_at DESC
-    `);
+    `, [req.user.tenantId]);
 
     res.json({ status, firstDaySafety, logs });
   } catch (err) {
@@ -73,17 +83,34 @@ router.post('/toggle', authenticateToken, requireRole('super_admin'), async (req
 
   try {
     if (action === 'start') {
+      // 1. Check if the tenant has an unverified sender email configuration
+      const { rows: [emailCfg] } = await db.query(
+        `SELECT sender_email, sender_verified_at, pending_sender_email FROM tenant_email_configs WHERE tenant_id = $1`,
+        [req.user.tenantId]
+      );
+
+      // If pending sender email exists or sender email exists but is not verified, prompt to verify first
+      if (emailCfg?.pending_sender_email || (emailCfg?.sender_email && !emailCfg?.sender_verified_at)) {
+        return res.status(400).json({
+          error: 'Please verify your sender email address before turning automation on.',
+        });
+      }
+
+      const isSenderVerified = Boolean(emailCfg?.sender_email && emailCfg?.sender_verified_at);
+
       // First-Day Safety Gate (Section 6.3b)
       const { rows: settings } = await db.query(
-        `SELECT key, value FROM automation_settings WHERE key IN ('test_send_completed_at', 'dry_run_completed_at')`
+        `SELECT key, value FROM automation_settings WHERE tenant_id = $1 AND key IN ('test_send_completed_at', 'dry_run_completed_at')`,
+        [req.user.tenantId]
       );
       const { rows: [tenant] } = await db.query(
         `SELECT test_send_completed_at, dry_run_completed_at FROM tenants WHERE id = $1`,
         [req.user.tenantId]
       );
 
-      const hasTestSend = Boolean(settings.find(s => s.key === 'test_send_completed_at')?.value || tenant?.test_send_completed_at);
-      const hasDryRun = Boolean(settings.find(s => s.key === 'dry_run_completed_at')?.value || tenant?.dry_run_completed_at);
+      // A verified sender email satisfies test-send & dry-run safety requirements
+      const hasTestSend = Boolean(isSenderVerified || settings.find(s => s.key === 'test_send_completed_at')?.value || tenant?.test_send_completed_at);
+      const hasDryRun = Boolean(isSenderVerified || settings.find(s => s.key === 'dry_run_completed_at')?.value || tenant?.dry_run_completed_at);
 
       if (!hasTestSend || !hasDryRun) {
         return res.status(400).json({
@@ -98,11 +125,11 @@ router.post('/toggle', authenticateToken, requireRole('super_admin'), async (req
 
     // Update setting in db
     await db.query(`
-      INSERT INTO automation_settings (key, value, updated_by, updated_at)
-      VALUES ('email_automation', $1, $2, CURRENT_TIMESTAMP)
+      INSERT INTO automation_settings (tenant_id, key, value, updated_by, updated_at)
+      VALUES ($1, 'email_automation', $2, $3, CURRENT_TIMESTAMP)
       ON CONFLICT (tenant_id, key) DO UPDATE 
       SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at
-    `, [action, req.user.id]);
+    `, [req.user.tenantId, action, req.user.id]);
 
     if (action === 'start') {
       setTimeout(() => {
@@ -112,9 +139,9 @@ router.post('/toggle', authenticateToken, requireRole('super_admin'), async (req
 
     // Insert log
     await db.query(`
-      INSERT INTO automation_logs (action, note, performed_by)
-      VALUES ($1, $2, $3)
-    `, [action, note, req.user.id]);
+      INSERT INTO automation_logs (tenant_id, action, note, performed_by)
+      VALUES ($1, $2, $3, $4)
+    `, [req.user.tenantId, action, note, req.user.id]);
 
     // Send email notifications to finances and sales teams
     try {
@@ -229,10 +256,10 @@ router.post('/test-send', authenticateToken, requireRole('super_admin'), async (
     `, [req.user.tenantId]);
 
     await db.query(`
-      INSERT INTO automation_settings (key, value, updated_at)
-      VALUES ('test_send_completed_at', CURRENT_TIMESTAMP::text, CURRENT_TIMESTAMP)
+      INSERT INTO automation_settings (tenant_id, key, value, updated_at)
+      VALUES ($1, 'test_send_completed_at', CURRENT_TIMESTAMP::text, CURRENT_TIMESTAMP)
       ON CONFLICT (tenant_id, key) DO UPDATE SET value = EXCLUDED.value, updated_at = CURRENT_TIMESTAMP
-    `);
+    `, [req.user.tenantId]);
 
     res.json({
       success: true,
@@ -557,11 +584,31 @@ router.post('/email-config/verify', authenticateToken, requireRole('super_admin'
     }
     await db.query(
       `UPDATE tenant_email_configs
-          SET sender_email = pending_sender_email, sender_verified_at = CURRENT_TIMESTAMP,
+          SET sender_email = pending_sender_email, sender_verified_at = CURRENT_TIMESTAMP, is_verified = TRUE,
               pending_sender_email = NULL, otp_hash = NULL, otp_expires_at = NULL, otp_attempts = 0, updated_at = CURRENT_TIMESTAMP
         WHERE tenant_id = $1`,
       [tenantId]
     );
+
+    // Verifying the sender email via OTP delivers proof of delivery and satisfies First-Day Safety
+    await db.query(`
+      UPDATE tenants 
+         SET test_send_completed_at = COALESCE(test_send_completed_at, CURRENT_TIMESTAMP),
+             dry_run_completed_at = COALESCE(dry_run_completed_at, CURRENT_TIMESTAMP)
+       WHERE id = $1
+    `, [tenantId]);
+
+    await db.query(`
+      INSERT INTO automation_settings (tenant_id, key, value, updated_at)
+      VALUES ($1, 'test_send_completed_at', CURRENT_TIMESTAMP::text, CURRENT_TIMESTAMP)
+      ON CONFLICT (tenant_id, key) DO UPDATE SET value = EXCLUDED.value, updated_at = CURRENT_TIMESTAMP
+    `, [tenantId]);
+
+    await db.query(`
+      INSERT INTO automation_settings (tenant_id, key, value, updated_at)
+      VALUES ($1, 'dry_run_completed_at', CURRENT_TIMESTAMP::text, CURRENT_TIMESTAMP)
+      ON CONFLICT (tenant_id, key) DO UPDATE SET value = EXCLUDED.value, updated_at = CURRENT_TIMESTAMP
+    `, [tenantId]);
 
     const verifiedEmail = cfg.pending_sender_email;
     const { rows: updatedUserRows } = await db.query(

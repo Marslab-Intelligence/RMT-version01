@@ -107,8 +107,9 @@ before(async () => {
 
   adminToken = makeToken(adminUser, testTenant);
 
-  // Clean old test renewals
+  // Clean old test renewals and configs
   await db.query(`DELETE FROM renewals WHERE tenant_id = $1`, [testTenant.id]);
+  await db.query(`DELETE FROM tenant_email_configs WHERE tenant_id = $1`, [testTenant.id]);
 
   // Create test renewal
   const { rows: [r] } = await db.query(`
@@ -343,4 +344,50 @@ test('M5-EmailQueue: Durable queuing, retry backoff, and logging (Section 8.11)'
   );
   assert.ok(queueRows.length > 0);
   assert.equal(queueRows[0].status, 'sent');
+});
+
+test('M5-VerifiedSender: A verified sender email satisfies first-day safety and allows automation toggle', async () => {
+  // Clear safety settings
+  await db.query(`UPDATE tenants SET test_send_completed_at = NULL, dry_run_completed_at = NULL WHERE id = $1`, [testTenant.id]);
+  await db.query(`DELETE FROM automation_settings WHERE tenant_id = $1 AND key IN ('test_send_completed_at', 'dry_run_completed_at')`, [testTenant.id]);
+
+  // Set pending/unverified sender email
+  await db.query(`
+    INSERT INTO tenant_email_configs (tenant_id, sender_name, sender_email, pending_sender_email, sender_verified_at)
+    VALUES ($1, 'Apex Ops', NULL, 'pending@apex.com', NULL)
+    ON CONFLICT (tenant_id) DO UPDATE SET sender_email = NULL, pending_sender_email = 'pending@apex.com', sender_verified_at = NULL
+  `, [testTenant.id]);
+
+  // Should fail requiring verification
+  const unverifiedRes = await makeRequest('/api/automation/toggle', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${adminToken}`,
+      'x-tenant-id': testTenant.id,
+    },
+    body: { action: 'start', note: 'Attempting with unverified email' },
+  });
+  assert.equal(unverifiedRes.status, 400);
+  assert.ok(unverifiedRes.body.error.includes('verify your sender email'));
+
+  // Now verify the sender email once
+  await db.query(`
+    UPDATE tenant_email_configs 
+       SET sender_email = 'verified@apex.com', pending_sender_email = NULL, sender_verified_at = CURRENT_TIMESTAMP, is_verified = TRUE
+     WHERE tenant_id = $1
+  `, [testTenant.id]);
+
+  // Toggling automation ON should now succeed directly
+  const verifiedToggleRes = await makeRequest('/api/automation/toggle', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${adminToken}`,
+      'x-tenant-id': testTenant.id,
+    },
+    body: { action: 'start', note: 'Enabling with verified sender email' },
+  });
+  assert.equal(verifiedToggleRes.status, 200);
+  assert.equal(verifiedToggleRes.body.status, 'start');
 });

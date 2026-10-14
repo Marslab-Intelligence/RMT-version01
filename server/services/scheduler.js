@@ -549,10 +549,10 @@ export async function generateDryRunPreview(tenantId) {
   `, [tenantId]);
 
   await db.query(`
-    INSERT INTO automation_settings (key, value, updated_at)
-    VALUES ('dry_run_completed_at', CURRENT_TIMESTAMP::text, CURRENT_TIMESTAMP)
+    INSERT INTO automation_settings (tenant_id, key, value, updated_at)
+    VALUES ($1, 'dry_run_completed_at', CURRENT_TIMESTAMP::text, CURRENT_TIMESTAMP)
     ON CONFLICT (tenant_id, key) DO UPDATE SET value = EXCLUDED.value, updated_at = CURRENT_TIMESTAMP
-  `);
+  `, [tenantId]);
 
   return {
     tenant: { id: tenant.id, name: tenant.company_name },
