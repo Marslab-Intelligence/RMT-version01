@@ -12,11 +12,13 @@ import PageHeader from '../components/common/PageHeader';
 import RenewalForm from '../components/RenewalForm';
 import EmptyState from '../components/common/EmptyState';
 import RadialGauge from '../components/RadialGauge';
+import ClientEmailFullScreenView from '../components/automation/ClientEmailFullScreenView';
 
 const TABS = [
   { id: 'overview', label: 'Overview', icon: LayoutGrid },
   { id: 'contact', label: 'Contact & Commercial', icon: Contact2 },
   { id: 'financials', label: 'Invoicing & Financials', icon: Wallet },
+  { id: 'emails', label: 'Email History', icon: Mail },
 ];
 
 const CONFIRMATION_STYLES = {
@@ -108,6 +110,7 @@ export default function ClientDetails() {
   const [copiedSecondaryEmail, setCopiedSecondaryEmail] = useState(false);
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [activeTab, setActiveTab] = useState('overview');
+  const [showFullScreenEmails, setShowFullScreenEmails] = useState(false);
 
   const canEdit = user?.role === 'user' || user?.role === 'super_admin' || user?.role === 'dept_admin';
 
@@ -324,6 +327,23 @@ export default function ClientDetails() {
                 <span className="text-sm font-semibold text-surface-900 dark:text-white">#{client.invoice_number}</span>
               </div>
             )}
+
+            <div className="pt-2">
+              <button
+                type="button"
+                onClick={() => setShowFullScreenEmails(true)}
+                className="w-full flex items-center justify-between p-2.5 rounded-xl bg-brand-50 hover:bg-brand-100 dark:bg-brand-900/20 dark:hover:bg-brand-900/30 text-brand-700 dark:text-brand-300 border border-brand-200 dark:border-brand-800 text-xs font-bold transition-all shadow-xs cursor-pointer group"
+                title="View full screen email history, counts, and logs for this client"
+              >
+                <span className="flex items-center gap-2">
+                  <Mail className="w-4 h-4 text-brand-600 dark:text-brand-400 group-hover:scale-110 transition-transform" />
+                  <span>Email Dossier</span>
+                </span>
+                <span className="text-[10px] uppercase font-bold tracking-wider bg-brand-600 text-white px-2 py-0.5 rounded-md">
+                  Full Screen
+                </span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -643,8 +663,62 @@ export default function ClientDetails() {
               )}
             </div>
           )}
+
+          {/* Email History tab */}
+          {activeTab === 'emails' && (
+            <div className="card p-6 space-y-6">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-surface-150 dark:border-surface-700 pb-4">
+                <div>
+                  <h2 className="text-base font-bold text-surface-900 dark:text-white flex items-center gap-2">
+                    <Mail className="w-5 h-5 text-brand-600 dark:text-brand-400" />
+                    <span>Outbound Email Communications</span>
+                  </h2>
+                  <p className="text-xs text-surface-500 dark:text-surface-400 mt-1">
+                    Complete log of all automated renewal notifications, quotations, and alerts sent to {client.client_name}.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowFullScreenEmails(true)}
+                  className="btn-primary flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-xl shadow-md shrink-0 cursor-pointer"
+                >
+                  <Mail className="w-4 h-4" />
+                  <span>Open Full Screen Email Reader</span>
+                </button>
+              </div>
+
+              <div className="bg-surface-50 dark:bg-surface-800/60 rounded-xl p-5 border border-surface-200 dark:border-surface-700 flex flex-col items-center text-center space-y-3">
+                <div className="w-12 h-12 rounded-2xl bg-brand-500/10 dark:bg-brand-500/20 text-brand-600 dark:text-brand-400 flex items-center justify-center">
+                  <Mail className="w-6 h-6" />
+                </div>
+                <div className="max-w-md">
+                  <h3 className="text-sm font-bold text-surface-900 dark:text-white">
+                    Full Screen Email Intelligence View
+                  </h3>
+                  <p className="text-xs text-surface-500 dark:text-surface-400 mt-1">
+                    Click below to open the dedicated full-screen reader. It displays the total count of emails sent, delivery status, timestamps, and the complete formatted message bodies.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowFullScreenEmails(true)}
+                  className="btn-primary flex items-center gap-2 px-5 py-2.5 text-xs font-bold rounded-xl shadow-md cursor-pointer mt-2"
+                >
+                  <Mail className="w-4 h-4" />
+                  <span>Launch Full Screen Dossier</span>
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
+
+      {showFullScreenEmails && (
+        <ClientEmailFullScreenView
+          clientName={client.client_name}
+          onClose={() => setShowFullScreenEmails(false)}
+        />
+      )}
 
       {isFormOpen && (
         <RenewalForm

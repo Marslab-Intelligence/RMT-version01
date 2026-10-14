@@ -12,6 +12,7 @@ import GlassDatePicker from '../components/GlassDatePicker';
 import EmailTemplateStudio from '../components/automation/EmailTemplateStudio';
 import SenderConfigCard from '../components/automation/SenderConfigCard';
 import ReminderTimelineManager from '../components/automation/ReminderTimelineManager';
+import ClientEmailFullScreenView from '../components/automation/ClientEmailFullScreenView';
 
 export default function EmailAutomation() {
   const { user, token } = useAuth();
@@ -33,6 +34,10 @@ export default function EmailAutomation() {
   const [modalAction, setModalAction] = useState(null); // 'start' or 'stop'
   const [note, setNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  // Full-Screen Client Email Dossier State
+  const [selectedClientForHistory, setSelectedClientForHistory] = useState(null);
+  const [selectedInitialEmailId, setSelectedInitialEmailId] = useState(null);
 
   const fetchData = async () => {
     if (!token) return;
@@ -635,14 +640,22 @@ export default function EmailAutomation() {
                                     </td>
                                     <td className="px-3 py-3 max-w-[160px] truncate">
                                       <div className="flex flex-col">
-                                        <span className="font-bold text-surface-950 dark:text-white flex items-center gap-1.5 truncate">
-                                          {log.client_name}
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setSelectedClientForHistory(log.client_name);
+                                            setSelectedInitialEmailId(log.id);
+                                          }}
+                                          className="font-bold text-surface-950 dark:text-white hover:text-brand-600 dark:hover:text-brand-400 hover:underline flex items-center gap-1.5 truncate text-left cursor-pointer transition-colors group"
+                                          title={`Click to view full email history and details for ${log.client_name}`}
+                                        >
+                                          <span className="truncate group-hover:underline">{log.client_name}</span>
                                           {!log.renewal_id && log.client_name !== 'System / Automation' && (
                                             <span className="text-[9px] bg-amber-500/15 text-amber-700 dark:text-amber-300 px-1.5 py-0.5 rounded font-medium border border-amber-500/30 shrink-0" title="Client deleted from renewals page, log preserved">
                                               Deleted
                                             </span>
                                           )}
-                                        </span>
+                                        </button>
                                         {log.service && (
                                           <span className="text-[10px] text-surface-500 dark:text-surface-400 truncate">{log.service}</span>
                                         )}
@@ -755,14 +768,22 @@ export default function EmailAutomation() {
                                     </td>
                                     <td className="px-3 py-3 max-w-[160px] truncate">
                                       <div className="flex flex-col">
-                                        <span className="font-bold text-surface-950 dark:text-white flex items-center gap-1.5 truncate">
-                                          {log.client_name}
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setSelectedClientForHistory(log.client_name);
+                                            setSelectedInitialEmailId(log.id);
+                                          }}
+                                          className="font-bold text-surface-950 dark:text-white hover:text-brand-600 dark:hover:text-brand-400 hover:underline flex items-center gap-1.5 truncate text-left cursor-pointer transition-colors group"
+                                          title={`Click to view full email history and details for ${log.client_name}`}
+                                        >
+                                          <span className="truncate group-hover:underline">{log.client_name}</span>
                                           {!log.renewal_id && log.client_name !== 'System / Automation' && (
                                             <span className="text-[9px] bg-amber-500/15 text-amber-700 dark:text-amber-300 px-1.5 py-0.5 rounded font-medium border border-amber-500/30 shrink-0" title="Client deleted from renewals page, log preserved">
                                               Deleted
                                             </span>
                                           )}
-                                        </span>
+                                        </button>
                                         {log.service && (
                                           <span className="text-[10px] text-surface-500 dark:text-surface-400 truncate">{log.service}</span>
                                         )}
@@ -831,14 +852,22 @@ export default function EmailAutomation() {
                             </td>
                             <td className="px-3 py-3 max-w-[160px] truncate">
                               <div className="flex flex-col">
-                                <span className="font-bold text-surface-950 dark:text-white flex items-center gap-1.5 truncate">
-                                  {log.client_name}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedClientForHistory(log.client_name);
+                                    setSelectedInitialEmailId(log.id);
+                                  }}
+                                  className="font-bold text-surface-950 dark:text-white hover:text-brand-600 dark:hover:text-brand-400 hover:underline flex items-center gap-1.5 truncate text-left cursor-pointer transition-colors group"
+                                  title={`Click to view full email history and details for ${log.client_name}`}
+                                >
+                                  <span className="truncate group-hover:underline">{log.client_name}</span>
                                   {!log.renewal_id && log.client_name !== 'System / Automation' && (
                                     <span className="text-[9px] bg-amber-500/15 text-amber-700 dark:text-amber-300 px-1.5 py-0.5 rounded font-medium border border-amber-500/30 shrink-0" title="Client deleted from renewals page, log preserved">
                                       Deleted
                                     </span>
                                   )}
-                                </span>
+                                </button>
                                 {log.service && (
                                   <span className="text-[10px] text-surface-500 dark:text-surface-400 truncate">{log.service}</span>
                                 )}
@@ -1000,6 +1029,18 @@ export default function EmailAutomation() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Full-Screen Client Email Dossier & Details View */}
+      {selectedClientForHistory && (
+        <ClientEmailFullScreenView
+          clientName={selectedClientForHistory}
+          initialEmailId={selectedInitialEmailId}
+          onClose={() => {
+            setSelectedClientForHistory(null);
+            setSelectedInitialEmailId(null);
+          }}
+        />
       )}
     </div>
   );

@@ -204,6 +204,7 @@ router.get('/email-logs', authenticateToken, requireRole('super_admin', 'dept_ad
         el.status,
         el.error_message,
         el.sent_at,
+        el.message_body,
         COALESCE(el.client_name, r.client_name, 'System / Automation') AS client_name,
         COALESCE(el.service, r.service, '') AS service,
         r.unique_id
@@ -246,6 +247,111 @@ router.get('/email-logs', authenticateToken, requireRole('super_admin', 'dept_ad
   } catch (err) {
     console.error('Email logs fetch error:', err);
     res.status(500).json({ error: 'Failed to fetch email logs.' });
+  }
+});
+
+// Client email history & complete client dossier
+router.get('/client-email-history', authenticateToken, async (req, res) => {
+  try {
+    const clientName = String(req.query.client_name || '').trim();
+    if (!clientName) {
+      return res.status(400).json({ error: 'client_name query parameter is required.' });
+    }
+
+    const tenantId = req.user.tenantId;
+
+    // 1. Fetch all email logs matching client_name or matching renewals for this client
+    const { rows: emails } = await db.query(`
+      SELECT
+        el.id,
+        el.renewal_id,
+        el.recipient_email,
+        el.recipient_type,
+        el.email_type,
+        el.subject,
+        el.status,
+        el.error_message,
+        el.sent_at,
+        el.message_body,
+        COALESCE(el.client_name, r.client_name, 'Client') AS client_name,
+        COALESCE(el.service, r.service, '') AS service,
+        r.unique_id
+      FROM email_logs el
+      LEFT JOIN renewals r ON el.renewal_id = r.id
+      WHERE (el.tenant_id = $1 OR el.tenant_id IS NULL)
+        AND (
+          COALESCE(el.client_name, '') ILIKE $2
+          OR COALESCE(r.client_name, '') ILIKE $2
+          OR (el.renewal_id IS NOT NULL AND el.renewal_id IN (
+            SELECT id FROM renewals WHERE (tenant_id = $1 OR tenant_id IS NULL) AND client_name ILIKE $2
+          ))
+        )
+      ORDER BY el.sent_at DESC
+    `, [tenantId, `%${clientName}%`]);
+
+    // 2. Fetch all renewals / contracts associated with this client
+    const { rows: renewals } = await db.query(`
+      SELECT
+        r.id,
+        r.unique_id,
+        r.client_name,
+        r.client_email,
+        r.sales_email,
+        r.contact_number,
+        r.service,
+        r.product,
+        r.vendor,
+        r.value,
+        r.renewal_date,
+        r.status,
+        r.owner,
+        r.quotation_number,
+        r.invoice_number,
+        r.payment_status,
+        r.payment_amount,
+        r.plan_period,
+        r.plan_duration,
+        r.renewal_confirmation,
+        r.stop_email,
+        (r.renewal_date - CURRENT_DATE) AS days_left
+      FROM renewals r
+      WHERE (r.tenant_id = $1 OR r.tenant_id IS NULL)
+        AND r.client_name ILIKE $2
+        AND r.is_deleted = false
+      ORDER BY r.renewal_date ASC
+    `, [tenantId, `%${clientName}%`]);
+
+    // Summary statistics
+    const totalEmails = emails.length;
+    const sentCount = emails.filter(e => e.status === 'sent').length;
+    const failedCount = emails.filter(e => e.status === 'failed').length;
+
+    // Contact info aggregation
+    const primaryClient = renewals[0] || {};
+    const recipientEmails = Array.from(new Set(emails.map(e => e.recipient_email).concat(renewals.map(r => r.client_email)).filter(Boolean)));
+
+    res.json({
+      client_name: primaryClient.client_name || clientName,
+      total_emails: totalEmails,
+      sent_count: sentCount,
+      failed_count: failedCount,
+      recipient_emails: recipientEmails,
+      emails,
+      renewals,
+      client_details: {
+        client_name: primaryClient.client_name || clientName,
+        client_email: primaryClient.client_email || emails[0]?.recipient_email || '',
+        sales_email: primaryClient.sales_email || '',
+        contact_number: primaryClient.contact_number || '',
+        owner: primaryClient.owner || '',
+        status: primaryClient.status || (renewals.length > 0 ? renewals[0].status : 'Active'),
+        total_contract_value: renewals.reduce((sum, r) => sum + (parseFloat(r.value) || 0), 0),
+        active_services_count: renewals.length,
+      }
+    });
+  } catch (err) {
+    console.error('Error fetching client email history:', err);
+    res.status(500).json({ error: 'Failed to fetch client email history.' });
   }
 });
 
