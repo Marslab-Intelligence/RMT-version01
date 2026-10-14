@@ -47,8 +47,8 @@ export default function CeoRenewals() {
         title="Renewal Command Center & Expiration Runway"
         subtitle="Horizon-based renewal runway, portfolio retention risk, and high-value contract exposure"
         backTo="/ceo/dashboard"
-        backLabel="Back to Executive Overview"
-        breadcrumbs={['Executive Overview', 'Renewals']}
+        backLabel="Back to Executive Dashboard"
+        breadcrumbs={['Executive Dashboard', 'Renewals']}
       />
 
       {/* Top Renewal KPIs */}

@@ -11,12 +11,22 @@
     <title>MarsLab — Renewal Management System</title>
     <script>
       // Apply the stored/preferred theme class synchronously, before first
-      // paint — mirrors ThemeContext's readInitialTheme() logic exactly, so
-      // there's no flash of the wrong theme while React boots.
+      // paint — mirrors ThemeContext's logic exactly, so there's no flash
+      // of the wrong theme while React boots.
       (function () {
         try {
-          var isDark = localStorage.theme === 'dark' ||
-            (!('theme' in localStorage) && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          var mode = localStorage.getItem('theme_mode');
+          var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var isDark = false;
+          if (mode === 'dark') {
+            isDark = true;
+          } else if (mode === 'light') {
+            isDark = false;
+          } else if (mode === 'system') {
+            isDark = prefersDark;
+          } else {
+            isDark = localStorage.theme === 'dark' || (!('theme' in localStorage) && prefersDark);
+          }
           if (isDark) document.documentElement.classList.add('dark');
         } catch (e) {}
       })();

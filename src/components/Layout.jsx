@@ -29,7 +29,11 @@ import {
   Tag,
   CheckCircle2,
   Info,
-  TrendingUp
+  TrendingUp,
+  FileSpreadsheet,
+  CreditCard,
+  Building2,
+  MessageSquare
 } from 'lucide-react';
 
 const getRoleLabel = (role) => {
@@ -333,8 +337,24 @@ export default function Layout({ children }) {
           eventSource = null;
         }
 
+        let sseUrl = `/api/renewals/events?token=${encodeURIComponent(currentToken)}`;
+        try {
+          const ticketRes = await fetch('/api/renewals/events/ticket', {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${currentToken}` },
+          });
+          if (ticketRes.ok) {
+            const ticketData = await ticketRes.json();
+            if (ticketData?.ticket) {
+              sseUrl = `/api/renewals/events?ticket=${encodeURIComponent(ticketData.ticket)}`;
+            }
+          }
+        } catch (tErr) {
+          console.warn('📡 SSE: Could not obtain ticket, falling back to token:', tErr);
+        }
+
         console.log('📡 SSE: Connecting to real-time events...');
-        eventSource = new EventSource(`/api/renewals/events?token=${encodeURIComponent(currentToken)}`);
+        eventSource = new EventSource(sseUrl);
 
         eventSource.onopen = () => {
           console.log('📡 SSE: Connected successfully.');
@@ -496,32 +516,36 @@ export default function Layout({ children }) {
         {
           label: 'Platform Control',
           items: [
-            { name: 'Control Center', path: '/', icon: LayoutDashboard },
-            { name: 'Master Renewals', path: '/renewals', icon: FileText },
-            { name: 'Pricing Calculator', path: '/pricing', icon: Tag },
+            { name: 'Command Center', path: '/', icon: LayoutDashboard },
+            { name: 'Renewals', path: '/renewals', icon: FileText },
+            { name: 'Quotations', path: '/quotations', icon: FileSpreadsheet, badge: 'AI' },
+            { name: 'Vendor Pricing', path: '/pricing', icon: Tag },
           ],
         },
         {
           label: 'Governance & Security',
           items: [
-            { name: 'User Management', path: '/admin/users', icon: Users },
-            { name: 'Platform Audit Logs', path: '/activity-logs', icon: History },
-            { name: 'Trash Recovery', path: '/trash', icon: Trash2 },
+            { name: 'Subscriptions & Billing', path: '/billing', icon: CreditCard },
+            { name: 'Users & Access', path: '/admin/users', icon: Users },
+            { name: 'Departments', path: '/admin/departments', icon: Building2 },
+            { name: 'Audit & Compliance', path: '/activity-logs', icon: History },
+            { name: 'Recovery Center', path: '/trash', icon: Trash2 },
           ],
         },
         {
           label: 'Operations & Alerts',
           items: [
-            { name: 'Email Automation', path: '/automation', icon: Mail },
+            { name: 'Email Center', path: '/automation', icon: Mail },
+            { name: 'Channel Integrations', path: '/channels', icon: MessageSquare, badge: 'WhatsApp' },
             { name: 'Notifications', path: '/notifications', icon: Bell },
           ],
         },
         {
-          label: 'Analytics',
+          label: 'Insights',
           items: [
-            { name: 'Platform Reports', path: '/reports', icon: BarChart3 },
+            { name: 'Analytics', path: '/reports', icon: BarChart3 },
             { name: 'Team Performance', path: '/analytics', icon: TrendingUp },
-            { name: 'Visit Tracking', path: '/visits', icon: MapPin },
+            { name: 'Field Operations', path: '/visits', icon: MapPin },
           ],
         },
       ];
@@ -532,25 +556,27 @@ export default function Layout({ children }) {
         {
           label: 'Operations',
           items: [
-            { name: 'Operations Center', path: '/', icon: LayoutDashboard },
-            { name: 'Renewals Work Queue', path: '/renewals', icon: FileText },
-            { name: 'Pricing Calculator', path: '/pricing', icon: Tag },
+            { name: 'Operations Hub', path: '/', icon: LayoutDashboard },
+            { name: 'Renewal Queue', path: '/renewals', icon: FileText },
+            { name: 'Quotations', path: '/quotations', icon: FileSpreadsheet, badge: 'AI' },
+            { name: 'Vendor Pricing', path: '/pricing', icon: Tag },
           ],
         },
         {
           label: 'Management & Review',
           items: [
-            { name: 'Specialists Roster', path: '/admin/users', icon: Users },
-            { name: 'Team Performance', path: '/analytics', icon: TrendingUp },
-            { name: 'Client Visits', path: '/visits', icon: MapPin },
+            { name: 'Team Management', path: '/admin/users', icon: Users },
+            { name: 'Service Management', path: '/admin/departments', icon: Building2 },
+            { name: 'Performance', path: '/analytics', icon: TrendingUp },
+            { name: 'Field Visits', path: '/visits', icon: MapPin },
           ],
         },
         {
           label: 'Reporting & Alerts',
           items: [
-            { name: 'Department Reports', path: '/reports', icon: BarChart3 },
-            { name: 'Email Automation', path: '/automation', icon: Mail },
-            { name: 'Notifications', path: '/notifications', icon: Bell },
+            { name: 'Department Insights', path: '/reports', icon: BarChart3 },
+            { name: 'Email Center', path: '/automation', icon: Mail },
+            { name: 'Alerts & Notifications', path: '/notifications', icon: Bell },
           ],
         },
       ];
@@ -563,13 +589,14 @@ export default function Layout({ children }) {
         items: [
           { name: 'My Dashboard', path: '/', icon: LayoutDashboard },
           { name: 'My Renewals', path: '/renewals', icon: FileText },
-          { name: 'Pricing Calculator', path: '/pricing', icon: Tag },
+          { name: 'Quotations', path: '/quotations', icon: FileSpreadsheet, badge: 'AI' },
+          { name: 'Vendor Pricing', path: '/pricing', icon: Tag },
         ],
       },
       {
         label: 'Field & Alerts',
         items: [
-          { name: 'My Client Visits', path: '/visits', icon: MapPin },
+          { name: 'Field Visits', path: '/visits', icon: MapPin },
           { name: 'Notifications', path: '/notifications', icon: Bell },
         ],
       },
@@ -643,6 +670,7 @@ export default function Layout({ children }) {
         onLogout={handleLogout}
         isDarkMode={isDarkMode}
         onToggleDarkMode={toggleTheme}
+        settingsPath="/settings"
         automationStatus={automationStatus}
         onToggleAutomationAction={(action) => {
           setAutomationAction(action);

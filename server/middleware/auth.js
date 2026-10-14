@@ -1,6 +1,7 @@
 import jwt from 'jsonwebtoken';
 import dotenv from 'dotenv';
 import db from '../db.js';
+import { updateTenantContext } from '../context/tenantContext.js';
 dotenv.config();
 
 // No hardcoded fallback: a leaked default here would let anyone forge a
@@ -24,20 +25,68 @@ export async function authenticateToken(req, res, next) {
 
   try {
     const decoded = jwt.verify(token, JWT_SECRET);
+
+    // Short-lived second-factor challenge tokens (carry a `stage` claim) prove only that the password
+    // was correct. They must never authorise API calls.
+    if (decoded.stage) {
+      return res.status(401).json({ error: 'Unauthorized: finish signing in first.' });
+    }
+
+    // Section 3.3: Cross-tenant token defense in depth
+    if (req.tenant && decoded.tenantId && decoded.tenantId !== req.tenant.id) {
+      console.warn(`[Security Alert] Cross-tenant token mismatch: token tenant=${decoded.tenantId}, request tenant=${req.tenant.id}`);
+      return res.status(401).json({ error: 'Unauthorized: Token belongs to a different tenant.' });
+    }
     
-    // Check if user is active in DB
-    const { rows } = await db.query('SELECT is_active FROM users WHERE id = $1', [decoded.id]);
-    if (rows.length === 0 || !rows[0].is_active) {
-      return res.status(403).json({ error: 'Account is deactivated.' });
+    // Check if user is active in DB within this tenant or platform
+    if (decoded.role === 'master_admin' || decoded.role === 'master') {
+      const { rows: mRows } = await db.query('SELECT is_active FROM platform.master_admins WHERE id = $1', [decoded.id]);
+      if (mRows.length === 0 || !mRows[0].is_active) {
+        return res.status(403).json({ error: 'Account is deactivated.' });
+      }
+    } else {
+      const { rows } = await db.query('SELECT is_active, tenant_id, role FROM users WHERE id = $1', [decoded.id]);
+      if (rows.length === 0 || !rows[0].is_active) {
+        return res.status(403).json({ error: 'Account is deactivated.' });
+      }
+      // A token must never outlive a change of role (for example Infra Manager promoted or demoted).
+      if (decoded.role === 'infra_manager' && rows[0].role !== 'infra_manager') {
+        return res.status(403).json({ error: 'Your profile changed. Please sign in again.' });
+      }
     }
 
     req.user = decoded;
 
+    // Infra Manager: read-only profile that may reach ONLY the renewal-facts API (and its own sign-in
+    // / account routes). Everything else is refused here, before any handler runs.
+    if (decoded.role === 'infra_manager') {
+      const url = req.originalUrl || '';
+      // Own-account routes (sign-in / profile) and Support stay open to this profile
+      const isAuthRoute = url.startsWith('/api/auth/') || url.startsWith('/api/support/') || url.startsWith('/api/account/');
+      if (!isAuthRoute && !url.startsWith('/api/infra/')) {
+        return res.status(403).json({ error: 'Forbidden: this profile can only view renewal details.' });
+      }
+      if (!isAuthRoute && req.method !== 'GET') {
+        return res.status(403).json({ error: 'Forbidden: this profile is read-only.' });
+      }
+      const { rows: deptRows } = await db.query(
+        'SELECT department_id FROM infra_manager_departments WHERE user_id = $1', [decoded.id]);
+      req.user = { ...decoded, infraDepartmentIds: deptRows.map((r) => r.department_id) };
+    }
+    updateTenantContext({
+      userId: decoded.id,
+      userRole: decoded.role,
+      userEmail: decoded.email,
+    });
+
     // CEO Security Barrier: strictly read-only for operational mutations
     if (req.user.role === 'ceo' && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
-      const allowedPaths = ['/api/auth/logout', '/api/auth/refresh', '/api/ceo/intelligence/query'];
-      const isAllowed = allowedPaths.some(p => (req.originalUrl || '').startsWith(p));
-      if (!isAllowed) {
+      const url = req.originalUrl || '';
+      const isAuthSelfAction = (url.startsWith('/api/auth/') && !url.startsWith('/api/auth/recovery/admin-assist')) || url.startsWith('/api/support/') || url.startsWith('/api/account/');
+      const isIntelligenceQuery = url.startsWith('/api/ceo/intelligence/query');
+      // The CEO's own review preferences (alert lines, monthly email) are not operational data
+      const isOwnReviewSetting = url.startsWith('/api/ceo/compare/settings') || url.startsWith('/api/ceo/compare/send-test');
+      if (!isAuthSelfAction && !isIntelligenceQuery && !isOwnReviewSetting) {
         return res.status(403).json({ error: 'Forbidden: CEO role has strictly read-only access. Operational mutations are not permitted.' });
       }
     }
@@ -59,3 +108,15 @@ export function requireRole(...roles) {
     next();
   };
 }
+
+export {
+  authorize,
+  hasCapability,
+  canViewCostAndMargin,
+  sanitizeRenewalForUser,
+  sanitizeRenewalsList,
+  ROLES,
+  CAPABILITIES,
+  PERMISSION_MATRIX
+} from '../auth/permissions.js';
+

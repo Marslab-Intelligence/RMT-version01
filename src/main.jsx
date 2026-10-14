@@ -5,6 +5,7 @@ import './index.css';
 import { AuthProvider } from './context/AuthContext.jsx';
 import { ThemeProvider } from './context/ThemeContext.jsx';
 import { Toaster } from 'react-hot-toast';
+import ConfirmHost from './components/ConfirmHost';
 
 // Clear stale chunk reload markers on clean app mount
 try {
@@ -70,7 +71,31 @@ ReactDOM.createRoot(document.getElementById('root')).render(
     <ThemeProvider>
       <AuthProvider>
         <App />
-        <Toaster position="top-right" toastOptions={{ duration: 4000, style: { background: '#1e293b', color: '#fff', borderRadius: '8px' } }} />
+        <Toaster
+          position="top-right"
+          toastOptions={{
+            duration: 4000,
+            className: 'app-toast',
+            style: {
+              background: 'var(--glass-surface-1, rgba(255,255,255,0.92))',
+              color: 'var(--text-primary)',
+              border: '1px solid var(--glass-border-tint-primary)',
+              borderLeft: '4px solid var(--accent-primary)',
+              borderRadius: '14px',
+              backdropFilter: 'blur(18px) saturate(180%)',
+              WebkitBackdropFilter: 'blur(18px) saturate(180%)',
+              boxShadow: 'var(--shadow-glass)',
+              fontSize: '13px',
+              fontWeight: 600,
+              padding: '10px 14px',
+              maxWidth: '420px',
+            },
+            success: { iconTheme: { primary: 'var(--accent-success)', secondary: '#fff' }, style: { borderLeft: '4px solid var(--accent-success)' } },
+            error: { iconTheme: { primary: 'var(--accent-danger)', secondary: '#fff' }, style: { borderLeft: '4px solid var(--accent-danger)' } },
+            loading: { iconTheme: { primary: 'var(--accent-primary)', secondary: '#fff' } },
+          }}
+        />
+        <ConfirmHost />
       </AuthProvider>
     </ThemeProvider>
   </React.StrictMode>,

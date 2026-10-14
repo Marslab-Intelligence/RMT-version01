@@ -1,8 +1,14 @@
 import React, { memo } from 'react';
-import { MailCheck, MailX, Edit, Trash2, CheckCircle } from 'lucide-react';
+import { MailCheck, MailX, Edit, Trash2, CheckCircle, FileText } from 'lucide-react';
 import { formatCurrency, formatDate, getDaysLeftColor } from '../utils/formatters';
 import GlassSelect from './GlassSelect';
 import StatusBadge from './common/StatusBadge';
+
+const PLAN_LABELS = {
+  monthly_plan: 'Monthly',
+  quarterly_plan: 'Quarterly',
+  halfly_plan: 'Halfly',
+};
 
 // Pure lookup, no closures — moved here from RenewalsList.jsx alongside the
 // row markup that was its only caller.
@@ -30,17 +36,7 @@ function getRenewalConfirmationBadge(status) {
 
 /**
  * One row of the RenewalsList table, extracted verbatim from the inline
- * .map() it used to live in and wrapped in React.memo. PERF: with 250-1000
- * rows rendered unvirtualized (a real HTML <table> with a sticky <thead> —
- * virtualizing that cleanly requires abandoning table semantics, a much
- * larger and riskier change flagged separately, not done here), every
- * keystroke in the search box or any unrelated state change in the parent
- * used to reconcile all ~1000 inline <tr> row trees. Memoizing here means a
- * row only re-renders when ITS OWN props actually change — which requires
- * every callback prop below to be a stable reference from the parent
- * (wrapped in useCallback there), and `isSelected` to be the pre-computed
- * boolean rather than the raw selectedIds array (a new array reference on
- * every selection change would otherwise defeat this memo for every row).
+ * .map() it used to live in and wrapped in React.memo.
  */
 function RenewalTableRow({
   row,
@@ -49,6 +45,7 @@ function RenewalTableRow({
   isSelected,
   isAdmin,
   isSales,
+  timelineSteps,
   onToggleSelect,
   onNavigate,
   onToggleStopEmail,
@@ -58,6 +55,7 @@ function RenewalTableRow({
   onEdit,
   onDelete,
   onApproveEdit,
+  onOpenQuotation,
 }) {
   return (
     <tr className={`hover:bg-surface-50 dark:hover:bg-surface-700/30 transition-colors ${isSelected ? 'bg-brand-50/50 dark:bg-brand-950/20' : ''}`}>
@@ -105,7 +103,32 @@ function RenewalTableRow({
       {/* Quotation No */}
       {visibleCols.quotation && (
         <td className={`px-1.5 overflow-hidden ${isCompact ? 'py-1' : 'py-1.5'}`}>
-          <p className="text-black dark:text-surface-300 font-medium truncate" title={row.quotation_number || '-'}>{row.quotation_number || '-'}</p>
+          {row.quotation_number ? (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (onOpenQuotation) onOpenQuotation(row);
+              }}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition-colors cursor-pointer max-w-full truncate shadow-2xs"
+              title={`View / Revise Quotation #${row.quotation_number}`}
+            >
+              <FileText className="w-3 h-3 text-indigo-500 flex-shrink-0" />
+              <span className="truncate">{row.quotation_number}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (onOpenQuotation) onOpenQuotation(row);
+              }}
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium text-surface-400 hover:text-brand-600 dark:hover:text-brand-400 hover:bg-brand-50 dark:hover:bg-brand-900/20 border border-dashed border-surface-300 dark:border-surface-700 hover:border-brand-300 transition-all cursor-pointer"
+              title="Create quotation for this client"
+            >
+              <span>+ Quote</span>
+            </button>
+          )}
         </td>
       )}
 
@@ -135,6 +158,149 @@ function RenewalTableRow({
         </td>
       )}
 
+      {/* Product */}
+      {visibleCols.product && (
+        <td className={`px-2 overflow-hidden ${isCompact ? 'py-1' : 'py-1.5'}`} title={row.product || '-'}>
+          <p className="font-semibold text-slate-800 dark:text-slate-200 truncate text-[11px]">
+            {row.product || '-'}
+          </p>
+        </td>
+      )}
+
+      {/* Quantity */}
+      {visibleCols.quantity && (
+        <td className={`px-2 text-center font-medium text-slate-800 dark:text-slate-200 text-[11px] ${isCompact ? 'py-1' : 'py-1.5'}`}>
+          {row.quantity !== null && row.quantity !== undefined ? row.quantity : '-'}
+        </td>
+      )}
+
+      {/* Vendor */}
+      {visibleCols.vendor && (
+        <td className={`px-2 overflow-hidden ${isCompact ? 'py-1' : 'py-1.5'}`} title={row.vendor || '-'}>
+          {row.vendor ? (
+            <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 truncate max-w-full">
+              {row.vendor}
+            </span>
+          ) : (
+            <span className="text-surface-400 dark:text-surface-600">-</span>
+          )}
+        </td>
+      )}
+
+      {/* Description */}
+      {visibleCols.description && (
+        <td className={`px-2 overflow-hidden ${isCompact ? 'py-1' : 'py-1.5'}`} title={row.description || '-'}>
+          <p className="text-surface-600 dark:text-surface-400 truncate text-[11px]">
+            {row.description || '-'}
+          </p>
+        </td>
+      )}
+
+      {/* Entity */}
+      {visibleCols.entity && (
+        <td className={`px-2 text-center overflow-hidden ${isCompact ? 'py-1' : 'py-1.5'}`}>
+          {row.entity ? (
+            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 truncate inline-block">
+              {row.entity}
+            </span>
+          ) : (
+            <span className="text-surface-400 dark:text-surface-600">-</span>
+          )}
+        </td>
+      )}
+
+      {/* Plan Period */}
+      {visibleCols.plan_period && (
+        <td className={`px-2 overflow-hidden text-[11px] ${isCompact ? 'py-1' : 'py-1.5'}`}>
+          <span className="text-surface-700 dark:text-surface-300 whitespace-nowrap">
+            {row.plan_period === 'yearly_plan'
+              ? `Yearly (${row.plan_duration || 1}y)`
+              : (PLAN_LABELS[row.plan_period] || row.plan_period || '-')}
+          </span>
+        </td>
+      )}
+
+      {/* Purchase Cost */}
+      {visibleCols.purchase_cost && (
+        <td className={`px-2 text-right font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap text-[11px] ${isCompact ? 'py-1' : 'py-1.5'}`}>
+          {row.purchase_cost !== null && row.purchase_cost !== undefined ? formatCurrency(row.purchase_cost) : '-'}
+        </td>
+      )}
+
+      {/* Total Purchase Cost */}
+      {visibleCols.total_purchase_cost && (
+        <td className={`px-2 text-right font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap text-[11px] ${isCompact ? 'py-1' : 'py-1.5'}`}>
+          {row.total_purchase_cost !== null && row.total_purchase_cost !== undefined ? formatCurrency(row.total_purchase_cost) : '-'}
+        </td>
+      )}
+
+      {/* Sales Cost */}
+      {visibleCols.sales_cost && (
+        <td className={`px-2 text-right font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap text-[11px] ${isCompact ? 'py-1' : 'py-1.5'}`}>
+          {row.sales_cost !== null && row.sales_cost !== undefined ? formatCurrency(row.sales_cost) : '-'}
+        </td>
+      )}
+
+      {/* Total Sales Cost */}
+      {visibleCols.total_sales_cost && (
+        <td className={`px-2 text-right font-semibold text-slate-900 dark:text-white whitespace-nowrap text-[11px] ${isCompact ? 'py-1' : 'py-1.5'}`}>
+          {row.total_sales_cost !== null && row.total_sales_cost !== undefined ? formatCurrency(row.total_sales_cost) : '-'}
+        </td>
+      )}
+
+      {/* Estimated Profit */}
+      {visibleCols.profit && (
+        <td className={`px-2 text-right font-bold whitespace-nowrap text-[11px] ${isCompact ? 'py-1' : 'py-1.5'}`}>
+          {row.profit !== null && row.profit !== undefined ? (
+            <span className={parseFloat(row.profit) >= 0 ? 'text-emerald-600 dark:text-emerald-400 font-bold' : 'text-rose-600 dark:text-rose-400 font-bold'}>
+              {formatCurrency(row.profit)}
+            </span>
+          ) : '-'}
+        </td>
+      )}
+
+      {/* Contact Person (Owner) */}
+      {visibleCols.owner && (
+        <td className={`px-2 overflow-hidden text-[11px] ${isCompact ? 'py-1' : 'py-1.5'}`} title={row.owner || '-'}>
+          <p className="text-slate-800 dark:text-slate-200 truncate">{row.owner || '-'}</p>
+        </td>
+      )}
+
+      {/* Phone */}
+      {visibleCols.contact_number && (
+        <td className={`px-2 text-[11px] whitespace-nowrap text-slate-700 dark:text-slate-300 ${isCompact ? 'py-1' : 'py-1.5'}`}>
+          {row.contact_number || '-'}
+        </td>
+      )}
+
+      {/* Client Email */}
+      {visibleCols.client_email && (
+        <td className={`px-2 overflow-hidden text-[11px] ${isCompact ? 'py-1' : 'py-1.5'}`} title={row.client_email || '-'}>
+          <p className="text-slate-600 dark:text-slate-400 truncate">{row.client_email || '-'}</p>
+        </td>
+      )}
+
+      {/* Secondary Email */}
+      {visibleCols.sales_email && (
+        <td className={`px-2 overflow-hidden text-[11px] ${isCompact ? 'py-1' : 'py-1.5'}`} title={row.sales_email || '-'}>
+          <p className="text-slate-600 dark:text-slate-400 truncate">{row.sales_email || '-'}</p>
+        </td>
+      )}
+
+      {/* Reference ID */}
+      {visibleCols.reference_id && (
+        <td className={`px-2 overflow-hidden text-[11px] font-mono ${isCompact ? 'py-1' : 'py-1.5'}`} title={row.reference_id || '-'}>
+          <span className="text-slate-700 dark:text-slate-300 truncate">{row.reference_id || '-'}</span>
+        </td>
+      )}
+
+      {/* Invoice No */}
+      {visibleCols.invoice_number && (
+        <td className={`px-2 overflow-hidden text-[11px] font-mono ${isCompact ? 'py-1' : 'py-1.5'}`} title={row.invoice_number || '-'}>
+          <span className="text-slate-700 dark:text-slate-300 truncate">{row.invoice_number || '-'}</span>
+        </td>
+      )}
+
       {/* Timeline */}
       {visibleCols.timeline && (
         <td className={`px-2 text-center overflow-hidden ${isCompact ? 'py-1' : 'py-1.5'}`}>
@@ -152,12 +318,21 @@ function RenewalTableRow({
           ) : (
             <div className="flex items-center justify-center gap-1 w-full flex-nowrap">
               <div className="flex justify-center gap-0.5 flex-nowrap">
-                {['30', '20', '15', '10', '5', '3'].map(day => {
-                  const sent = row[`day_${day}_sent`] === 'Yes';
+                {(Array.isArray(timelineSteps) && timelineSteps.length > 0 ? timelineSteps : [
+                  { days_before: 30, label: '30 Days Before (Advance Notice)' },
+                  { days_before: 15, label: '15 Days Before (Midway Reminder)' },
+                  { days_before: 7, label: '7 Days Before (Urgent Reminder)' },
+                  { days_before: 3, label: '3 Days Before (Final Call)' },
+                  { days_before: 0, label: 'Due Date / Expiration Day' },
+                ]).slice(0, 5).map((step, sIdx) => {
+                  const day = Number(step.days_before);
+                  const dayStr = String(day);
+                  const sent = row[`day_${dayStr}_sent`] === 'Yes' ||
+                    (row.days_left !== null && row.days_left !== undefined && Number(row.days_left) < day);
                   return (
                     <div
-                      key={day}
-                      title={`${day} Day Reminder: ${sent ? 'Sent' : 'Pending'}`}
+                      key={step.uid || step.id || `${day}_${sIdx}`}
+                      title={`${step.label || (day === 0 ? 'Due Date / Expiration' : `${day} Day Reminder`)}: ${sent ? 'Sent' : 'Pending'}`}
                       className={`w-3 h-3 rounded-full flex items-center justify-center text-[7px] font-bold ${sent ? 'bg-green-500 text-white' : 'bg-surface-200 dark:bg-surface-700 text-surface-400'}`}
                     >
                       {sent && <MailCheck className="w-2 h-2" />}
@@ -168,7 +343,7 @@ function RenewalTableRow({
               {(isAdmin || isSales) && (
                 <button
                   onClick={(e) => { e.stopPropagation(); onToggleStopEmail(row.id, row.stop_email); }}
-                  className="p-0.5 hover:bg-amber-100 dark:hover:bg-amber-900/40 rounded text-surface-400 hover:text-amber-600 dark:hover:text-amber-400 transition-colors"
+                  className="p-0.5 hover:bg-amber-100 dark:hover:bg-amber-900/40 rounded text-surface-400 hover:text-amber-600 dark:hover:text-amber-400 transition-colors cursor-pointer"
                   title="Click to stop automated emails for this client"
                 >
                   <MailX className="w-3 h-3" />

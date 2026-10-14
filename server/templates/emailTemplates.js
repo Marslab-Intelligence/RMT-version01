@@ -15,12 +15,13 @@ function isEmpty(val) {
   return s === '' || s === 'null' || s === 'undefined' || s === 'n/a' || s === '-';
 }
 
-export function clientReminderEmail({ clientName, service, renewalDate, daysLeft, product, description }) {
+export function clientReminderEmail({ clientName, service, renewalDate, daysLeft, product, description, companyName, unsubscribeUrl, logoUrl = null }) {
   // Sanitize user-provided values for safe HTML inclusion
   clientName = escapeHtml(clientName);
   service = escapeHtml(service);
   product = escapeHtml(product);
   description = escapeHtml(description);
+  const orgName = escapeHtml(companyName || 'Renewal Management');
 
   const cleanProduct = isEmpty(product) ? '' : String(product).trim();
   const cleanDesc = isEmpty(description) ? '' : String(description).trim();
@@ -163,29 +164,15 @@ export function clientReminderEmail({ clientName, service, renewalDate, daysLeft
           <!-- Header Banner -->
           <tr>
             <td style="background:${gradient};padding:40px 40px 36px 40px;color:#ffffff;border-top-left-radius:24px;border-top-right-radius:24px;">
-              <!-- Logos and Pill Badge -->
+              <!-- Optional Logo (Only rendered if logoUrl is provided, no empty white boxes) -->
+              ${logoUrl ? `
               <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:16px;">
                 <tr>
                   <td align="left" style="vertical-align:middle;">
-                    <table cellpadding="0" cellspacing="0" style="background-color:#ffffff;border-radius:12px;padding:8px 16px;display:inline-block;border:0;">
-                      <tr>
-                        <td style="vertical-align:middle;height:28px;">
-                          <img src="cid:sidcorptech_logo" alt="SidCorpTech Logo" style="height:28px;display:block;border:0;" />
-                        </td>
-                      </tr>
-                    </table>
-                  </td>
-                  <td align="right" style="vertical-align:middle;">
-                    <table cellpadding="0" cellspacing="0" style="background-color:#ffffff;border-radius:12px;padding:8px 16px;display:inline-block;border:0;">
-                      <tr>
-                        <td style="vertical-align:middle;height:28px;">
-                          <img src="cid:marslab_logo" alt="MarsLab Logo" style="height:24px;display:block;border:0;" />
-                        </td>
-                      </tr>
-                    </table>
+                    <img src="${logoUrl}" alt="${orgName}" style="height:28px;max-width:180px;object-fit:contain;display:block;border:0;" />
                   </td>
                 </tr>
-              </table>
+              </table>` : ''}
 
               <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:20px;">
                 <tr>
@@ -284,9 +271,10 @@ export function clientReminderEmail({ clientName, service, renewalDate, daysLeft
               <!-- Footer Note -->
               <table width="100%" cellpadding="0" cellspacing="0" style="margin-top:36px;padding-top:24px;border-top:1px solid #eef1f6;">
                 <tr>
-                  <td style="color:#94a3b8;font-size:12px;line-height:1.6;font-weight:400;">
-                    <p style="margin:0 0 4px 0;">This is an automated workflow notification from Renewal management system.</p>
-                    <p style="margin:0;">Please do not reply directly to this system-generated email.</p>
+                  <td style="color:#94a3b8;font-size:12px;line-height:1.6;font-weight:400;text-align:center;">
+                    <p style="margin:0 0 4px 0;">This is an automated workflow notification from ${orgName}.</p>
+                    <p style="margin:0;">Please contact your account manager if you have questions.</p>
+                    ${unsubscribeUrl ? `<p style="margin:8px 0 0 0;"><a href="${unsubscribeUrl}" style="color:#64748b;text-decoration:underline;font-size:11px;">Unsubscribe from automated renewal reminders</a></p>` : ''}
                   </td>
                 </tr>
               </table>
@@ -304,73 +292,6 @@ export function clientReminderEmail({ clientName, service, renewalDate, daysLeft
   return { subject, html };
 }
 
-export function salesReminderEmail({ clientName, service, renewalDate, daysLeft }) {
-  clientName = escapeHtml(clientName);
-  service = escapeHtml(service);
-  return {
-    subject: `Client Renewal Follow-Up Required – ${clientName}`,
-    html: `
-<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-</head>
-<body style="margin:0;padding:0;background-color:#f0f4f8;font-family:'Segoe UI',Arial,sans-serif;">
-  <table width="100%" cellpadding="0" cellspacing="0" style="background-color:#f0f4f8;padding:40px 20px;">
-    <tr>
-      <td align="center">
-        <table width="600" cellpadding="0" cellspacing="0" style="background-color:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,0.08);">
-          <tr>
-            <td style="background:linear-gradient(135deg,#f59e0b,#d97706);padding:36px 40px;text-align:center;">
-              <h1 style="color:#ffffff;margin:0;font-size:24px;font-weight:700;">⚡ Action Required</h1>
-              <p style="color:#fef3c7;margin:8px 0 0;font-size:14px;">Client Follow-Up Needed</p>
-            </td>
-          </tr>
-          <tr>
-            <td style="padding:40px;">
-              <p style="color:#1e293b;font-size:16px;line-height:1.6;margin:0 0 20px;">Dear <strong>CST/Sales Team</strong>,</p>
-              <p style="color:#475569;font-size:15px;line-height:1.7;margin:0 0 24px;">
-                Please meet client <strong style="color:#d97706;">${clientName}</strong> regarding their upcoming renewal.
-              </p>
-              <div style="background:#fffbeb;border-left:4px solid #f59e0b;border-radius:8px;padding:20px;margin:0 0 24px;">
-                <table width="100%" cellpadding="0" cellspacing="0">
-                  <tr>
-                    <td style="padding:6px 0;color:#92400e;font-size:13px;">Client</td>
-                    <td style="padding:6px 0;color:#1e293b;font-size:14px;font-weight:600;text-align:right;">${clientName}</td>
-                  </tr>
-                  <tr>
-                    <td style="padding:6px 0;color:#92400e;font-size:13px;">Service</td>
-                    <td style="padding:6px 0;color:#1e293b;font-size:14px;font-weight:600;text-align:right;">${service}</td>
-                  </tr>
-                  <tr>
-                    <td style="padding:6px 0;color:#92400e;font-size:13px;">Renewal Date</td>
-                    <td style="padding:6px 0;color:#1e293b;font-size:14px;font-weight:600;text-align:right;">${renewalDate}</td>
-                  </tr>
-                  <tr>
-                    <td style="padding:6px 0;color:#92400e;font-size:13px;">Days Left</td>
-                    <td style="padding:6px 0;color:#ef4444;font-size:14px;font-weight:700;text-align:right;">${daysLeft} days</td>
-                  </tr>
-                </table>
-              </div>
-              <p style="color:#94a3b8;font-size:13px;margin:32px 0 0;padding-top:20px;border-top:1px solid #e2e8f0;">
-                Regards,<br><strong style="color:#1e293b;">MarsLab Renewals</strong>
-              </p>
-            </td>
-          </tr>
-          <tr>
-            <td style="background:#fffbeb;padding:20px 40px;text-align:center;">
-              <p style="color:#92400e;font-size:12px;margin:0;">Powered by MarsLab Renewal Management System</p>
-            </td>
-          </tr>
-        </table>
-      </td>
-    </tr>
-  </table>
-</body>
-</html>`
-  };
-}
 
 export function renewalExpiredAdminEmail({ clientName, service, renewalDate, uniqueId, owner, secondaryEmail }) {
   clientName = escapeHtml(clientName);
@@ -594,4 +515,174 @@ export function automationToggleEmail({ action, note, adminName }) {
 
   return { subject, html };
 }
+
+/**
+ * Notice Window Alert Email (Section 8.2)
+ * Sent to Owner and Dept Admin(s) at 14, 7, 1 days before notice_deadline
+ * Message: "Decide now: renew, renegotiate or cancel with vendor"
+ */
+export function noticeWindowAlertEmail({ clientName, service, renewalDate, noticeDeadline, daysUntilNotice, owner, uniqueId, companyName }) {
+  clientName = escapeHtml(clientName);
+  service = escapeHtml(service);
+  owner = escapeHtml(owner || 'Account Team');
+  const orgName = escapeHtml(companyName || 'Renewal Management');
+  const subject = `⚠️ Action Required: Notice Window Deadline in ${daysUntilNotice}d – ${clientName} (${service})`;
+
+  const html = `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+</head>
+<body style="margin:0;padding:0;background-color:#f0f4f8;font-family:'Segoe UI',Arial,sans-serif;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="background-color:#f0f4f8;padding:40px 20px;">
+    <tr>
+      <td align="center">
+        <table width="600" cellpadding="0" cellspacing="0" style="background-color:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,0.08);">
+          <tr>
+            <td style="background:linear-gradient(135deg,#e11d48,#9f1239);padding:32px 40px;color:#ffffff;">
+              <h1 style="margin:0 0 8px 0;font-size:22px;font-weight:700;">⚡ Notice Window Alert</h1>
+              <p style="margin:0;font-size:14px;color:rgba(255,255,255,0.9);">
+                Decide now: renew, renegotiate or cancel with vendor
+              </p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:32px 40px;">
+              <p style="font-size:15px;color:#334155;margin:0 0 20px 0;">
+                Dear <strong>${owner}</strong>,
+              </p>
+              <p style="font-size:14px;color:#475569;line-height:1.6;margin:0 0 24px 0;">
+                The contractual notice window for <strong>${clientName}</strong> (${service}) is approaching its deadline. You have <strong>${daysUntilNotice} day(s)</strong> remaining before the notice window closes on <strong>${noticeDeadline}</strong>.
+              </p>
+
+              <div style="background:#fff1f2;border-left:4px solid #e11d48;border-radius:8px;padding:18px;margin-bottom:24px;">
+                <table width="100%" cellpadding="0" cellspacing="0">
+                  <tr>
+                    <td style="padding:5px 0;color:#9f1239;font-size:13px;width:35%;">Renewal ID</td>
+                    <td style="padding:5px 0;color:#1e293b;font-size:13px;font-weight:600;text-align:right;">${uniqueId || 'N/A'}</td>
+                  </tr>
+                  <tr>
+                    <td style="padding:5px 0;color:#9f1239;font-size:13px;">Client Name</td>
+                    <td style="padding:5px 0;color:#1e293b;font-size:13px;font-weight:600;text-align:right;">${clientName}</td>
+                  </tr>
+                  <tr>
+                    <td style="padding:5px 0;color:#9f1239;font-size:13px;">Service / Contract</td>
+                    <td style="padding:5px 0;color:#1e293b;font-size:13px;font-weight:600;text-align:right;">${service}</td>
+                  </tr>
+                  <tr>
+                    <td style="padding:5px 0;color:#9f1239;font-size:13px;">Notice Deadline</td>
+                    <td style="padding:5px 0;color:#be123c;font-size:14px;font-weight:700;text-align:right;">${noticeDeadline} (${daysUntilNotice} days left)</td>
+                  </tr>
+                  <tr>
+                    <td style="padding:5px 0;color:#9f1239;font-size:13px;">Renewal Date</td>
+                    <td style="padding:5px 0;color:#1e293b;font-size:13px;font-weight:600;text-align:right;">${renewalDate}</td>
+                  </tr>
+                </table>
+              </div>
+
+              <p style="font-size:13px;color:#64748b;line-height:1.5;margin:0;">
+                Please review vendor terms and confirm whether you intend to renew, renegotiate terms, or issue formal cancellation prior to the notice deadline.
+              </p>
+            </td>
+          </tr>
+          <tr>
+            <td style="background:#f8fafc;padding:16px 40px;text-align:center;border-top:1px solid #e2e8f0;">
+              <p style="color:#94a3b8;font-size:12px;margin:0;">${orgName} &nbsp;|&nbsp; Automated Internal Notice Alert</p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+
+  return { subject, html };
+}
+
+/**
+ * Daily Digest Email (Section 8.1)
+ * Morning email listing due items, notice deadlines, and overdue payments.
+ */
+export function dailyDigestEmail({ userName, tenantName, dateStr, dueRenewals = [], noticeAlerts = [], overduePayments = [] }) {
+  userName = escapeHtml(userName || 'Team Member');
+  tenantName = escapeHtml(tenantName || 'Renewal Management');
+  const subject = `📋 Your Daily Renewal Digest – ${dateStr}`;
+
+  const html = `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+</head>
+<body style="margin:0;padding:0;background-color:#f8fafc;font-family:'Segoe UI',Arial,sans-serif;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="background-color:#f8fafc;padding:32px 16px;">
+    <tr>
+      <td align="center">
+        <table width="600" cellpadding="0" cellspacing="0" style="background-color:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 4px 20px rgba(0,0,0,0.06);border:1px solid #e2e8f0;">
+          <tr>
+            <td style="background:linear-gradient(135deg,#0284c7,#0369a1);padding:32px 36px;color:#ffffff;">
+              <h1 style="margin:0 0 6px 0;font-size:22px;font-weight:700;">☀️ Good Morning, ${userName}</h1>
+              <p style="margin:0;font-size:14px;color:rgba(255,255,255,0.9);">
+                Daily Renewal Summary for ${tenantName} (${dateStr})
+              </p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:28px 36px;">
+              <!-- Summary Counts -->
+              <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:24px;">
+                <tr>
+                  <td width="33%" style="padding:12px;background:#f0f9ff;border-radius:8px;text-align:center;border:1px solid #bae6fd;">
+                    <div style="font-size:20px;font-weight:700;color:#0284c7;">${dueRenewals.length}</div>
+                    <div style="font-size:11px;color:#0369a1;font-weight:600;text-transform:uppercase;">Renewals Due ≤30d</div>
+                  </td>
+                  <td width="5%"></td>
+                  <td width="33%" style="padding:12px;background:#fff1f2;border-radius:8px;text-align:center;border:1px solid #fecdd3;">
+                    <div style="font-size:20px;font-weight:700;color:#e11d48;">${noticeAlerts.length}</div>
+                    <div style="font-size:11px;color:#be123c;font-weight:600;text-transform:uppercase;">Notice Windows</div>
+                  </td>
+                  <td width="5%"></td>
+                  <td width="33%" style="padding:12px;background:#fffbeb;border-radius:8px;text-align:center;border:1px solid #fde68a;">
+                    <div style="font-size:20px;font-weight:700;color:#d97706;">${overduePayments.length}</div>
+                    <div style="font-size:11px;color:#b45309;font-weight:600;text-transform:uppercase;">Overdue Invoices</div>
+                  </td>
+                </tr>
+              </table>
+
+              <!-- Notice Window Alerts -->
+              ${noticeAlerts.length > 0 ? `
+                <h3 style="font-size:14px;color:#e11d48;margin:20px 0 10px 0;text-transform:uppercase;letter-spacing:0.5px;">⚠️ Notice Windows Approaching Deadline</h3>
+                <ul style="padding-left:18px;margin:0 0 20px 0;color:#334155;font-size:13px;line-height:1.6;">
+                  ${noticeAlerts.slice(0, 5).map(n => `<li><strong>${escapeHtml(n.client_name)}</strong> (${escapeHtml(n.service)}) – Notice deadline: <strong>${n.notice_deadline}</strong> (${n.days_until_notice}d left)</li>`).join('')}
+                </ul>
+              ` : ''}
+
+              <!-- Due Renewals -->
+              ${dueRenewals.length > 0 ? `
+                <h3 style="font-size:14px;color:#0284c7;margin:20px 0 10px 0;text-transform:uppercase;letter-spacing:0.5px;">⏰ Upcoming Renewals (Next 30 Days)</h3>
+                <ul style="padding-left:18px;margin:0 0 20px 0;color:#334155;font-size:13px;line-height:1.6;">
+                  ${dueRenewals.slice(0, 10).map(r => `<li><strong>${escapeHtml(r.client_name)}</strong> – ${escapeHtml(r.service)} | Due: ${r.renewal_date} (${r.days_left}d left)</li>`).join('')}
+                </ul>
+              ` : '<p style="color:#64748b;font-size:13px;">✅ No renewals due in the next 30 days.</p>'}
+            </td>
+          </tr>
+          <tr>
+            <td style="background:#f8fafc;padding:16px 36px;text-align:center;border-top:1px solid #e2e8f0;">
+              <p style="color:#94a3b8;font-size:12px;margin:0;">${tenantName} &nbsp;|&nbsp; Daily Automated Digest</p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+
+  return { subject, html };
+}
+
 

@@ -1,5 +1,5 @@
 import db from '../db.js';
-import { extractFieldEdits } from './geminiClient.js';
+import { extractFieldEdits } from './agentClient.js';
 import { isRecordVisibleToUser } from '../utils/scope.js';
 
 // Field allow-list for natural language editing
@@ -83,7 +83,7 @@ export async function parseNaturalLanguageMutation(utterance, requestingUser) {
 
   // Try model-based extraction first; the regex rules below are the
   // degradation path if the API key is missing, budget is exhausted, or the
-  // call fails for any reason — the feature must keep working without Gemini.
+  // call fails for any reason — the feature must keep working without any external service.
   const extraction = await extractFieldEdits({
     utterance,
     allowedFields: Array.from(EDITABLE_FIELDS_ALLOWLIST),
@@ -104,7 +104,7 @@ export async function parseNaturalLanguageMutation(utterance, requestingUser) {
 
   if (result.changes.length === 0) {
     // Rule-based extraction for remarks/status — same behavior as before
-    // Gemini was wired in, kept as the fallback path.
+    // kept as the fallback path.
     if (/contact|number|phone/i.test(utterance)) {
       const phoneMatch = utterance.match(/\b\d{10}\b/);
       if (phoneMatch) {

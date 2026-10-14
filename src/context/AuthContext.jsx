@@ -162,8 +162,8 @@ export const AuthProvider = ({ children }) => {
   // changed. Memoizing means consumers only re-render when user/token/loading
   // truly change.
   const value = useMemo(
-    () => ({ user, token, loading, login, logout, getValidToken }),
-    [user, token, loading, login, logout, getValidToken]
+    () => ({ user, token, loading, login, logout, getValidToken, setUser }),
+    [user, token, loading, login, logout, getValidToken, setUser]
   );
 
   return (

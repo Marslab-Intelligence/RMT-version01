@@ -1,16 +1,33 @@
+import 'dotenv/config';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import pg from 'pg';
 import bcrypt from 'bcryptjs';
+import { getTenantContext } from './context/tenantContext.js';
 const { Pool } = pg;
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+// D-20: Force Postgres DATE (OID 1082) to parse as raw 'YYYY-MM-DD' string
+// rather than JavaScript Date object (which causes local midnight timezone skew)
+pg.types.setTypeParser(1082, (val) => val);
 
 // SECURITY: the hardcoded fallbacks below (marslab_user/marslab123/etc.) are
 // fine for a quick local/dev boot but must never be silently used in
-// production — refuse to start instead of connecting with known, weak
+// production or staging — refuse to start instead of connecting with known, weak
 // default credentials.
-if (process.env.NODE_ENV === 'production') {
+if ((process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging') && process.env.DEMO_MODE !== 'true') {
   const missing = ['PGUSER', 'PGPASSWORD', 'PGDATABASE', 'PGHOST'].filter((k) => !process.env[k]);
   if (missing.length > 0) {
     throw new Error(
       `Missing required production database environment variable(s): ${missing.join(', ')}. Refusing to start with default credentials.`
+    );
+  }
+  if (process.env.PGPASSWORD === 'marslab123' || process.env.PGUSER === 'marslab_user') {
+    throw new Error(
+      'Default development credentials (marslab_user/marslab123) are strictly forbidden in production/staging environments.'
     );
   }
 }
@@ -21,12 +38,7 @@ const pool = new Pool({
   database: process.env.PGDATABASE || 'marslab_db',
   password: process.env.PGPASSWORD || 'marslab123',
   port: process.env.PGPORT ? parseInt(process.env.PGPORT) : 5432,
-});
-
-// Automatically set search_path to marslab_schema for all connections
-pool.on('connect', (client) => {
-  client.query('SET search_path TO marslab_schema, public;')
-    .catch(err => console.error('Error setting search_path on client connection:', err));
+  options: '-c search_path=marslab_schema,public',
 });
 
 
@@ -457,7 +469,7 @@ export const initDb = async () => {
       SET renewal_confirmation = 'renewed'
       WHERE renewal_date IS NOT NULL 
         AND (renewal_date - CURRENT_DATE) > 30
-        AND renewal_confirmation != 'renewed';
+        AND renewal_confirmation NOT IN ('renewed', 'lost', 'cancelled');   -- a person's lost/cancelled decision is never overwritten
 
       UPDATE renewals
       SET renewal_confirmation = 'pending'
@@ -475,7 +487,7 @@ export const initDb = async () => {
     await pool.query(`
       UPDATE users SET role = 'sales' WHERE role = 'finance';
       ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
-      ALTER TABLE users ADD CONSTRAINT users_role_check CHECK(role IN ('sales', 'admin', 'super_admin', 'dept_admin', 'user', 'ceo'));
+      ALTER TABLE users ADD CONSTRAINT users_role_check CHECK(role IN ('sales', 'admin', 'super_admin', 'dept_admin', 'user', 'ceo', 'infra_manager'));
 
       UPDATE email_logs SET recipient_type = 'sales' WHERE recipient_type = 'finance';
       ALTER TABLE email_logs DROP CONSTRAINT IF EXISTS email_logs_recipient_type_check;
@@ -511,7 +523,7 @@ export const initDb = async () => {
     await pool.query(`
       ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
       ALTER TABLE users ADD CONSTRAINT users_role_check
-        CHECK(role IN ('sales', 'admin', 'super_admin', 'dept_admin', 'user', 'ceo'));
+        CHECK(role IN ('sales', 'admin', 'super_admin', 'dept_admin', 'user', 'ceo', 'infra_manager'));
     `);
 
     await pool.query(`
@@ -526,17 +538,46 @@ export const initDb = async () => {
       CREATE INDEX IF NOT EXISTS idx_renewals_category ON renewals(category_id);
       CREATE INDEX IF NOT EXISTS idx_users_department ON users(department_id);
       CREATE INDEX IF NOT EXISTS idx_users_category ON users(category_id);
+
+      -- M0 Security Hardening (D-03, D-06)
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS invitation_token_hash VARCHAR(64);
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS invitation_expires_at TIMESTAMPTZ;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS failed_login_attempts INT DEFAULT 0;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS locked_until TIMESTAMPTZ;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS last_failed_login_at TIMESTAMPTZ;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN DEFAULT FALSE;
+      CREATE INDEX IF NOT EXISTS idx_users_invitation_token_hash ON users(invitation_token_hash) WHERE invitation_token_hash IS NOT NULL;
+
+      -- M1 Foundations (D-18 Scheduler Advisory Locks & Duplicate Suppression)
+      CREATE TABLE IF NOT EXISTS job_runs (
+        id SERIAL PRIMARY KEY,
+        job_name VARCHAR(100) NOT NULL,
+        status VARCHAR(50) NOT NULL DEFAULT 'running',
+        started_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        finished_at TIMESTAMP,
+        error TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_job_runs_name_started ON job_runs(job_name, started_at DESC);
+
+      CREATE TABLE IF NOT EXISTS reminder_dispatch_log (
+        id SERIAL PRIMARY KEY,
+        renewal_id INTEGER NOT NULL REFERENCES renewals(id) ON DELETE CASCADE,
+        cycle_key VARCHAR(50) NOT NULL,
+        step_id VARCHAR(50) NOT NULL,
+        channel VARCHAR(50) NOT NULL,
+        dispatched_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE (renewal_id, cycle_key, step_id, channel)
+      );
+      CREATE INDEX IF NOT EXISTS idx_reminder_dispatch_renewal_cycle ON reminder_dispatch_log(renewal_id, cycle_key);
     `);
 
-    // Seed the two starting departments and their starting categories.
-    // Idempotent via slug uniqueness — safe to run every boot. created_by is
-    // NULL for these (system-seeded, not created through the UI by a real
-    // super_admin click) — the column stays nullable for exactly this case.
-    await pool.query(`
+    // Starter departments are no longer auto-seeded on every boot (they would
+    // reappear after being deleted). Opt in with SEED_DEFAULT_DEPARTMENTS=true.
+    if (process.env.SEED_DEFAULT_DEPARTMENTS === 'true') await pool.query(`
       INSERT INTO departments (name, slug) VALUES
         ('Software Renewals', 'software-renewals'),
         ('Hardware Renewals', 'hardware-renewals')
-      ON CONFLICT (slug) DO NOTHING;
+      ON CONFLICT (tenant_id, slug) DO NOTHING;
 
       INSERT INTO categories (department_id, name, slug)
       SELECT d.id, c.name, c.slug FROM departments d
@@ -566,7 +607,7 @@ export const initDb = async () => {
 
       -- Any remaining 'admin' rows default into dept_admin of Software —
       -- a starting point, reassignable via the Departments UI.
-      UPDATE users SET role = 'dept_admin', department_id = (SELECT id FROM departments WHERE slug = 'software-renewals')
+      UPDATE users SET role = 'dept_admin', department_id = (SELECT id FROM departments WHERE slug = 'software-renewals' ORDER BY id ASC LIMIT 1)
       WHERE role = 'admin';
     `);
 
@@ -578,7 +619,7 @@ export const initDb = async () => {
       WITH software_categories AS (
         SELECT id, ROW_NUMBER() OVER (ORDER BY id) as rn
         FROM categories
-        WHERE department_id = (SELECT id FROM departments WHERE slug = 'software-renewals')
+        WHERE department_id = (SELECT id FROM departments WHERE slug = 'software-renewals' ORDER BY id ASC LIMIT 1)
       ),
       sales_users AS (
         SELECT id, ROW_NUMBER() OVER (ORDER BY created_at) as rn
@@ -586,7 +627,7 @@ export const initDb = async () => {
       )
       UPDATE users u
       SET role = 'user',
-          department_id = (SELECT id FROM departments WHERE slug = 'software-renewals'),
+          department_id = (SELECT id FROM departments WHERE slug = 'software-renewals' ORDER BY id ASC LIMIT 1),
           category_id = sc.id
       FROM sales_users su
       JOIN software_categories sc ON sc.rn = ((su.rn - 1) % GREATEST((SELECT COUNT(*) FROM software_categories), 1)) + 1
@@ -597,17 +638,20 @@ export const initDb = async () => {
     // constraint — done last on purpose (see comment above).
     await pool.query(`
       ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
-      ALTER TABLE users ADD CONSTRAINT users_role_check CHECK(role IN ('super_admin', 'dept_admin', 'user', 'ceo'));
+      ALTER TABLE users ADD CONSTRAINT users_role_check CHECK(role IN ('super_admin', 'dept_admin', 'user', 'ceo', 'infra_manager'));
     `);
 
-    // Seed CEO demo user if not present
-    const { rows: ceoExists } = await pool.query("SELECT 1 FROM users WHERE role = 'ceo' OR email = 'ceo.demo@marslab.work'");
-    if (ceoExists.length === 0) {
-      const ceoPassHash = await bcrypt.hash('admin123', 10);
-      await pool.query(`
-        INSERT INTO users (username, email, password, full_name, role, avatar_color, is_active)
-        VALUES ('ceo.demo', 'ceo.demo@marslab.work', $1, 'Executive Leadership', 'ceo', '#0ea5e9', TRUE)
-      `, [ceoPassHash]);
+    // Seed CEO demo user only when SEED_DEMO_USERS is explicitly true and NOT in production (D-21)
+    if (process.env.NODE_ENV !== 'production' && process.env.SEED_DEMO_USERS === 'true') {
+      const { rows: ceoExists } = await pool.query("SELECT 1 FROM users WHERE role = 'ceo' OR email = 'ceo.demo@marslab.work'");
+      if (ceoExists.length === 0) {
+        const ceoPassHash = await bcrypt.hash('admin123', 10);
+        await pool.query(`
+          INSERT INTO users (username, email, password, full_name, role, avatar_color, is_active)
+          VALUES ('ceo.demo', 'ceo.demo@marslab.work', $1, 'Executive Leadership', 'ceo', '#0ea5e9', TRUE)
+          ON CONFLICT (tenant_id, email) DO NOTHING
+        `, [ceoPassHash]);
+      }
     }
 
     // Create automation settings & log tables
@@ -644,15 +688,74 @@ export const initDb = async () => {
 
       ALTER TABLE product_pricing ADD COLUMN IF NOT EXISTS purchase_cost NUMERIC(15,2) DEFAULT 0;
 
-      INSERT INTO automation_settings (key, value)
-      VALUES ('email_automation', 'start')
-      ON CONFLICT (key) DO NOTHING;
+      CREATE TABLE IF NOT EXISTS quotations (
+        id SERIAL PRIMARY KEY,
+        quotation_number VARCHAR(100) UNIQUE NOT NULL,
+        client_name VARCHAR(255) NOT NULL,
+        client_email VARCHAR(255) NOT NULL,
+        sales_email VARCHAR(255),
+        created_by INTEGER REFERENCES users(id),
+        items JSONB NOT NULL DEFAULT '[]',
+        subtotal NUMERIC(15,2) NOT NULL DEFAULT 0,
+        tax_percent NUMERIC(5,2) DEFAULT 18.00,
+        tax_amount NUMERIC(15,2) NOT NULL DEFAULT 0,
+        grand_total NUMERIC(15,2) NOT NULL DEFAULT 0,
+        valid_until DATE,
+        status VARCHAR(50) DEFAULT 'sent' CHECK(status IN ('draft', 'sent', 'agreed', 'disagreed', 'expired', 'superseded')),
+        client_feedback TEXT,
+        responded_at TIMESTAMP,
+        response_token VARCHAR(255) UNIQUE,
+        ai_pitch TEXT,
+        ai_pricing_strategy TEXT,
+        version INTEGER DEFAULT 1,
+        parent_quote_id INTEGER REFERENCES quotations(id),
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+
+      ALTER TABLE quotations ADD COLUMN IF NOT EXISTS department_id INTEGER REFERENCES departments(id);
+      ALTER TABLE quotations ADD COLUMN IF NOT EXISTS tenant_id UUID REFERENCES tenants(id);
+      ALTER TABLE quotations ADD COLUMN IF NOT EXISTS is_new_client BOOLEAN DEFAULT FALSE;
+      ALTER TABLE quotations ADD COLUMN IF NOT EXISTS contact_person VARCHAR(255) DEFAULT '';
+      ALTER TABLE quotations ADD COLUMN IF NOT EXISTS contact_number VARCHAR(100) DEFAULT '';
+      ALTER TABLE quotations ADD COLUMN IF NOT EXISTS client_gstin VARCHAR(50) DEFAULT '';
+      ALTER TABLE quotations ADD COLUMN IF NOT EXISTS billing_address TEXT DEFAULT '';
+      ALTER TABLE quotations ADD COLUMN IF NOT EXISTS invoice_number VARCHAR(100);
+      ALTER TABLE quotations ADD COLUMN IF NOT EXISTS invoiced_at TIMESTAMP;
+      ALTER TABLE quotations ADD COLUMN IF NOT EXISTS payment_status VARCHAR(50) DEFAULT 'unpaid';
+      ALTER TABLE quotations ADD COLUMN IF NOT EXISTS amount_paid NUMERIC(15,2) DEFAULT 0;
+      ALTER TABLE quotations ADD COLUMN IF NOT EXISTS payment_history JSONB DEFAULT '[]';
+      ALTER TABLE quotations ADD COLUMN IF NOT EXISTS due_date DATE;
+      ALTER TABLE quotations ADD COLUMN IF NOT EXISTS payment_terms VARCHAR(255) DEFAULT 'Net 15';
+      ALTER TABLE quotations DROP CONSTRAINT IF EXISTS quotations_status_check;
+      ALTER TABLE quotation_branding ADD COLUMN IF NOT EXISTS signature_url TEXT;
+      ALTER TABLE quotation_branding ADD COLUMN IF NOT EXISTS upi_qr_url TEXT;
+      ALTER TABLE email_logs ADD COLUMN IF NOT EXISTS message_body TEXT;
+      CREATE INDEX IF NOT EXISTS idx_quotations_client ON quotations(LOWER(client_name));
+      CREATE INDEX IF NOT EXISTS idx_quotations_status ON quotations(status);
+      CREATE INDEX IF NOT EXISTS idx_quotations_invoice_num ON quotations(invoice_number);
+      CREATE INDEX IF NOT EXISTS idx_quotations_payment_status ON quotations(payment_status);
+      CREATE INDEX IF NOT EXISTS idx_quotations_token ON quotations(response_token);
+      CREATE INDEX IF NOT EXISTS idx_quotations_dept ON quotations(department_id);
+      CREATE INDEX IF NOT EXISTS idx_quotations_created_by ON quotations(created_by);
+      CREATE INDEX IF NOT EXISTS idx_quotations_created_at ON quotations(created_at);
     `);
+
+    // Seed default automation settings only if an active tenant exists
+    const { rows: tenantCheckRows } = await pool.query('SELECT id FROM tenants LIMIT 1');
+    if (tenantCheckRows.length > 0) {
+      await pool.query(`
+        INSERT INTO automation_settings (tenant_id, key, value)
+        VALUES ($1, 'email_automation', 'start')
+        ON CONFLICT (tenant_id, key) DO NOTHING
+      `, [tenantCheckRows[0].id]);
+    }
 
     // Seed product pricing catalog directly from client renewal records if empty or sync missing entries
     await pool.query(`
-      INSERT INTO product_pricing (vendor, product_name, service_category, list_price, erp_price, purchase_cost, sales_cost, coupon_discount_percent, description)
+      INSERT INTO product_pricing (tenant_id, vendor, product_name, service_category, list_price, erp_price, purchase_cost, sales_cost, coupon_discount_percent, description)
       SELECT 
+        r.tenant_id,
         r.vendor,
         r.product AS product_name,
         COALESCE(NULLIF(r.service, ''), 'Software & Services') AS service_category,
@@ -666,9 +769,9 @@ export const initDb = async () => {
       WHERE r.vendor IS NOT NULL AND r.vendor != '' AND r.product IS NOT NULL AND r.product != ''
         AND NOT EXISTS (
           SELECT 1 FROM product_pricing p 
-          WHERE LOWER(p.vendor) = LOWER(r.vendor) AND LOWER(p.product_name) = LOWER(r.product)
+          WHERE p.tenant_id = r.tenant_id AND LOWER(p.vendor) = LOWER(r.vendor) AND LOWER(p.product_name) = LOWER(r.product)
         )
-      GROUP BY r.vendor, r.product, r.service;
+      GROUP BY r.tenant_id, r.vendor, r.product, r.service;
 
       UPDATE product_pricing p
       SET 
@@ -699,6 +802,7 @@ export const initDb = async () => {
       SELECT setval(pg_get_serial_sequence('email_logs', 'id'), COALESCE((SELECT MAX(id) FROM email_logs), 0) + 1, false);
       SELECT setval(pg_get_serial_sequence('renewals', 'id'), COALESCE((SELECT MAX(id) FROM renewals), 0) + 1, false);
       SELECT setval(pg_get_serial_sequence('users', 'id'), COALESCE((SELECT MAX(id) FROM users), 0) + 1, false);
+      SELECT setval(pg_get_serial_sequence('quotations', 'id'), COALESCE((SELECT MAX(id) FROM quotations), 0) + 1, false);
     `);
 
     // Fix email_logs recipient_type constraint to include 'admin' and 'finance'
@@ -916,9 +1020,114 @@ export const initDb = async () => {
       `);
       console.log('✅ CTS-to-RMS Database Triggers configured successfully');
     }
+
+    // Apply Schema Migrations in order (001 through 006+)
+    try {
+      const migrationsDir = path.join(__dirname, 'migrations');
+      if (fs.existsSync(migrationsDir)) {
+        const migrationFiles = fs.readdirSync(migrationsDir)
+          .filter(f => f.endsWith('.sql'))
+          .sort();
+        for (const file of migrationFiles) {
+          const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf8');
+          await pool.query(sql);
+        }
+        await pool.query(`
+          DO $$
+          BEGIN
+            IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'rmt_app') THEN
+              CREATE ROLE rmt_app LOGIN PASSWORD 'rmt_app_pass';
+            END IF;
+          END $$;
+          GRANT USAGE ON SCHEMA marslab_schema TO rmt_app;
+          GRANT ALL ON ALL TABLES IN SCHEMA marslab_schema TO rmt_app;
+          GRANT ALL ON ALL SEQUENCES IN SCHEMA marslab_schema TO rmt_app;
+          ALTER DEFAULT PRIVILEGES IN SCHEMA marslab_schema GRANT ALL ON TABLES TO rmt_app;
+          ALTER DEFAULT PRIVILEGES IN SCHEMA marslab_schema GRANT ALL ON SEQUENCES TO rmt_app;
+          GRANT rmt_app TO CURRENT_USER;
+        `);
+        console.log('✅ Milestone Schema Migrations & RLS policies configured successfully');
+      }
+    } catch (mErr) {
+      console.error('Error applying migrations:', mErr.message);
+    }
   } catch (err) {
     console.error('Error initializing database:', err);
   }
 };
 
-export default pool;
+/**
+ * Multi-Tenant Database Proxy (Section 3.2):
+ * Wraps pg.Pool to automatically enforce PostgreSQL Row-Level Security (RLS)
+ * within the active AsyncLocalStorage tenant context while allowing transparent
+ * bypass during initialization, migrations, or platform-level queries.
+ */
+const dbWrapper = new Proxy(pool, {
+  get(target, prop, receiver) {
+    if (prop === 'query') {
+      return async (text, params) => {
+        const context = getTenantContext();
+        const client = await pool.connect();
+        try {
+          if (context?.tenantId) {
+            await client.query('SET ROLE rmt_app');
+            await client.query(
+              "SELECT set_config('app.tenant_id', $1, false), set_config('app.bypass_rls', $2, false)",
+              [context.tenantId, context.bypassRls ? 'on' : 'off']
+            );
+          } else {
+            await client.query("SELECT set_config('app.bypass_rls', 'on', false)");
+          }
+          return await client.query(text, params);
+        } finally {
+          try {
+            await client.query("RESET ROLE; SELECT set_config('app.tenant_id', '', false), set_config('app.bypass_rls', '', false);");
+          } catch (_) {}
+          client.release();
+        }
+      };
+    }
+
+    if (prop === 'connect') {
+      return async () => {
+        const context = getTenantContext();
+        const client = await pool.connect();
+        try {
+          if (context?.tenantId) {
+            await client.query('SET ROLE rmt_app');
+            await client.query(
+              "SELECT set_config('app.tenant_id', $1, false), set_config('app.bypass_rls', $2, false)",
+              [context.tenantId, context.bypassRls ? 'on' : 'off']
+            );
+          } else {
+            await client.query("SELECT set_config('app.bypass_rls', 'on', false)");
+          }
+        } catch (err) {
+          client.release();
+          throw err;
+        }
+
+        const originalRelease = client.release.bind(client);
+        let released = false;
+        client.release = async (err) => {
+          if (released) return;
+          released = true;
+          try {
+            await client.query("RESET ROLE; SELECT set_config('app.tenant_id', '', false), set_config('app.bypass_rls', '', false);");
+          } catch (_) {}
+          return originalRelease(err);
+        };
+        return client;
+      };
+    }
+
+    const value = Reflect.get(target, prop, receiver);
+    if (typeof value === 'function') {
+      return value.bind(target);
+    }
+    return value;
+  },
+});
+
+export { pool };
+export default dbWrapper;

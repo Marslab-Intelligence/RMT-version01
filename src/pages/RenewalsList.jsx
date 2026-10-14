@@ -6,7 +6,8 @@ import { formatDate } from '../utils/formatters';
 import {
   Plus, Search, Filter, Download,
   Edit, Edit3, MailCheck, MailX, Trash2, X, Upload, Calendar,
-  Columns, SlidersHorizontal, ArrowUp, ArrowDown, Send, FileSpreadsheet, Check, Tag
+  Columns, SlidersHorizontal, ArrowUp, ArrowDown, Send, FileSpreadsheet, Check, Tag,
+  Eye, EyeOff, RotateCcw
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import RenewalForm from '../components/RenewalForm';
@@ -17,6 +18,7 @@ import IndianDateInput from '../components/IndianDateInput';
 import GlassSelect from '../components/GlassSelect';
 import RenewalTableRow from '../components/RenewalTableRow';
 import GlassDatePicker from '../components/GlassDatePicker';
+import QuotationSenderModal from '../components/QuotationSenderModal';
 import EmptyState from '../components/common/EmptyState';
 import PageHeader from '../components/common/PageHeader';
 
@@ -155,6 +157,74 @@ const PAYMENT_OPTIONS = [
   { value: 'Yes', label: 'Received' },
   { value: 'No', label: 'Pending' },
 ];
+
+const DEFAULT_VISIBLE_COLS = {
+  id: true,
+  client: true,
+  service: true,
+  quotation: true,
+  date: true,
+  value: true,
+  status: true,
+  product: true,
+  quantity: true,
+  vendor: true,
+  description: false,
+  entity: false,
+  plan_period: false,
+  purchase_cost: false,
+  total_purchase_cost: false,
+  sales_cost: false,
+  total_sales_cost: false,
+  profit: true,
+  owner: false,
+  contact_number: false,
+  client_email: false,
+  sales_email: false,
+  reference_id: false,
+  invoice_number: false,
+  timeline: true,
+  renewed: true,
+  invoice: true,
+  payment: true,
+  actions: true,
+  approvals: true,
+  bal: true
+};
+
+const DEFAULT_COL_WIDTHS = {
+  id: 95,
+  client: 240,
+  service: 110,
+  quotation: 120,
+  date: 125,
+  value: 95,
+  status: 95,
+  product: 170,
+  quantity: 75,
+  vendor: 140,
+  description: 150,
+  entity: 90,
+  plan_period: 115,
+  purchase_cost: 110,
+  total_purchase_cost: 130,
+  sales_cost: 110,
+  total_sales_cost: 130,
+  profit: 120,
+  owner: 120,
+  contact_number: 115,
+  client_email: 150,
+  sales_email: 150,
+  reference_id: 115,
+  invoice_number: 115,
+  timeline: 95,
+  renewed: 145,
+  invoice: 80,
+  payment: 80,
+  actions: 80,
+  approvals: 90,
+  bal: 110
+};
 
 const ClientFilterDropdown = ({ value = [], onChange, clientList = [], isOpen, onToggle, filterPos, filterRef, onClose, setPage }) => {
   const [searchTerm, setSearchTerm] = useState('');
@@ -573,6 +643,12 @@ export default function RenewalsList() {
     return !serviceParam || serviceParam === 'all' ? [] : serviceParam.split(',').filter(Boolean);
   }, [serviceParam]);
 
+  const vendorParam = searchParams.get('vendor') || '';
+  const vendorFilter = useMemo(() => {
+    return !vendorParam || vendorParam === 'all' ? [] : vendorParam.split(',').filter(Boolean);
+  }, [vendorParam]);
+  const [vendorOptions, setVendorOptions] = useState([]);
+
   const [openFilterCol, setOpenFilterCol] = useState(null); // which column dropdown is open
   const [filterPos, setFilterPos] = useState({ top: 0, left: 0 });
   const filterRef = useRef(null);
@@ -626,6 +702,18 @@ export default function RenewalsList() {
     updateFilter('serviceName', typeof val === 'function' ? val(serviceFilter) : val);
   }, [updateFilter, serviceFilter]);
 
+  const setVendorFilter = useCallback((val) => {
+    updateFilter('vendor', typeof val === 'function' ? val(vendorFilter) : val);
+  }, [updateFilter, vendorFilter]);
+
+  useEffect(() => {
+    if (!token) return;
+    fetch('/api/renewals/vendors', { headers: { Authorization: `Bearer ${token}` } })
+      .then(r => (r.ok ? r.json() : []))
+      .then(list => setVendorOptions(Array.isArray(list) ? list.map(v => ({ value: v, label: v })) : []))
+      .catch(() => {});
+  }, [token, renewals.length]);
+
   const setStatusFilter = useCallback((val) => {
     updateFilter('status', typeof val === 'function' ? val(statusFilter) : val);
   }, [updateFilter, statusFilter]);
@@ -654,7 +742,7 @@ export default function RenewalsList() {
   const clearAllFilters = useCallback(() => {
     setSearchParams(prev => {
       const next = new URLSearchParams(prev);
-      const filterKeys = ['search', 'status', 'dateRange', 'valueRange', 'statusCol', 'renewalConfirmation', 'invoiceStatus', 'paymentStatus', 'clientName', 'serviceName'];
+      const filterKeys = ['search', 'status', 'dateRange', 'valueRange', 'statusCol', 'renewalConfirmation', 'invoiceStatus', 'paymentStatus', 'clientName', 'serviceName', 'vendor'];
       filterKeys.forEach(k => next.delete(k));
       return next;
     }, { replace: true });
@@ -698,6 +786,57 @@ export default function RenewalsList() {
   const [bulkStatusValue, setBulkStatusValue] = useState('');
   const [bulkConfirmationValue, setBulkConfirmationValue] = useState('');
 
+  // Dynamic reminder timeline configured by Super Admin (strictly max 5 milestones)
+  const [timelineSteps, setTimelineSteps] = useState([
+    { days_before: 30, label: '30 Days Before' },
+    { days_before: 15, label: '15 Days Before' },
+    { days_before: 7, label: '7 Days Before' },
+    { days_before: 3, label: '3 Days Before' },
+    { days_before: 0, label: 'Due Date' },
+  ]);
+
+  useEffect(() => {
+    if (!token) return;
+    const fetchActiveTimeline = async () => {
+      try {
+        const res = await fetch('/api/automation/timelines', {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (res.ok) {
+          const data = await res.json();
+          const tenantTimeline = (data.timelines || []).find((t) => t.scope_type === 'tenant' && t.is_active !== false) || data.timelines?.[0];
+          const rawSteps = (tenantTimeline && Array.isArray(tenantTimeline.steps) && tenantTimeline.steps.length > 0)
+            ? tenantTimeline.steps
+            : (data.default_steps || []);
+          if (Array.isArray(rawSteps) && rawSteps.length > 0) {
+            const sorted = [...rawSteps]
+              .sort((a, b) => (Number(b.days_before) || 0) - (Number(a.days_before) || 0))
+              .slice(0, 5);
+            setTimelineSteps(sorted);
+          }
+        }
+      } catch (err) {
+        console.warn('Failed to load active reminder timeline for renewals table', err);
+      }
+    };
+
+    fetchActiveTimeline();
+
+    const handleTimelineUpdated = (e) => {
+      if (e.detail && Array.isArray(e.detail)) {
+        const sorted = [...e.detail]
+          .sort((a, b) => (Number(b.days_before) || 0) - (Number(a.days_before) || 0))
+          .slice(0, 5);
+        setTimelineSteps(sorted);
+      } else {
+        fetchActiveTimeline();
+      }
+    };
+
+    window.addEventListener('timeline-updated', handleTimelineUpdated);
+    return () => window.removeEventListener('timeline-updated', handleTimelineUpdated);
+  }, [token]);
+
   // Column Sorting State
   const [sortCol, setSortCol] = useState('renewal_date');
   const [sortDir, setSortDir] = useState('asc');
@@ -718,46 +857,44 @@ export default function RenewalsList() {
   // Column Widths State (Resizable Columns)
   const [colWidths, setColWidths] = useState(() => {
     const saved = localStorage.getItem('rmt_col_widths');
-    return saved ? JSON.parse(saved) : {
-      id: 95,
-      client: 240,
-      service: 110,
-      quotation: 120,
-      date: 125,
-      value: 95,
-      status: 95,
-      timeline: 95,
-      renewed: 145,
-      invoice: 80,
-      payment: 80,
-      actions: 80,
-      approvals: 90,
-      bal: 110
-    };
+    if (saved) {
+      try {
+        return { ...DEFAULT_COL_WIDTHS, ...JSON.parse(saved) };
+      } catch (e) {
+        // ignore
+      }
+    }
+    return DEFAULT_COL_WIDTHS;
   });
 
   // Column Visibility State (Show/Hide Columns)
   const [visibleCols, setVisibleCols] = useState(() => {
     const saved = localStorage.getItem('rmt_visible_cols');
-    return saved ? JSON.parse(saved) : {
-      id: true,
-      client: true,
-      service: true,
-      quotation: true,
-      date: true,
-      value: true,
-      status: true,
-      timeline: true,
-      renewed: true,
-      invoice: true,
-      payment: true,
-      actions: true,
-      approvals: true,
-      bal: true
-    };
+    if (saved) {
+      try {
+        const parsed = JSON.parse(saved);
+        return {
+          ...DEFAULT_VISIBLE_COLS,
+          ...parsed,
+          product: parsed.product !== undefined ? parsed.product : true,
+          quantity: parsed.quantity !== undefined ? parsed.quantity : true,
+          vendor: parsed.vendor !== undefined ? parsed.vendor : true,
+          profit: parsed.profit !== undefined ? parsed.profit : true,
+        };
+      } catch (e) {
+        // ignore
+      }
+    }
+    return DEFAULT_VISIBLE_COLS;
   });
   const [showColumnPicker, setShowColumnPicker] = useState(false);
+  const [colSearchTerm, setColSearchTerm] = useState('');
   const columnPickerRef = useRef(null);
+
+  // Quotation Sender Modal state
+  const [quotationModalOpen, setQuotationModalOpen] = useState(false);
+  const [quotationClientName, setQuotationClientName] = useState('');
+  const [quotationInitialRenewal, setQuotationInitialRenewal] = useState(null);
 
   const toggleColumnVisibility = (colKey) => {
     setVisibleCols(prev => {
@@ -766,6 +903,19 @@ export default function RenewalsList() {
       return next;
     });
   };
+
+  // Close column picker when clicking outside
+  useEffect(() => {
+    const handleColPickerClickOutside = (e) => {
+      if (columnPickerRef.current && !columnPickerRef.current.contains(e.target)) {
+        setShowColumnPicker(false);
+      }
+    };
+    if (showColumnPicker) {
+      document.addEventListener('mousedown', handleColPickerClickOutside);
+    }
+    return () => document.removeEventListener('mousedown', handleColPickerClickOutside);
+  }, [showColumnPicker]);
 
   // Drag-to-resize Column Width Handler
   const handleResizeMouseDown = (colKey, e) => {
@@ -877,7 +1027,7 @@ export default function RenewalsList() {
       if (valA === null || valA === undefined) valA = '';
       if (valB === null || valB === undefined) valB = '';
 
-      if (sortCol === 'value' || sortCol === 'invoice_value') {
+      if (['value', 'invoice_value', 'quantity', 'purchase_cost', 'total_purchase_cost', 'sales_cost', 'total_sales_cost', 'profit'].includes(sortCol)) {
         const numA = parseFloat(valA) || 0;
         const numB = parseFloat(valB) || 0;
         return sortDir === 'asc' ? numA - numB : numB - numA;
@@ -955,7 +1105,13 @@ export default function RenewalsList() {
       toast.error('No records selected for export.');
       return;
     }
-    const headers = ['Unique ID', 'Client Name', 'Service', 'Quotation No', 'Renewal Date', 'Value', 'Status', 'Confirmation', 'Invoice Status', 'Payment Status', 'Owner'];
+    const headers = [
+      'Unique ID', 'Client Name', 'Service', 'Quotation No', 'Renewal Date', 'Value', 'Status',
+      'Product', 'Quantity', 'Vendor', 'Description', 'Entity', 'Plan Period',
+      'Purchase Cost', 'Total Purchase Cost', 'Sales Cost', 'Total Sales Cost', 'Profit',
+      'Contact Person', 'Phone', 'Client Email', 'Secondary Email', 'Reference ID', 'Invoice No',
+      'Confirmation', 'Invoice Status', 'Payment Status'
+    ];
     const rows = selectedRecords.map(r => [
       r.unique_id,
       `"${sanitizeCsvField(r.client_name).replace(/"/g, '""')}"`,
@@ -964,10 +1120,26 @@ export default function RenewalsList() {
       r.renewal_date ? formatDate(r.renewal_date) : '',
       r.value || 0,
       sanitizeCsvField(r.status),
+      `"${sanitizeCsvField(r.product).replace(/"/g, '""')}"`,
+      r.quantity !== null && r.quantity !== undefined ? r.quantity : '',
+      `"${sanitizeCsvField(r.vendor).replace(/"/g, '""')}"`,
+      `"${sanitizeCsvField(r.description).replace(/"/g, '""')}"`,
+      `"${sanitizeCsvField(r.entity).replace(/"/g, '""')}"`,
+      sanitizeCsvField(r.plan_period),
+      r.purchase_cost || 0,
+      r.total_purchase_cost || 0,
+      r.sales_cost || 0,
+      r.total_sales_cost || 0,
+      r.profit || 0,
+      `"${sanitizeCsvField(r.owner).replace(/"/g, '""')}"`,
+      `"${sanitizeCsvField(r.contact_number).replace(/"/g, '""')}"`,
+      `"${sanitizeCsvField(r.client_email).replace(/"/g, '""')}"`,
+      `"${sanitizeCsvField(r.sales_email).replace(/"/g, '""')}"`,
+      `"${sanitizeCsvField(r.reference_id).replace(/"/g, '""')}"`,
+      `"${sanitizeCsvField(r.invoice_number).replace(/"/g, '""')}"`,
       sanitizeCsvField(r.renewal_confirmation),
       sanitizeCsvField(r.invoice_status),
-      sanitizeCsvField(r.payment_status),
-      `"${sanitizeCsvField(r.owner).replace(/"/g, '""')}"`
+      sanitizeCsvField(r.payment_status)
     ]);
 
     const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
@@ -1080,6 +1252,7 @@ export default function RenewalsList() {
     try {
       const qSent = searchParams.get('quotesSent') || '';
       const pFollow = searchParams.get('pendingFollowup') || '';
+      const vendParam = Array.isArray(vendorFilter) && vendorFilter.length > 0 ? vendorFilter.join(',') : 'all';
       const servParam = Array.isArray(serviceFilter) && serviceFilter.length > 0 ? serviceFilter.join(',') : 'all';
       const statusColParam = Array.isArray(statusColFilter) && statusColFilter.length > 0 ? statusColFilter.join(',') : (statusFilter !== 'all' ? statusFilter : 'all');
       const dateParam = Array.isArray(dateRangeFilter) && dateRangeFilter.length > 0 ? dateRangeFilter.join(',') : 'all';
@@ -1089,7 +1262,7 @@ export default function RenewalsList() {
       const payParam = Array.isArray(paymentFilter) && paymentFilter.length > 0 ? paymentFilter.join(',') : 'all';
       const clientParam = Array.isArray(clientFilter) ? (clientFilter.length > 0 ? clientFilter.join(',') : '') : (clientFilter || '');
 
-      const res = await fetch(`/api/renewals?page=${page}&limit=${RENEWALS_FETCH_LIMIT}&search=${encodeURIComponent(search)}&status=${encodeURIComponent(statusColParam)}&dateRange=${encodeURIComponent(dateParam)}&valueRange=${encodeURIComponent(valParam)}&renewalConfirmation=${encodeURIComponent(renParam)}&clientName=${encodeURIComponent(clientParam)}&serviceName=${encodeURIComponent(servParam)}&invoiceStatus=${encodeURIComponent(invParam)}&paymentStatus=${encodeURIComponent(payParam)}&quotesSent=${qSent}&pendingFollowup=${pFollow}`, {
+      const res = await fetch(`/api/renewals?page=${page}&limit=${RENEWALS_FETCH_LIMIT}&search=${encodeURIComponent(search)}&status=${encodeURIComponent(statusColParam)}&dateRange=${encodeURIComponent(dateParam)}&valueRange=${encodeURIComponent(valParam)}&renewalConfirmation=${encodeURIComponent(renParam)}&clientName=${encodeURIComponent(clientParam)}&serviceName=${encodeURIComponent(servParam)}&vendor=${encodeURIComponent(vendParam)}&invoiceStatus=${encodeURIComponent(invParam)}&paymentStatus=${encodeURIComponent(payParam)}&quotesSent=${qSent}&pendingFollowup=${pFollow}`, {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (res.ok) {
@@ -1149,7 +1322,7 @@ export default function RenewalsList() {
       fetchRenewals();
     }, 300);
     return () => clearTimeout(delayDebounceFn);
-  }, [page, search, statusFilter, dateRangeFilter, valueFilter, statusColFilter, renewedFilter, invoiceFilter, paymentFilter, clientFilter, serviceFilter, token]);
+  }, [page, search, statusFilter, dateRangeFilter, valueFilter, statusColFilter, renewedFilter, invoiceFilter, paymentFilter, clientFilter, serviceFilter, vendorFilter, token]);
 
   // Close filter dropdown when clicking outside
   useEffect(() => {
@@ -1180,16 +1353,42 @@ export default function RenewalsList() {
 
 
   const handleExportCSV = () => {
-    // Simple CSV export logic
-    const headers = ['Unique ID', 'Client', 'Service', 'Renewal Date', 'Value', 'Status', 'Days Left'];
+    const headers = [
+      'Unique ID', 'Client', 'Service', 'Quotation No', 'Renewal Date', 'Value', 'Status', 'Days Left',
+      'Product', 'Quantity', 'Vendor', 'Description', 'Entity', 'Plan Period',
+      'Purchase Cost', 'Total Purchase Cost', 'Sales Cost', 'Total Sales Cost', 'Profit',
+      'Contact Person', 'Phone', 'Client Email', 'Secondary Email', 'Reference ID', 'Invoice No',
+      'Confirmation', 'Invoice Status', 'Payment Status'
+    ];
     const csvData = renewals.map(r => [
       r.unique_id,
       `"${sanitizeCsvField(r.client_name).replace(/"/g, '""')}"`,
       `"${sanitizeCsvField(r.service).replace(/"/g, '""')}"`,
+      `"${sanitizeCsvField(r.quotation_number).replace(/"/g, '""')}"`,
       r.renewal_date,
-      r.value,
+      r.value || 0,
       sanitizeCsvField(r.status),
-      r.days_left
+      r.days_left,
+      `"${sanitizeCsvField(r.product).replace(/"/g, '""')}"`,
+      r.quantity !== null && r.quantity !== undefined ? r.quantity : '',
+      `"${sanitizeCsvField(r.vendor).replace(/"/g, '""')}"`,
+      `"${sanitizeCsvField(r.description).replace(/"/g, '""')}"`,
+      `"${sanitizeCsvField(r.entity).replace(/"/g, '""')}"`,
+      sanitizeCsvField(r.plan_period),
+      r.purchase_cost || 0,
+      r.total_purchase_cost || 0,
+      r.sales_cost || 0,
+      r.total_sales_cost || 0,
+      r.profit || 0,
+      `"${sanitizeCsvField(r.owner).replace(/"/g, '""')}"`,
+      `"${sanitizeCsvField(r.contact_number).replace(/"/g, '""')}"`,
+      `"${sanitizeCsvField(r.client_email).replace(/"/g, '""')}"`,
+      `"${sanitizeCsvField(r.sales_email).replace(/"/g, '""')}"`,
+      `"${sanitizeCsvField(r.reference_id).replace(/"/g, '""')}"`,
+      `"${sanitizeCsvField(r.invoice_number).replace(/"/g, '""')}"`,
+      sanitizeCsvField(r.renewal_confirmation),
+      sanitizeCsvField(r.invoice_status),
+      sanitizeCsvField(r.payment_status)
     ]);
     const csvContent = [headers.join(','), ...csvData.map(row => row.join(','))].join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -1236,6 +1435,20 @@ export default function RenewalsList() {
 
   const handleToggleSelectRow = useCallback((id) => {
     setSelectedIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
+  }, []);
+
+  const handleOpenQuotation = useCallback((renewalOrClient) => {
+    if (typeof renewalOrClient === 'string') {
+      setQuotationClientName(renewalOrClient);
+      setQuotationInitialRenewal(null);
+    } else if (renewalOrClient && typeof renewalOrClient === 'object') {
+      setQuotationClientName(renewalOrClient.client_name || '');
+      setQuotationInitialRenewal(renewalOrClient);
+    } else {
+      setQuotationClientName('');
+      setQuotationInitialRenewal(null);
+    }
+    setQuotationModalOpen(true);
   }, []);
 
   const submitDelete = async (id) => {
@@ -1349,13 +1562,9 @@ export default function RenewalsList() {
           record.total_sales_cost    = record.quantity * record.sales_cost;
           record.profit              = record.total_sales_cost - record.total_purchase_cost;
           record.plan_duration = parseInt(record.plan_duration) || 1;
-          // Validate entity
+          // Normalize entity
           if (record.entity) {
             record.entity = record.entity.trim().toUpperCase();
-          }
-          const validEntities = ['MIPL', 'SIDCORPTECH', 'SPIOT'];
-          if (record.entity && !validEntities.includes(record.entity)) {
-            throw new Error(`Row ${i + 1}: Invalid entity "${record.entity}". Must be one of: MIPL, SIDCORPTECH, SPIOT.`);
           }
           // Validate plan period
           const validPlans = ['monthly_plan', 'quarterly_plan', 'halfly_plan', 'yearly_plan'];
@@ -1423,6 +1632,66 @@ export default function RenewalsList() {
 
   const isSales = user?.role === 'user';
   const isAdmin = (user?.role === 'super_admin' || user?.role === 'dept_admin');
+
+  const allColumnDefs = useMemo(() => [
+    { key: 'id', label: 'Unique ID', category: 'Core' },
+    { key: 'client', label: 'Client Info', category: 'Core' },
+    { key: 'service', label: 'Service', category: 'Core' },
+    { key: 'quotation', label: 'Quotation No.', category: 'Commercial' },
+    { key: 'date', label: 'Renewal Date', category: 'Core' },
+    { key: 'value', label: 'Contract Value', category: 'Financial' },
+    { key: 'status', label: 'Status', category: 'Core' },
+    { key: 'product', label: 'Product', category: 'Overview' },
+    { key: 'quantity', label: 'Quantity', category: 'Overview' },
+    { key: 'vendor', label: 'Vendor', category: 'Overview' },
+    { key: 'description', label: 'Description', category: 'Overview' },
+    { key: 'entity', label: 'Entity', category: 'Overview' },
+    { key: 'plan_period', label: 'Plan Period', category: 'Overview' },
+    { key: 'purchase_cost', label: 'Purchase Cost', category: 'Financial' },
+    { key: 'total_purchase_cost', label: 'Total Purchase Cost', category: 'Financial' },
+    { key: 'sales_cost', label: 'Sales Cost', category: 'Financial' },
+    { key: 'total_sales_cost', label: 'Total Sales Cost', category: 'Financial' },
+    { key: 'profit', label: 'Estimated Profit', category: 'Financial' },
+    { key: 'owner', label: 'Contact Person', category: 'Contact' },
+    { key: 'contact_number', label: 'Phone', category: 'Contact' },
+    { key: 'client_email', label: 'Client Email', category: 'Contact' },
+    { key: 'sales_email', label: 'Secondary Email', category: 'Contact' },
+    { key: 'reference_id', label: 'Reference ID', category: 'Commercial' },
+    { key: 'invoice_number', label: 'Invoice No.', category: 'Commercial' },
+    { key: 'timeline', label: 'Timeline', category: 'Status' },
+    { key: 'renewed', label: 'Confirmation', category: 'Status' },
+    { key: 'invoice', label: 'Invoice', category: 'Status' },
+    { key: 'payment', label: 'Payment', category: 'Status' },
+    { key: 'actions', label: 'Actions', category: 'Operations' },
+    ...(isAdmin ? [{ key: 'approvals', label: 'Approvals', category: 'Operations' }] : []),
+    { key: 'bal', label: 'Invoice / Bal', category: 'Financial' },
+  ], [isAdmin]);
+
+  const showAllColumns = () => {
+    setVisibleCols(prev => {
+      const next = { ...prev };
+      allColumnDefs.forEach(col => { next[col.key] = true; });
+      localStorage.setItem('rmt_visible_cols', JSON.stringify(next));
+      return next;
+    });
+  };
+
+  const hideAllColumns = () => {
+    setVisibleCols(prev => {
+      const next = { ...prev };
+      allColumnDefs.forEach(col => { next[col.key] = false; });
+      // Keep Unique ID and Client Info visible so table is never completely empty
+      next.id = true;
+      next.client = true;
+      localStorage.setItem('rmt_visible_cols', JSON.stringify(next));
+      return next;
+    });
+  };
+
+  const resetDefaultColumns = () => {
+    setVisibleCols(DEFAULT_VISIBLE_COLS);
+    localStorage.setItem('rmt_visible_cols', JSON.stringify(DEFAULT_VISIBLE_COLS));
+  };
 
   const handleToggleStopEmail = useCallback(async (id, currentStopEmail) => {
     try {
@@ -1723,6 +1992,15 @@ export default function RenewalsList() {
   // moved there with it.
 
   const totalCols = 1 + Object.entries(visibleCols).filter(([k, v]) => v && (k !== 'approvals' || isAdmin)).length;
+  const totalTableWidth = useMemo(() => {
+    let width = 36;
+    allColumnDefs.forEach(col => {
+      if (visibleCols[col.key]) {
+        width += (colWidths[col.key] || DEFAULT_COL_WIDTHS[col.key] || 100);
+      }
+    });
+    return Math.max(1300, width);
+  }, [allColumnDefs, visibleCols, colWidths]);
   const isAllEmailStopped = renewals.length > 0 && renewals.every(r => r.stop_email);
 
   return (
@@ -1813,72 +2091,225 @@ export default function RenewalsList() {
             >
               <Columns className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400" /> Columns
             </button>
-            {showColumnPicker && (
-              <div className="absolute right-0 mt-2 w-64 dropdown-menu-glass z-50 p-3.5 text-xs animate-in fade-in zoom-in-95 duration-150">
-                <div className="flex items-center justify-between pb-2.5 mb-2.5 border-b border-surface-100 dark:border-surface-700/80">
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-surface-900 dark:text-white">Show/Hide Columns</span>
-                    <span className="px-2 py-0.5 text-[10px] font-semibold bg-brand-50 dark:bg-brand-900/30 text-brand-600 dark:text-brand-400 rounded-full border border-brand-200 dark:border-brand-800">
-                      {Object.values(visibleCols).filter(Boolean).length} visible
+            {showColumnPicker && (() => {
+              const query = (colSearchTerm || '').toLowerCase().trim();
+              const filterFn = col => !query || col.label.toLowerCase().includes(query) || (col.category || '').toLowerCase().includes(query);
+              const hiddenColumns = allColumnDefs.filter(col => !visibleCols[col.key]);
+              const visibleColumns = allColumnDefs.filter(col => !!visibleCols[col.key]);
+              const filteredHidden = hiddenColumns.filter(filterFn);
+              const filteredVisible = visibleColumns.filter(filterFn);
+
+              const getCategoryBadgeClass = (category) => {
+                switch (category) {
+                  case 'Overview':
+                    return 'bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-900/30 dark:text-purple-300 dark:border-purple-800';
+                  case 'Financial':
+                    return 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-300 dark:border-emerald-800';
+                  case 'Contact':
+                    return 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-900/30 dark:text-blue-300 dark:border-blue-800';
+                  case 'Commercial':
+                    return 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-900/30 dark:text-indigo-300 dark:border-indigo-800';
+                  case 'Status':
+                    return 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-900/30 dark:text-amber-300 dark:border-amber-800';
+                  default:
+                    return 'bg-surface-100 text-surface-600 border-surface-200 dark:bg-surface-800 dark:text-surface-400 dark:border-surface-700';
+                }
+              };
+
+              return (
+                <div className="absolute right-0 mt-2 w-[600px] sm:w-[660px] max-w-[calc(100vw-2rem)] dropdown-menu-glass z-50 p-4 text-xs animate-in fade-in zoom-in-95 duration-150 shadow-2xl rounded-2xl border border-surface-200/80 dark:border-surface-700/80 bg-white/95 dark:bg-surface-800/95 backdrop-blur-xl">
+                  {/* Popover Header */}
+                  <div className="flex items-center justify-between pb-3 mb-2.5 border-b border-surface-100 dark:border-surface-700/80">
+                    <div className="flex items-center gap-2">
+                      <Columns className="w-4 h-4 text-brand-600 dark:text-brand-400" />
+                      <span className="font-bold text-surface-900 dark:text-white text-sm">Show/Hide Columns</span>
+                      <span className="px-2 py-0.5 text-[10px] font-semibold bg-brand-50 dark:bg-brand-900/30 text-brand-600 dark:text-brand-400 rounded-full border border-brand-200 dark:border-brand-800">
+                        {visibleColumns.length} visible
+                      </span>
+                      {hiddenColumns.length > 0 && (
+                        <span className="px-2 py-0.5 text-[10px] font-semibold bg-surface-100 dark:bg-surface-700/70 text-surface-600 dark:text-surface-300 rounded-full border border-surface-200 dark:border-surface-600/60">
+                          {hiddenColumns.length} hidden
+                        </span>
+                      )}
+                    </div>
+                    <button 
+                      onClick={() => setShowColumnPicker(false)} 
+                      className="p-1.5 text-surface-400 hover:text-surface-600 dark:hover:text-surface-200 rounded-lg hover:bg-surface-100 dark:hover:bg-surface-700 transition-colors cursor-pointer"
+                      title="Close"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  {/* Search Bar for Columns */}
+                  <div className="relative mb-3">
+                    <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-surface-400 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={colSearchTerm}
+                      onChange={(e) => setColSearchTerm(e.target.value)}
+                      placeholder="Search columns by name (e.g. product, vendor, cost, profit, contact)..."
+                      className="w-full pl-8 pr-7 py-1.5 text-xs rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900/60 text-surface-900 dark:text-white placeholder:text-surface-400 focus:outline-none focus:ring-1 focus:ring-brand-500"
+                    />
+                    {colSearchTerm && (
+                      <button
+                        type="button"
+                        onClick={() => setColSearchTerm('')}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-surface-400 hover:text-surface-600 rounded-full"
+                        title="Clear column search"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+
+                  {/* 2 Separate Boxes */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
+                    {/* Left Box: Columns NOT displayed in the table */}
+                    <div className="bg-surface-50/80 dark:bg-surface-900/40 border border-surface-200/70 dark:border-surface-700/60 rounded-xl p-3 flex flex-col h-80">
+                      <div className="flex items-center justify-between pb-2 mb-2 border-b border-surface-200/60 dark:border-surface-700/60">
+                        <div className="flex items-center gap-1.5">
+                          <EyeOff className="w-3.5 h-3.5 text-surface-400 dark:text-surface-500" />
+                          <span className="font-semibold text-surface-700 dark:text-surface-200 text-xs">Hidden in Table</span>
+                          <span className="px-1.5 py-0.2 text-[10px] font-bold bg-surface-200/70 dark:bg-surface-700 text-surface-600 dark:text-surface-300 rounded-full">
+                            {filteredHidden.length}
+                          </span>
+                        </div>
+                        {hiddenColumns.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={showAllColumns}
+                            className="text-[11px] text-brand-600 hover:text-brand-700 dark:text-brand-400 font-medium hover:underline cursor-pointer"
+                          >
+                            Show all
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="flex-1 overflow-y-auto space-y-1.5 pr-1 custom-scrollbar">
+                        {filteredHidden.length === 0 ? (
+                          <div className="h-full flex flex-col items-center justify-center text-center p-3 text-surface-400 dark:text-surface-500">
+                            <Check className="w-6 h-6 mb-1 text-emerald-500/80" />
+                            <span className="text-[11px] font-semibold text-surface-700 dark:text-surface-200">
+                              {colSearchTerm ? 'No hidden columns match search' : 'All columns visible'}
+                            </span>
+                            <span className="text-[10px] text-surface-400 dark:text-surface-500 mt-0.5">
+                              {colSearchTerm ? 'Try another keyword' : 'None are hidden from the table'}
+                            </span>
+                          </div>
+                        ) : (
+                          filteredHidden.map(col => (
+                            <button
+                              key={col.key}
+                              type="button"
+                              onClick={() => toggleColumnVisibility(col.key)}
+                              className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-left bg-white/80 hover:bg-brand-50/90 dark:bg-surface-800/70 dark:hover:bg-brand-900/30 border border-surface-200/70 dark:border-surface-700/60 hover:border-brand-300 dark:hover:border-brand-700 transition-all group cursor-pointer shadow-2xs"
+                              title={`Click to show ${col.label} in table`}
+                            >
+                              <div className="flex items-center gap-1.5 min-w-0 pr-1">
+                                <span className="text-surface-700 dark:text-surface-200 group-hover:text-brand-600 dark:group-hover:text-brand-400 font-medium truncate text-xs">
+                                  {col.label}
+                                </span>
+                                {col.category && (
+                                  <span className={`text-[9px] px-1 py-0.2 rounded border font-semibold flex-shrink-0 ${getCategoryBadgeClass(col.category)}`}>
+                                    {col.category}
+                                  </span>
+                                )}
+                              </div>
+                              <span className="flex-shrink-0 ml-1 inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-surface-100 dark:bg-surface-700 text-surface-500 dark:text-surface-400 group-hover:bg-brand-600 group-hover:text-white transition-colors">
+                                <Plus className="w-3 h-3" />
+                                <span>Show</span>
+                              </span>
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Right Box: Columns SHOWN in the table */}
+                    <div className="bg-brand-50/20 dark:bg-surface-900/40 border border-brand-200/50 dark:border-surface-700/60 rounded-xl p-3 flex flex-col h-80">
+                      <div className="flex items-center justify-between pb-2 mb-2 border-b border-surface-200/60 dark:border-surface-700/60">
+                        <div className="flex items-center gap-1.5">
+                          <Eye className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400" />
+                          <span className="font-semibold text-surface-900 dark:text-white text-xs">Shown in Table</span>
+                          <span className="px-1.5 py-0.2 text-[10px] font-bold bg-brand-50 dark:bg-brand-900/40 text-brand-600 dark:text-brand-400 border border-brand-200 dark:border-brand-800 rounded-full">
+                            {filteredVisible.length}
+                          </span>
+                        </div>
+                        {visibleColumns.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={hideAllColumns}
+                            className="text-[11px] text-surface-400 hover:text-rose-500 dark:text-surface-500 dark:hover:text-rose-400 font-medium hover:underline cursor-pointer"
+                          >
+                            Hide all
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="flex-1 overflow-y-auto space-y-1.5 pr-1 custom-scrollbar">
+                        {filteredVisible.length === 0 ? (
+                          <div className="h-full flex flex-col items-center justify-center text-center p-3 text-surface-400 dark:text-surface-500">
+                            <EyeOff className="w-6 h-6 mb-1 text-amber-500/80" />
+                            <span className="text-[11px] font-semibold text-surface-700 dark:text-surface-200">
+                              {colSearchTerm ? 'No shown columns match search' : 'No columns displayed'}
+                            </span>
+                            <span className="text-[10px] text-surface-400 dark:text-surface-500 mt-0.5">
+                              {colSearchTerm ? 'Try another keyword' : 'Click any column on the left to show it'}
+                            </span>
+                          </div>
+                        ) : (
+                          filteredVisible.map(col => (
+                            <button
+                              key={col.key}
+                              type="button"
+                              onClick={() => toggleColumnVisibility(col.key)}
+                              className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-left bg-white dark:bg-surface-800/90 hover:bg-rose-50/80 dark:hover:bg-rose-950/30 border border-surface-200/80 dark:border-surface-700/60 hover:border-rose-300 dark:hover:border-rose-700/60 shadow-2xs transition-all group cursor-pointer"
+                              title={`Click to hide ${col.label} from table`}
+                            >
+                              <div className="flex items-center gap-1.5 min-w-0 pr-1">
+                                <span className="w-1.5 h-1.5 rounded-full bg-brand-500 dark:bg-brand-400 group-hover:bg-rose-500 flex-shrink-0" />
+                                <span className="text-surface-800 dark:text-surface-100 group-hover:text-rose-600 dark:group-hover:text-rose-300 font-medium truncate text-xs">
+                                  {col.label}
+                                </span>
+                                {col.category && (
+                                  <span className={`text-[9px] px-1 py-0.2 rounded border font-semibold flex-shrink-0 ${getCategoryBadgeClass(col.category)}`}>
+                                    {col.category}
+                                  </span>
+                                )}
+                              </div>
+                              <span className="flex-shrink-0 ml-1 inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-surface-100 dark:bg-surface-700 text-surface-400 dark:text-surface-400 group-hover:bg-rose-500 group-hover:text-white transition-colors">
+                                <X className="w-3 h-3" />
+                                <span>Hide</span>
+                              </span>
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Popover Footer */}
+                  <div className="flex items-center justify-between pt-2 border-t border-surface-100 dark:border-surface-700/80 text-[11px] text-surface-400 dark:text-surface-500">
+                    <button
+                      type="button"
+                      onClick={resetDefaultColumns}
+                      className="inline-flex items-center gap-1 text-surface-500 hover:text-brand-600 dark:text-surface-400 dark:hover:text-brand-400 font-medium transition-colors cursor-pointer"
+                      title="Reset columns to default configuration"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Reset to default</span>
+                    </button>
+                    <span className="text-[10px] text-surface-400 dark:text-surface-500 italic">
+                      Click any column to move between boxes
                     </span>
                   </div>
-                  <button 
-                    onClick={() => setShowColumnPicker(false)} 
-                    className="p-1 text-surface-400 hover:text-surface-600 dark:hover:text-surface-200 rounded-md hover:bg-surface-100 dark:hover:bg-surface-700 transition-colors"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
                 </div>
-                <div className="space-y-1 max-h-72 overflow-y-auto pr-1">
-                  {[
-                    { key: 'id', label: 'Unique ID' },
-                    { key: 'client', label: 'Client Info' },
-                    { key: 'service', label: 'Service' },
-                    { key: 'quotation', label: 'Quotation No.' },
-                    { key: 'date', label: 'Renewal Date' },
-                    { key: 'value', label: 'Value' },
-                    { key: 'status', label: 'Status' },
-                    { key: 'timeline', label: 'Timeline' },
-                    { key: 'renewed', label: 'Confirmation' },
-                    { key: 'invoice', label: 'Invoice' },
-                    { key: 'payment', label: 'Payment' },
-                    { key: 'actions', label: 'Actions' },
-                    { key: 'bal', label: 'Invoice / Bal' },
-                  ].map(col => {
-                    const isChecked = !!visibleCols[col.key];
-                    return (
-                      <label 
-                        key={col.key} 
-                        className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg cursor-pointer transition-all ${
-                          isChecked 
-                            ? 'bg-surface-50 dark:bg-surface-700/40 text-surface-900 dark:text-white font-medium' 
-                            : 'text-surface-400 dark:text-surface-500 hover:bg-surface-50/60 dark:hover:bg-surface-700/20'
-                        }`}
-                      >
-                        <span className="truncate">{col.label}</span>
-                        <input 
-                          type="checkbox" 
-                          checked={isChecked} 
-                          onChange={() => toggleColumnVisibility(col.key)} 
-                          className="rounded border-surface-300 dark:border-surface-600 text-brand-600 focus:ring-brand-500 w-4 h-4 cursor-pointer accent-brand-600"
-                        />
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
+              );
+            })()}
           </div>
 
-          {/* Table Density Toggle */}
-          <button 
-            onClick={toggleCompact}
-            className={`btn-secondary flex-shrink-0 flex items-center gap-1.5 py-1.5 px-2.5 text-xs ${isCompact ? 'bg-brand-50 text-brand-700 border-brand-300 dark:bg-brand-900/20 dark:text-brand-400' : ''}`}
-            title="Toggle Compact View (Excel-like density)"
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5" />
-            {isCompact ? 'Compact View' : 'Normal View'}
-          </button>
+
 
           <button onClick={handleExportCSV} className="btn-secondary flex-shrink-0 flex items-center gap-1.5 py-1.5 px-2.5 text-xs">
             <Download className="w-3.5 h-3.5" /> Export All
@@ -1980,7 +2411,7 @@ export default function RenewalsList() {
       </div>
 
       {/* Active Filter Chips Bar */}
-      {(search || statusFilter !== 'all' || clientFilter.length > 0 || serviceFilter.length > 0 || dateRangeFilter.length > 0 || valueFilter.length > 0 || statusColFilter.length > 0 || renewedFilter.length > 0 || invoiceFilter.length > 0 || paymentFilter.length > 0) && (
+      {(search || statusFilter !== 'all' || clientFilter.length > 0 || serviceFilter.length > 0 || vendorFilter.length > 0 || dateRangeFilter.length > 0 || valueFilter.length > 0 || statusColFilter.length > 0 || renewedFilter.length > 0 || invoiceFilter.length > 0 || paymentFilter.length > 0) && (
         <div className="flex items-center justify-between gap-2 px-3.5 py-2 bg-brand-50/80 dark:bg-brand-950/40 border border-brand-200/80 dark:border-brand-800/50 rounded-xl mb-3 animate-in fade-in duration-150 shadow-sm">
           <div className="flex items-center gap-2 flex-wrap text-xs">
             <span className="font-bold text-brand-800 dark:text-brand-300 flex items-center gap-1">
@@ -2008,6 +2439,12 @@ export default function RenewalsList() {
               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white dark:bg-surface-800 text-surface-800 dark:text-surface-200 border border-surface-200 dark:border-surface-700 text-[11px] shadow-sm font-medium">
                 Services ({serviceFilter.length})
                 <button type="button" onClick={() => setServiceFilter([])} className="hover:text-rose-500 transition-colors"><X className="w-3 h-3" /></button>
+              </span>
+            )}
+            {vendorFilter.length > 0 && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white dark:bg-surface-800 text-surface-800 dark:text-surface-200 border border-surface-200 dark:border-surface-700 text-[11px] shadow-sm font-medium">
+                Vendors ({vendorFilter.length})
+                <button type="button" onClick={() => setVendorFilter([])} className="hover:text-rose-500 transition-colors"><X className="w-3 h-3" /></button>
               </span>
             )}
             {dateRangeFilter.length > 0 && (
@@ -2061,7 +2498,7 @@ export default function RenewalsList() {
           onMouseMove={handleDragMouseMove}
           className={`overflow-auto max-h-[calc(100vh-210px)] relative select-none custom-scrollbar ${isDragDown ? 'cursor-grabbing' : 'cursor-grab'}`}
         >
-          <table className="w-full min-w-[1450px] text-left text-[11px] sm:text-xs table-fixed">
+          <table style={{ minWidth: `${totalTableWidth}px` }} className="w-full text-left text-[11px] sm:text-xs table-fixed">
             <colgroup>
               <col style={{ width: '36px' }} />
               {visibleCols.id && <col style={{ width: `${colWidths.id || 95}px` }} />}
@@ -2071,6 +2508,23 @@ export default function RenewalsList() {
               {visibleCols.date && <col style={{ width: `${colWidths.date || 125}px` }} />}
               {visibleCols.value && <col style={{ width: `${colWidths.value || 95}px` }} />}
               {visibleCols.status && <col style={{ width: `${colWidths.status || 95}px` }} />}
+              {visibleCols.product && <col style={{ width: `${colWidths.product || 170}px` }} />}
+              {visibleCols.quantity && <col style={{ width: `${colWidths.quantity || 75}px` }} />}
+              {visibleCols.vendor && <col style={{ width: `${colWidths.vendor || 140}px` }} />}
+              {visibleCols.description && <col style={{ width: `${colWidths.description || 150}px` }} />}
+              {visibleCols.entity && <col style={{ width: `${colWidths.entity || 90}px` }} />}
+              {visibleCols.plan_period && <col style={{ width: `${colWidths.plan_period || 115}px` }} />}
+              {visibleCols.purchase_cost && <col style={{ width: `${colWidths.purchase_cost || 110}px` }} />}
+              {visibleCols.total_purchase_cost && <col style={{ width: `${colWidths.total_purchase_cost || 130}px` }} />}
+              {visibleCols.sales_cost && <col style={{ width: `${colWidths.sales_cost || 110}px` }} />}
+              {visibleCols.total_sales_cost && <col style={{ width: `${colWidths.total_sales_cost || 130}px` }} />}
+              {visibleCols.profit && <col style={{ width: `${colWidths.profit || 120}px` }} />}
+              {visibleCols.owner && <col style={{ width: `${colWidths.owner || 120}px` }} />}
+              {visibleCols.contact_number && <col style={{ width: `${colWidths.contact_number || 115}px` }} />}
+              {visibleCols.client_email && <col style={{ width: `${colWidths.client_email || 150}px` }} />}
+              {visibleCols.sales_email && <col style={{ width: `${colWidths.sales_email || 150}px` }} />}
+              {visibleCols.reference_id && <col style={{ width: `${colWidths.reference_id || 115}px` }} />}
+              {visibleCols.invoice_number && <col style={{ width: `${colWidths.invoice_number || 115}px` }} />}
               {visibleCols.timeline && <col style={{ width: `${colWidths.timeline || 95}px` }} />}
               {visibleCols.renewed && <col style={{ width: `${colWidths.renewed || 145}px` }} />}
               {visibleCols.invoice && <col style={{ width: `${colWidths.invoice || 80}px` }} />}
@@ -2276,6 +2730,291 @@ export default function RenewalsList() {
                   </th>
                 )}
 
+                {/* Product */}
+                {visibleCols.product && (
+                  <th 
+                    style={{ width: `${colWidths.product || 170}px`, minWidth: `${colWidths.product || 170}px` }} 
+                    className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold border-r border-surface-200/50 dark:border-surface-700/50 group select-none`}
+                  >
+                    <div className="flex items-center gap-1 h-5">
+                      <button onClick={() => handleSort('product')} className="flex items-center gap-1 hover:text-brand-600 dark:hover:text-brand-400 font-semibold text-[11px] whitespace-nowrap">
+                        <span>Product</span>
+                        {sortCol === 'product' ? (sortDir === 'asc' ? <ArrowUp className="w-3 h-3 text-brand-600" /> : <ArrowDown className="w-3 h-3 text-brand-600" />) : null}
+                      </button>
+                    </div>
+                    <div onMouseDown={(e) => handleResizeMouseDown('product', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                  </th>
+                )}
+
+                {/* Quantity */}
+                {visibleCols.quantity && (
+                  <th 
+                    style={{ width: `${colWidths.quantity || 75}px`, minWidth: `${colWidths.quantity || 75}px` }} 
+                    className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold text-center border-r border-surface-200/50 dark:border-surface-700/50 group select-none`}
+                  >
+                    <div className="flex items-center justify-center gap-1 h-5">
+                      <button onClick={() => handleSort('quantity')} className="flex items-center gap-1 hover:text-brand-600 dark:hover:text-brand-400 font-semibold text-[11px] whitespace-nowrap">
+                        <span>Qty</span>
+                        {sortCol === 'quantity' ? (sortDir === 'asc' ? <ArrowUp className="w-3 h-3 text-brand-600" /> : <ArrowDown className="w-3 h-3 text-brand-600" />) : null}
+                      </button>
+                    </div>
+                    <div onMouseDown={(e) => handleResizeMouseDown('quantity', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                  </th>
+                )}
+
+                {/* Vendor */}
+                {visibleCols.vendor && (
+                  <th 
+                    style={{ width: `${colWidths.vendor || 140}px`, minWidth: `${colWidths.vendor || 140}px` }} 
+                    className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold border-r border-surface-200/50 dark:border-surface-700/50 group select-none`}
+                  >
+                    <div className="flex items-center gap-1 h-5">
+                      <button onClick={() => handleSort('vendor')} className="flex items-center gap-1 hover:text-brand-600 dark:hover:text-brand-400 font-semibold text-[11px] whitespace-nowrap">
+                        <span>Vendor</span>
+                        {sortCol === 'vendor' ? (sortDir === 'asc' ? <ArrowUp className="w-3 h-3 text-brand-600" /> : <ArrowDown className="w-3 h-3 text-brand-600" />) : null}
+                      </button>
+                      <FilterDropdown 
+                        col="vendor" 
+                        value={vendorFilter} 
+                        onChange={setVendorFilter} 
+                        options={vendorOptions} 
+                        isOpen={openFilterCol === 'vendor'} 
+                        onToggle={(e) => toggleFilter('vendor', e)} 
+                        filterPos={filterPos} 
+                        filterRef={filterRef} 
+                        onClose={() => setOpenFilterCol(null)} 
+                        setPage={setPage} 
+                        title="Vendors"
+                      />
+                    </div>
+                    <div onMouseDown={(e) => handleResizeMouseDown('vendor', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                  </th>
+                )}
+
+                {/* Description */}
+                {visibleCols.description && (
+                  <th 
+                    style={{ width: `${colWidths.description || 150}px`, minWidth: `${colWidths.description || 150}px` }} 
+                    className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold border-r border-surface-200/50 dark:border-surface-700/50 group select-none`}
+                  >
+                    <div className="flex items-center gap-1 h-5">
+                      <button onClick={() => handleSort('description')} className="flex items-center gap-1 hover:text-brand-600 dark:hover:text-brand-400 font-semibold text-[11px] whitespace-nowrap">
+                        <span>Description</span>
+                        {sortCol === 'description' ? (sortDir === 'asc' ? <ArrowUp className="w-3 h-3 text-brand-600" /> : <ArrowDown className="w-3 h-3 text-brand-600" />) : null}
+                      </button>
+                    </div>
+                    <div onMouseDown={(e) => handleResizeMouseDown('description', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                  </th>
+                )}
+
+                {/* Entity */}
+                {visibleCols.entity && (
+                  <th 
+                    style={{ width: `${colWidths.entity || 90}px`, minWidth: `${colWidths.entity || 90}px` }} 
+                    className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold text-center border-r border-surface-200/50 dark:border-surface-700/50 group select-none`}
+                  >
+                    <div className="flex items-center justify-center gap-1 h-5">
+                      <button onClick={() => handleSort('entity')} className="flex items-center gap-1 hover:text-brand-600 dark:hover:text-brand-400 font-semibold text-[11px] whitespace-nowrap">
+                        <span>Entity</span>
+                        {sortCol === 'entity' ? (sortDir === 'asc' ? <ArrowUp className="w-3 h-3 text-brand-600" /> : <ArrowDown className="w-3 h-3 text-brand-600" />) : null}
+                      </button>
+                    </div>
+                    <div onMouseDown={(e) => handleResizeMouseDown('entity', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                  </th>
+                )}
+
+                {/* Plan Period */}
+                {visibleCols.plan_period && (
+                  <th 
+                    style={{ width: `${colWidths.plan_period || 115}px`, minWidth: `${colWidths.plan_period || 115}px` }} 
+                    className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold border-r border-surface-200/50 dark:border-surface-700/50 group select-none`}
+                  >
+                    <div className="flex items-center gap-1 h-5">
+                      <button onClick={() => handleSort('plan_period')} className="flex items-center gap-1 hover:text-brand-600 dark:hover:text-brand-400 font-semibold text-[11px] whitespace-nowrap">
+                        <span>Plan Period</span>
+                        {sortCol === 'plan_period' ? (sortDir === 'asc' ? <ArrowUp className="w-3 h-3 text-brand-600" /> : <ArrowDown className="w-3 h-3 text-brand-600" />) : null}
+                      </button>
+                    </div>
+                    <div onMouseDown={(e) => handleResizeMouseDown('plan_period', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                  </th>
+                )}
+
+                {/* Purchase Cost */}
+                {visibleCols.purchase_cost && (
+                  <th 
+                    style={{ width: `${colWidths.purchase_cost || 110}px`, minWidth: `${colWidths.purchase_cost || 110}px` }} 
+                    className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold text-right border-r border-surface-200/50 dark:border-surface-700/50 group select-none`}
+                  >
+                    <div className="flex items-center justify-end gap-1 h-5">
+                      <button onClick={() => handleSort('purchase_cost')} className="flex items-center gap-1 hover:text-brand-600 dark:hover:text-brand-400 font-semibold text-[11px] whitespace-nowrap">
+                        <span>Purchase Cost</span>
+                        {sortCol === 'purchase_cost' ? (sortDir === 'asc' ? <ArrowUp className="w-3 h-3 text-brand-600" /> : <ArrowDown className="w-3 h-3 text-brand-600" />) : null}
+                      </button>
+                    </div>
+                    <div onMouseDown={(e) => handleResizeMouseDown('purchase_cost', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                  </th>
+                )}
+
+                {/* Total Purchase Cost */}
+                {visibleCols.total_purchase_cost && (
+                  <th 
+                    style={{ width: `${colWidths.total_purchase_cost || 130}px`, minWidth: `${colWidths.total_purchase_cost || 130}px` }} 
+                    className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold text-right border-r border-surface-200/50 dark:border-surface-700/50 group select-none`}
+                  >
+                    <div className="flex items-center justify-end gap-1 h-5">
+                      <button onClick={() => handleSort('total_purchase_cost')} className="flex items-center gap-1 hover:text-brand-600 dark:hover:text-brand-400 font-semibold text-[11px] whitespace-nowrap">
+                        <span>Total Purchase Cost</span>
+                        {sortCol === 'total_purchase_cost' ? (sortDir === 'asc' ? <ArrowUp className="w-3 h-3 text-brand-600" /> : <ArrowDown className="w-3 h-3 text-brand-600" />) : null}
+                      </button>
+                    </div>
+                    <div onMouseDown={(e) => handleResizeMouseDown('total_purchase_cost', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                  </th>
+                )}
+
+                {/* Sales Cost */}
+                {visibleCols.sales_cost && (
+                  <th 
+                    style={{ width: `${colWidths.sales_cost || 110}px`, minWidth: `${colWidths.sales_cost || 110}px` }} 
+                    className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold text-right border-r border-surface-200/50 dark:border-surface-700/50 group select-none`}
+                  >
+                    <div className="flex items-center justify-end gap-1 h-5">
+                      <button onClick={() => handleSort('sales_cost')} className="flex items-center gap-1 hover:text-brand-600 dark:hover:text-brand-400 font-semibold text-[11px] whitespace-nowrap">
+                        <span>Sales Cost</span>
+                        {sortCol === 'sales_cost' ? (sortDir === 'asc' ? <ArrowUp className="w-3 h-3 text-brand-600" /> : <ArrowDown className="w-3 h-3 text-brand-600" />) : null}
+                      </button>
+                    </div>
+                    <div onMouseDown={(e) => handleResizeMouseDown('sales_cost', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                  </th>
+                )}
+
+                {/* Total Sales Cost */}
+                {visibleCols.total_sales_cost && (
+                  <th 
+                    style={{ width: `${colWidths.total_sales_cost || 130}px`, minWidth: `${colWidths.total_sales_cost || 130}px` }} 
+                    className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold text-right border-r border-surface-200/50 dark:border-surface-700/50 group select-none`}
+                  >
+                    <div className="flex items-center justify-end gap-1 h-5">
+                      <button onClick={() => handleSort('total_sales_cost')} className="flex items-center gap-1 hover:text-brand-600 dark:hover:text-brand-400 font-semibold text-[11px] whitespace-nowrap">
+                        <span>Total Sales Cost</span>
+                        {sortCol === 'total_sales_cost' ? (sortDir === 'asc' ? <ArrowUp className="w-3 h-3 text-brand-600" /> : <ArrowDown className="w-3 h-3 text-brand-600" />) : null}
+                      </button>
+                    </div>
+                    <div onMouseDown={(e) => handleResizeMouseDown('total_sales_cost', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                  </th>
+                )}
+
+                {/* Estimated Profit */}
+                {visibleCols.profit && (
+                  <th 
+                    style={{ width: `${colWidths.profit || 120}px`, minWidth: `${colWidths.profit || 120}px` }} 
+                    className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold text-right border-r border-surface-200/50 dark:border-surface-700/50 group select-none`}
+                  >
+                    <div className="flex items-center justify-end gap-1 h-5">
+                      <button onClick={() => handleSort('profit')} className="flex items-center gap-1 hover:text-brand-600 dark:hover:text-brand-400 font-semibold text-[11px] whitespace-nowrap">
+                        <span>Estimated Profit</span>
+                        {sortCol === 'profit' ? (sortDir === 'asc' ? <ArrowUp className="w-3 h-3 text-brand-600" /> : <ArrowDown className="w-3 h-3 text-brand-600" />) : null}
+                      </button>
+                    </div>
+                    <div onMouseDown={(e) => handleResizeMouseDown('profit', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                  </th>
+                )}
+
+                {/* Contact Person */}
+                {visibleCols.owner && (
+                  <th 
+                    style={{ width: `${colWidths.owner || 120}px`, minWidth: `${colWidths.owner || 120}px` }} 
+                    className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold border-r border-surface-200/50 dark:border-surface-700/50 group select-none`}
+                  >
+                    <div className="flex items-center gap-1 h-5">
+                      <button onClick={() => handleSort('owner')} className="flex items-center gap-1 hover:text-brand-600 dark:hover:text-brand-400 font-semibold text-[11px] whitespace-nowrap">
+                        <span>Contact Person</span>
+                        {sortCol === 'owner' ? (sortDir === 'asc' ? <ArrowUp className="w-3 h-3 text-brand-600" /> : <ArrowDown className="w-3 h-3 text-brand-600" />) : null}
+                      </button>
+                    </div>
+                    <div onMouseDown={(e) => handleResizeMouseDown('owner', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                  </th>
+                )}
+
+                {/* Phone */}
+                {visibleCols.contact_number && (
+                  <th 
+                    style={{ width: `${colWidths.contact_number || 115}px`, minWidth: `${colWidths.contact_number || 115}px` }} 
+                    className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold border-r border-surface-200/50 dark:border-surface-700/50 group select-none`}
+                  >
+                    <div className="flex items-center gap-1 h-5">
+                      <button onClick={() => handleSort('contact_number')} className="flex items-center gap-1 hover:text-brand-600 dark:hover:text-brand-400 font-semibold text-[11px] whitespace-nowrap">
+                        <span>Phone</span>
+                        {sortCol === 'contact_number' ? (sortDir === 'asc' ? <ArrowUp className="w-3 h-3 text-brand-600" /> : <ArrowDown className="w-3 h-3 text-brand-600" />) : null}
+                      </button>
+                    </div>
+                    <div onMouseDown={(e) => handleResizeMouseDown('contact_number', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                  </th>
+                )}
+
+                {/* Client Email */}
+                {visibleCols.client_email && (
+                  <th 
+                    style={{ width: `${colWidths.client_email || 150}px`, minWidth: `${colWidths.client_email || 150}px` }} 
+                    className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold border-r border-surface-200/50 dark:border-surface-700/50 group select-none`}
+                  >
+                    <div className="flex items-center gap-1 h-5">
+                      <button onClick={() => handleSort('client_email')} className="flex items-center gap-1 hover:text-brand-600 dark:hover:text-brand-400 font-semibold text-[11px] whitespace-nowrap">
+                        <span>Client Email</span>
+                        {sortCol === 'client_email' ? (sortDir === 'asc' ? <ArrowUp className="w-3 h-3 text-brand-600" /> : <ArrowDown className="w-3 h-3 text-brand-600" />) : null}
+                      </button>
+                    </div>
+                    <div onMouseDown={(e) => handleResizeMouseDown('client_email', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                  </th>
+                )}
+
+                {/* Secondary Email */}
+                {visibleCols.sales_email && (
+                  <th 
+                    style={{ width: `${colWidths.sales_email || 150}px`, minWidth: `${colWidths.sales_email || 150}px` }} 
+                    className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold border-r border-surface-200/50 dark:border-surface-700/50 group select-none`}
+                  >
+                    <div className="flex items-center gap-1 h-5">
+                      <button onClick={() => handleSort('sales_email')} className="flex items-center gap-1 hover:text-brand-600 dark:hover:text-brand-400 font-semibold text-[11px] whitespace-nowrap">
+                        <span>Secondary Email</span>
+                        {sortCol === 'sales_email' ? (sortDir === 'asc' ? <ArrowUp className="w-3 h-3 text-brand-600" /> : <ArrowDown className="w-3 h-3 text-brand-600" />) : null}
+                      </button>
+                    </div>
+                    <div onMouseDown={(e) => handleResizeMouseDown('sales_email', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                  </th>
+                )}
+
+                {/* Reference ID */}
+                {visibleCols.reference_id && (
+                  <th 
+                    style={{ width: `${colWidths.reference_id || 115}px`, minWidth: `${colWidths.reference_id || 115}px` }} 
+                    className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold border-r border-surface-200/50 dark:border-surface-700/50 group select-none`}
+                  >
+                    <div className="flex items-center gap-1 h-5">
+                      <button onClick={() => handleSort('reference_id')} className="flex items-center gap-1 hover:text-brand-600 dark:hover:text-brand-400 font-semibold text-[11px] whitespace-nowrap">
+                        <span>Reference ID</span>
+                        {sortCol === 'reference_id' ? (sortDir === 'asc' ? <ArrowUp className="w-3 h-3 text-brand-600" /> : <ArrowDown className="w-3 h-3 text-brand-600" />) : null}
+                      </button>
+                    </div>
+                    <div onMouseDown={(e) => handleResizeMouseDown('reference_id', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                  </th>
+                )}
+
+                {/* Invoice No */}
+                {visibleCols.invoice_number && (
+                  <th 
+                    style={{ width: `${colWidths.invoice_number || 115}px`, minWidth: `${colWidths.invoice_number || 115}px` }} 
+                    className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold border-r border-surface-200/50 dark:border-surface-700/50 group select-none`}
+                  >
+                    <div className="flex items-center gap-1 h-5">
+                      <button onClick={() => handleSort('invoice_number')} className="flex items-center gap-1 hover:text-brand-600 dark:hover:text-brand-400 font-semibold text-[11px] whitespace-nowrap">
+                        <span>Invoice No.</span>
+                        {sortCol === 'invoice_number' ? (sortDir === 'asc' ? <ArrowUp className="w-3 h-3 text-brand-600" /> : <ArrowDown className="w-3 h-3 text-brand-600" />) : null}
+                      </button>
+                    </div>
+                    <div onMouseDown={(e) => handleResizeMouseDown('invoice_number', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                  </th>
+                )}
+
                 {/* Timeline */}
                 {visibleCols.timeline && (
                   <th 
@@ -2438,6 +3177,7 @@ export default function RenewalsList() {
                     isSelected={selectedIds.includes(row.id)}
                     isAdmin={isAdmin}
                     isSales={isSales}
+                    timelineSteps={timelineSteps}
                     onToggleSelect={handleToggleSelectRow}
                     onNavigate={handleNavigateToRenewal}
                     onToggleStopEmail={handleToggleStopEmail}
@@ -2447,6 +3187,7 @@ export default function RenewalsList() {
                     onEdit={handleEditRow}
                     onDelete={handleDelete}
                     onApproveEdit={handleApproveEdit}
+                    onOpenQuotation={handleOpenQuotation}
                   />
                 ))
               )}
@@ -2820,6 +3561,18 @@ export default function RenewalsList() {
           </div>
         </div>,
         document.body
+      )}
+
+      {quotationModalOpen && (
+        <QuotationSenderModal
+          isOpen={quotationModalOpen}
+          onClose={() => setQuotationModalOpen(false)}
+          initialClientName={quotationClientName}
+          initialRenewal={quotationInitialRenewal}
+          onQuotationSent={() => {
+            fetchRenewals();
+          }}
+        />
       )}
     </div>
   );

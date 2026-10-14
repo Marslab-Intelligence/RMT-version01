@@ -31,3 +31,7 @@ pnpm-debug.log*
 Thumbs.db
 
 scratch/
+backups/
+.playwright-mcp/
+*.orig
+.tts-cache/

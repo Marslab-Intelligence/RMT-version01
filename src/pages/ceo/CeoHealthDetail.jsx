@@ -54,8 +54,8 @@ export default function CeoHealthDetail() {
         title="Corporate Operating Health & Methodology"
         subtitle="Mathematical decomposition, verified statistical weights, and factor attribution explaining company health"
         backTo="/ceo/dashboard"
-        backLabel="Back to Executive Overview"
-        breadcrumbs={['Executive Overview', 'Corporate Health Drivers']}
+        backLabel="Back to Executive Dashboard"
+        breadcrumbs={['Executive Dashboard', 'Corporate Health Drivers']}
         comparisonText="Calculated from active PostgreSQL telemetry"
       />
 

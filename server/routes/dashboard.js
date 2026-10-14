@@ -1,8 +1,16 @@
 import { Router } from 'express';
 import db from '../db.js';
 import { authenticateToken, requireRole } from '../middleware/auth.js';
+import { canViewCostAndMargin } from '../auth/permissions.js';
 import { processRenewals } from '../services/scheduler.js';
 import { buildScopeClause, notificationRoleBuckets } from '../utils/scope.js';
+import {
+  getUserDashboardConfig,
+  saveUserDashboardConfig,
+  generateAiDashboardSuggestion,
+  getFilteredWidgetsForUser,
+  STANDARD_TEMPLATES,
+} from '../services/customDashboardService.js';
 
 const router = Router();
 
@@ -78,8 +86,8 @@ router.get('/stats', authenticateToken, async (req, res) => {
       renewed: renewedCount,
       expired: expiredCount,
       revenue: parseFloat(revenueRes.rows[0].total),
-      profit: parseFloat(profitRes.rows[0].total),
-      loss: parseFloat(lossRes.rows[0].total),
+      profit: canViewCostAndMargin(req.user, req.tenant) ? parseFloat(profitRes.rows[0].total) : null,
+      loss: canViewCostAndMargin(req.user, req.tenant) ? parseFloat(lossRes.rows[0].total) : null,
       upcoming: parseInt(upcomingRes.rows[0].count),
 
       // Phase 2 Actionable Metrics
@@ -263,13 +271,6 @@ router.get('/notification-center', authenticateToken, async (req, res) => {
       ORDER BY renewal_date ASC
     `, p);
 
-    const followupsDueTodayReq = db.query(`
-      SELECT id, unique_id, client_name, service, renewal_date, value, status, 'followup_today' as category
-      FROM renewals
-      WHERE is_deleted = false AND follow_up_status != 'Completed' AND (renewal_confirmation IS NULL OR renewal_confirmation != 'renewed') ${clause}
-      ORDER BY renewal_date ASC
-    `, p);
-
     const clientResponseReq = db.query(`
       SELECT id, unique_id, client_name, service, renewal_date, value, status, renewal_confirmation, 'client_response' as category
       FROM renewals
@@ -291,15 +292,14 @@ router.get('/notification-center', authenticateToken, async (req, res) => {
       ORDER BY value DESC
     `, p);
 
-    const [dueToday, overdue, followupsDueToday, clientResponse, quotePending, paymentPending] = await Promise.all([
-      dueTodayReq, overdueReq, followupsDueTodayReq, clientResponseReq, quotePendingReq, paymentPendingReq
+    const [dueToday, overdue, clientResponse, quotePending, paymentPending] = await Promise.all([
+      dueTodayReq, overdueReq, clientResponseReq, quotePendingReq, paymentPendingReq
     ]);
 
     res.json({
       categories: {
         dueToday: dueToday.rows.length,
         overdue: overdue.rows.length,
-        followupsDueToday: followupsDueToday.rows.length,
         clientResponse: clientResponse.rows.length,
         quotePending: quotePending.rows.length,
         paymentPending: paymentPending.rows.length
@@ -307,7 +307,6 @@ router.get('/notification-center', authenticateToken, async (req, res) => {
       items: {
         dueToday: dueToday.rows,
         overdue: overdue.rows,
-        followupsDueToday: followupsDueToday.rows,
         clientResponse: clientResponse.rows,
         quotePending: quotePending.rows,
         paymentPending: paymentPending.rows
@@ -453,6 +452,72 @@ router.get('/charts/monthly', authenticateToken, async (req, res) => {
   } catch (err) {
     console.error('Monthly chart fetch error:', err);
     res.status(500).json({ error: 'Failed to fetch monthly chart data.' });
+  }
+});
+
+// ── CUSTOM DASHBOARD & INTELLIGENCE LAYER (Strict RBAC Scoped) ───────────────
+// Get current user custom dashboard config, templates & allowed widgets
+router.get('/custom-config', authenticateToken, async (req, res) => {
+  try {
+    const config = await getUserDashboardConfig(req.user, req.tenant);
+    const availableWidgets = getFilteredWidgetsForUser(req.user, req.tenant);
+    res.json({
+      config,
+      availableWidgets,
+      standardTemplates: STANDARD_TEMPLATES,
+    });
+  } catch (err) {
+    console.error('Custom dashboard config fetch error:', err);
+    res.status(500).json({ error: 'Failed to fetch custom dashboard configuration.' });
+  }
+});
+
+// Save or update user custom dashboard config
+router.post('/custom-config', authenticateToken, async (req, res) => {
+  try {
+    const result = await saveUserDashboardConfig(req.user, req.tenant, req.body || {});
+    res.json(result);
+  } catch (err) {
+    console.error('Custom dashboard config save error:', err);
+    res.status(500).json({ error: 'Failed to save custom dashboard configuration.' });
+  }
+});
+
+// Intelligence Layer: generate suggested custom dashboard from natural language English prompt
+router.post('/ai-suggest', authenticateToken, async (req, res) => {
+  try {
+    const { prompt } = req.body || {};
+    if (!prompt || typeof prompt !== 'string' || !prompt.trim()) {
+      return res.status(400).json({ error: 'Please provide a description of the dashboard you would like to build.' });
+    }
+    const suggestion = generateAiDashboardSuggestion({
+      prompt: prompt.trim(),
+      user: req.user,
+      tenant: req.tenant,
+    });
+    res.json(suggestion);
+  } catch (err) {
+    console.error('AI dashboard suggest error:', err);
+    res.status(500).json({ error: 'Failed to generate AI dashboard suggestion.' });
+  }
+});
+
+// Reset user custom dashboard to system default
+router.delete('/custom-config', authenticateToken, async (req, res) => {
+  try {
+    await db.query(
+      `DELETE FROM marslab_schema.user_dashboard_configs WHERE user_id = $1`,
+      [req.user.id]
+    );
+    const defaultConfig = await getUserDashboardConfig(req.user, req.tenant);
+    res.json({
+      success: true,
+      message: 'Dashboard reset to default role layout.',
+      config: defaultConfig,
+    });
+  } catch (err) {
+    console.error('Custom dashboard reset error:', err);
+    res.status(500).json({ error: 'Failed to reset custom dashboard.' });
   }
 });
 

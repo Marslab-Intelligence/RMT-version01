@@ -68,7 +68,8 @@ export function checkEntityOwnership(draftText, renewalRecord) {
   if (!renewalRecord) return { passed: true };
 
   // Match RMT-XXX patterns in draft
-  const rmtMatches = draftText.match(/RMT-\d+/gi) || [];
+  const text = typeof draftText === 'string' ? draftText : '';
+  const rmtMatches = text.match(/RMT-\d+/gi) || [];
   for (const match of rmtMatches) {
     if (renewalRecord.unique_id && match.toUpperCase() !== renewalRecord.unique_id.toUpperCase()) {
       return {

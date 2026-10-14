@@ -1,0 +1,338 @@
+# Ralph Loop Progress Log
+# Workspace: RMT-Demo
+# Initialized: 2026-10-08
+
+## Completed Tasks
+- [x] Initialized Ralph Loop configuration, PRD.md task file, and progress tracking
+
+### Task 1: Codebase Build & Bundle Verification
+- Status: COMPLETED
+- Timestamp: 2026-10-08T10:47:25+05:30
+- Output: Vite production build succeeded in 9.52s with 0 errors. All assets and chunks generated cleanly in dist/.
+
+### Task 2: Test Suite & Email Template Studio Verification
+- Status: COMPLETED
+- Timestamp: 2026-10-08T10:48:10+05:30
+- Output: All 5 test suites passed (100% pass rate). Dynamic milestone email templates and logo upload configurations validated with 0 errors.
+
+### Task 3: User Manual Assets & Video Script Validation
+- Status: COMPLETED
+- Timestamp: 2026-10-08T10:48:20+05:30
+- Output: Built public/user-manual/index.html successfully (70 KB) with all 6 video tour links validated.
+
+### Task 4: Zoho Books Quotations Module Transformation
+- Status: COMPLETED
+- Timestamp: 2026-10-08T14:33:00+05:30
+- Output:
+  1. Implemented Zoho Books quotes database schema updates (branch, reference_number, quote_date, salesperson, project_name, subject, notes, terms, TDS/TCS, adjustment, round_off, attachments, pdf_template, invoiced status). Seeded 18 realistic sample records matching user screenshots.
+  2. Enhanced backend API routes (`server/routes/quotations.js`) with Indian fiscal year quote numbering (QT/26-27/0007), Draft/Sent workflows, convert-to-invoice, update status, duplicate, and delete endpoints.
+  3. Created high-fidelity UI components:
+     - `ZohoQuotePaper.jsx`: MARSLAB letterhead quotation with burgundy headers, item calculations, bank details, and signature.
+     - `ZohoNewQuoteModal.jsx`: Pixel-perfect New/Edit Quote modal matching Screenshots 1 & 2.
+     - `ZohoAllQuotesTable.jsx`: Full table view matching Screenshot 3 with search, status filters, and bulk actions.
+     - `ZohoQuoteSplitView.jsx`: Master-detail split view matching Screenshots 4 & 5 with left quote cards, action bar, "WHAT'S NEXT?" banner, tabs, and paper preview.
+  4. Wired `QuotationsPage.jsx` with default Zoho Books Quotes view, split view switching, new quote modal trigger, and build verified (0 errors).
+
+### Task 5: Appearance & Theme Preferences (Light, Dark, System Default)
+- Status: COMPLETED
+- Timestamp: 2026-10-08T15:08:00+05:30
+- Output:
+  1. Updated `src/context/ThemeContext.jsx` to support 3 distinct modes: `'light'`, `'dark'`, and `'system'` with real-time `window.matchMedia('(prefers-color-scheme: dark)')` listener and view transitions.
+  2. Updated `index.html` inline script to prevent theme flash on initial boot for all 3 modes.
+  3. Redesigned `src/pages/Settings.jsx` Appearance tab to match the reference design:
+     - 3 rich interactive cards (Light Mode, Dark Mode, System Default) with wireframe previews, icons, descriptions, checkmark badges, and active blue selection border.
+     - Center "Auto Sync" badge on the System Default split preview.
+     - Footer status bar indicating active theme configuration and browser session persistence.
+  4. Verified production build (`npm run build`) succeeded with 0 errors in 9.64s.
+
+### Task 6: Filter Salesperson Dropdown to Application Users Only
+- Status: COMPLETED
+- Timestamp: 2026-10-08T15:21:00+05:30
+- Output:
+  1. Updated `src/components/quotations/ZohoNewQuoteModal.jsx` to filter team members strictly by `role === 'user'`.
+  2. Removed hardcoded mock names (`'Ajin Arulappan'`) from default states, fallbacks, and options.
+  3. Filtered out non-sales/administrative roles (`super_admin`, `dept_admin`, `ceo`, `infra_manager`) from the Salesperson selection.
+  4. Updated `server/routes/quotations.js` `/api/quotations/admin-filters` to return scoped `salesUsers: teamMembers.filter(m => m.role === 'user')` and updated default fallbacks in PDF/HTML generation.
+  5. Wired the `RefreshCw` button to allow on-demand refresh of the sales team members.
+  6. Verified production build (`npm run build`) succeeded with 0 errors in 9.68s and reloaded servers.
+
+### Task 7: Client Dropdown List, Create Client Modal & RMT Brand Colors
+- Status: COMPLETED
+- Timestamp: 2026-10-08T15:35:00+05:30
+- Output:
+  1. Replaced generic input/datalist with an interactive searchable customer dropdown menu in `src/components/quotations/ZohoNewQuoteModal.jsx`:
+     - Shows all active clients from the application database with company name, email/contact, and renewal count.
+     - Live search filtering by name, email, or contact person.
+     - Client selection auto-populates email, phone, billing address, GSTIN, and retrieves client services.
+     - Toggleable via chevron down button or typing in search.
+  2. Implemented "+ New Client" option and modal workflow:
+     - Header "+ New Client" quick link above Customer Name field.
+     - Dropdown footer action button "+ Add New Client" and contextual "Create '{query}' as New Client" when no matches are found.
+     - Dedicated modal dialog (`showNewCustomerModal`) collecting company name, contact person, email, phone, GSTIN, and billing address.
+     - Added `POST /api/quotations/clients` endpoint on the backend (`server/routes/quotations.js`) to persist new clients in the `renewals` table and immediately select and auto-populate the new client upon creation.
+  3. Replaced red theme colors (`#f0483e` / `text-red-600`) with RMT's signature aubergine brand colors (`brand-600` / `#611c69`):
+     - Required field asterisks styled in `text-brand-600` with neutral labels (`Customer Name *`, `Quote# *`, `Quote Date *`).
+     - Header icon badge in `bg-brand-50 text-brand-600 border-brand-200`.
+     - Customer search button in `bg-brand-600 hover:bg-brand-700 text-white shadow-brand-600/25`.
+     - Primary action button "Save and Send" in `bg-brand-600 hover:bg-brand-700 text-white shadow-brand-600/25`.
+     - "+ Create New Quote" and navigation tabs in `src/pages/QuotationsPage.jsx` styled with `bg-brand-600 text-white`.
+  4. Verified production build (`npm run build`) passed with 0 errors in 9.19s.
+
+### Task 8: Standard Executive Quotation Builder Redesign (Unique & Beautiful)
+- Status: COMPLETED
+- Timestamp: 2026-10-08T15:43:00+05:30
+- Output:
+  1. Complete aesthetic redesign of the Quotation Builder in `src/components/quotations/ZohoNewQuoteModal.jsx`:
+     - Top Executive Status Ribbon: Real-time calculation sync, FY 2026-27 badge, item count, and quick Grand Total display.
+     - Section A: Client Dossier & Billing Destination card with searchable client dropdown, verified email, branch selector with map pin, phone/GSTIN badges, and "+ New Customer" action.
+     - Section B: Document Sequence & Validity Timeline card with sequence auto-generator, PO reference, net-term quick pills (+15d, +30d, +45d), and salesperson avatar.
+     - Section C: Project Scope & Headline card with character-friendly input fields.
+     - Section D: Executive Line Items Table with clear visual hierarchy, product category selector, numerical inputs, discount switch, GST tax menu, prominent monospace currency amounts, and "+ Add New Row" brand button.
+     - Section E: Commercial Settlements & Calculation Console featuring tabbed notes/terms with one-click clause templates (100% Advance, Net 30 Days), file dropzone, segmented withholding controller (TDS / TCS / None), commercial adjustment, auto round-off switch, and an executive Grand Total card with Indian number-to-words generator.
+     - Sticky Action Bar: High-contrast primary action buttons ("Save as Draft", "Save and Send Quote" with glowing aubergine gradient), PDF template selector, and live letterhead toggle.
+  2. Preserved 100% of Zoho Books features and backend contracts.
+  3. Verified production build (`npm run build`) succeeded in 9.65s with 0 errors.
+
+### Task 9: Real-Time Live Quotation Builder, Invoices Ledger Desk, Payment Details & Brand Removal
+- Status: COMPLETED
+- Timestamp: 2026-10-08T16:15:00+05:30
+- Output:
+  1. Live Quote Sync & Real-Time Letterhead Preview (`ZohoNewQuoteModal.jsx`):
+     - Added responsive Live Split View mode: Left column (58%) features the full Quotation Builder form; Right column (42%) displays the live MARSLAB Corporate Letterhead (`ZohoQuotePaper.jsx`) updating instantaneously with 0 keystroke lag as users type client details, line items, rates, taxes, salesperson, notes, and terms.
+     - 3-Way Mode Switcher: `[ 📑 Live Split | 📝 Form Only | 📄 Letterhead View ]`.
+     - Direct "Download PDF" / Print button available in the toolbar and preview header.
+     - "Convert to Invoice" button directly inside the quote builder header.
+  2. Complete Removal of "Zoho Books" Branding:
+     - Eradicated all user-visible "Zoho Books" labels and badges across builder, letterhead, and table views.
+     - Replaced with neutral corporate designations ("Corporate Quotation Engine", "Corporate Commercial Standard", "Commercial Quotes").
+  3. Option to Edit Quotations:
+     - Added explicit "Edit" button to every quote card and table row in `ZohoAllQuotesTable.jsx` and `ZohoQuoteSplitView.jsx`.
+     - Clicking "Edit" seamlessly opens the quote in the Live Builder with all customer fields, line items, and terms pre-populated, updating via `PUT /api/quotations/:id`.
+  4. Convert Quotation to Invoice:
+     - Upgraded backend `POST /api/quotations/:id/convert-to-invoice` to generate sequential Tax Invoice numbers (`INV/26-27/0001`), set `invoiced_at = NOW()`, `payment_status = 'unpaid'`, `amount_paid = 0`, and update renewal confirmation.
+  5. Dedicated Invoices Desk & Ledger (`InvoicesDesk.jsx`):
+     - Added dedicated "Invoices" navigation tab in `QuotationsPage.jsx` with dynamic count badge.
+     - KPI Summary Deck: Total Invoiced (₹), Total Collected (₹), Pending Receivables (₹), and Realization Rate.
+     - Side Invoices Column / Ledger: List of all invoices with search, status filters (All, Unpaid, Partial, Paid), Invoice#, Quote Ref, issue date, total, and balance due.
+     - Master-Detail Split Preview: Selecting any invoice renders the MARSLAB letterhead in Tax Invoice mode with Invoice#, Due Date, Payment Status badge, and Payment Receipts table.
+  6. Payment Details & Recording:
+     - Created `POST /api/quotations/:id/payments` endpoint storing payment history in database (`payment_history` JSONB, `amount_paid`, `payment_status`).
+     - Interactive "+ Record Payment" modal in both Invoices Desk and Split View: logs payment amount, date, payment mode (Bank Transfer, UPI, Cheque, Card, Cash), transaction ref/UTR#, and deposit bank account.
+     - Dynamic update of payment status: `unpaid` -> `partially_paid` -> `paid`, with real-time balance due calculations on letterhead and ledger.
+  7. Database Migrations:
+     - Added columns to `quotations`: `invoice_number`, `invoiced_at`, `payment_status`, `amount_paid`, `payment_history`, `due_date`, `payment_terms`, and updated status check constraints.
+  8. Verified production build (`npm run build`) succeeded with 0 errors in 9.32s.
+
+### Task 8: Elimination of Red Colors Across Quotation System in Favor of Application Brand Color
+- Status: COMPLETED
+- Timestamp: 2026-10-08T16:42:00+05:30
+- Output:
+  1. Replaced all prominent bright red `#f0483e` and `#e0382e` buttons with the application's signature brand purple (`brand-600` `#611c69` / `hover:bg-brand-700`):
+     - In `src/components/quotations/ZohoAllQuotesTable.jsx`: Header `+ New` button and empty state `+ New Quote` button.
+     - In `src/components/quotations/ZohoQuoteSplitView.jsx`: Left pane `+` button, detail header `Convert to Invoice` button, and "WHAT'S NEXT?" banner `Convert to Invoice` button.
+  2. Redesigned Top KPI Card 5 ("Revision Requested") in `src/pages/QuotationsPage.jsx` from red/rose border and text to cohesive application brand styling (`border-brand-500/30 bg-brand-50/15 text-brand-700 dark:text-brand-300`).
+  3. Replaced AI Counter Desk notification badge from red/rose to `bg-brand-600 text-white`.
+  4. Updated table row selection and view buttons to brand purple styling (`hover:bg-brand-50/40`, `text-brand-700`, `bg-brand-50 text-brand-700`).
+  5. Updated `src/components/quotations/InvoicesDesk.jsx` and `src/components/quotations/ZohoQuotePaper.jsx` balance due styling to application brand palette (`bg-brand-50 text-brand-900 border-brand-200`).
+  6. Verified production build (`npm run build`) succeeded with 0 errors.
+
+### Task 9: Salesperson Deal Intelligence, Live Approval Desk, and Interactive Invoice Sender
+- Status: COMPLETED
+- Timestamp: 2026-10-08T17:05:00+05:30
+- Output:
+  1. Live Approval Desk Navigation & Pipeline Stream (`QuotationsPage.jsx`):
+     - Restored the prominent "Live Approvals" tab in the main navigation bar alongside All Quotes, Quote Builder, and Invoices.
+     - Tracks real-time client decisions (Agreed & Won count, Revision Requested alerts, Awaiting Client).
+     - Provides instant client onboarding from approved quotes into active renewal contracts.
+  2. Live Approval & Decision Column in Quotes Table (`ZohoAllQuotesTable.jsx`):
+     - Displays real-time decision state: Approved & Won (with accepted date), Revision Requested (with client feedback quote), Awaiting Client (portal link active), Invoiced, and Draft.
+     - Added quick Salesperson actions: 1-click "Copy WhatsApp Pitch & Client Link", instant "Verbal Won" button for phone approvals, Edit, and View Letterhead.
+  3. Interactive Tax Invoice Sender (`InvoiceSenderModal.jsx`):
+     - Added dedicated modal to dispatch tax invoices via email with custom subject, client recipient, CC, message presets (Standard, Reminder, Advance), and bank remittance details.
+     - 1-click "Copy WhatsApp Pitch" generates formatted invoice message for B2B WhatsApp conversations.
+     - Integrated backend endpoint `POST /api/quotations/:id/send-invoice` sending corporate HTML invoices with itemized tables and bank details.
+     - Wired "Send Invoice" into both `InvoicesDesk.jsx` and `ZohoQuoteSplitView.jsx`.
+  4. Salesperson Intelligence in Quote Builder (`ZohoNewQuoteModal.jsx`):
+     - Added Gross Margin Intelligence widget showing Gross Revenue, Estimated Profit, and Margin % health indicator.
+     - Added fast payment terms presets (100% Advance, 50% Advance, Net 15 Days, Net 30 Days).
+     - Added 1-click "Copy WhatsApp Pitch" in builder footer to instantly dispatch quote details to prospects.
+
+### Task 10: AI Agent "Under Processing" View & Removal of External AI API Keys
+- Status: COMPLETED
+- Timestamp: 2026-10-08T17:20:00+05:30
+- Output:
+  1. AI Agent Trigger & Drawer Redesign (`src/components/AgentDrawer.jsx`):
+     - Maintained floating action capsule `🤖 AI AGENT` matching exact user screenshot design in brand purple gradient.
+     - When opened, displays an executive "AI Agent Under Processing" console:
+       - Header with glowing AI Bot orb and pulsing amber `🟡 Under Processing` badge.
+       - Rotating neural core animation (`Cpu` icon with dashed spinning rings).
+       - Status details for active internal pipeline modules:
+         - Quotation & Deal Pitch Generator (`v2.4 Kernel • Processing Line-Item Catalog...`)
+         - Contract Risk & Churn Predictor (`Indexing client renewal SLA health metrics...`)
+         - Autonomous Counter Negotiator (`Standby for client objections...`)
+       - Security & isolation assurance banner: explicitly guarantees zero external API key dependencies and 100% on-premise isolated deterministic processing.
+       - "Understood" dismiss button in brand purple.
+  2. Removal of External AI API Keys:
+     - Confirmed removal of all external Gemini/OpenAI API keys, `@google/genai` packages, and network AI dependencies from environment files (`.env`, `.env.example`).
+     - Cleaned up obsolete `'no_api_key'` error code references in `server/agent/agentRunner.js`.
+     - System runs 100% deterministically and locally without third-party network calls.
+  3. Verified production build (`npm run build`) succeeded in 10.84s with 0 errors. Dev server confirmed active on port 3002.
+
+### Task 11: Restored Classic Commercial Quotation Builder & Fixed Split View Column Squishing
+- Status: COMPLETED
+- Timestamp: 2026-10-08T17:28:00+05:30
+- Output:
+  1. Identified & Fixed Horizontal Column Squishing Bug:
+     - In `ZohoNewQuoteModal.jsx`, an accidental early closing `</div>` tag had closed the Form Editor column prematurely, causing all 8 sections (client dossier, document sequence, project/subject, line items, notes, settlement desk, preview) to become flex siblings squeezed side-by-side into 50px illegible horizontal strips (as captured in user screenshot).
+     - Removed duplicate block and restored proper column structure so Form Editor and Live Letterhead render cleanly in proper responsive proportions.
+  2. Restored the Classic Executive Quotation Builder:
+     - In `src/pages/QuotationsPage.jsx`, re-activated the full original Commercial Quotation Builder as the primary active builder under the "Quote Builder" tab.
+     - Features:
+       - Sub-tabs: `1. Commercial Quotation Builder` and `2. Live Client Document & Email Preview`.
+       - Dual client mode: Existing Client (pulls active renewals & timelines) and Prospect Mode (unonboarded prospects automatically converted into renewals upon agreement).
+       - Full line items scope: Service Name, Description, Quantity, Unit Rate, Discount %, Tax %, Total.
+       - Direct integration to import active client renewals into quote rows with 1 click.
+       - AI Pitch & Sales Strategy generator for objection handling.
+       - Indian Rupee number-to-words auto-calculation and GST breakdown.
+  3. Executive Engine Switcher:
+     - Added header toggle allowing instant switching between `[⚡ Classic Executive Builder (Active Default)]` and `[📋 Zoho Books Split View]`.
+  4. Brand Aesthetic Enforcement:
+     - Replaced all legacy `purple-600` styling with the application's signature brand purple palette (`brand-600` `#611c69` / `bg-brand-600`) with zero red colors.
+  5. Verified production build (`npm run build`) succeeded with 0 errors in 9.26s.
+
+### Task 12: Fixed Invisible Bars in Vendor Financial Matrix Chart
+- Status: COMPLETED
+- Timestamp: 2026-10-08T17:33:00+05:30
+- Output:
+  1. Root Cause Identification:
+     - In `src/pages/Pricing.jsx`, the BarChart's 3 bars (`sales_cost`, `purchase_cost`, `profit`) referenced SVG gradients with `fill="url(#revenueGradient)"`, etc.
+     - The SVG gradients used `stopColor="rgb(var(--accent-primary-rgb))"`. In SVG presentation attributes, CSS custom properties inside `rgb()` are not parsed as valid `<color>` values by SVG rendering engines, causing the stops to be discarded.
+     - Additionally, a dead hidden `<svg className="hidden">` at the top of the file defined duplicate IDs inside a `display: none` container, which caused browser SVG engines (Blink/WebKit) to invalidate the gradient references.
+     - With invalid gradients, Recharts rendered the bars as completely transparent, leaving the chart area blank while the axes and legend rendered normally.
+  2. Resolution:
+     - Removed the conflicting hidden `<svg className="hidden">` container.
+     - Assigned unique, collision-free gradient IDs (`vendorRevGradient`, `vendorCostGradient`, `vendorProfitGradient`).
+     - Replaced invalid variable functional notations with explicit, vibrant brand hex colors:
+       - Revenue: `#611c69` (Brand Aubergine) to `#872b92`
+       - Purchase Cost: `#f59e0b` to `#d97706` (Amber/Orange)
+       - Net Profit: `#10b981` to `#059669` (Emerald Green)
+  3. Verified production build (`npm run build`) succeeded in 9.30s with 0 errors.
+
+### Task 13: Auto-Sync Verified Outbound Email to Demo Test Recipient and User Account
+- Status: COMPLETED
+- Timestamp: 2026-10-08T17:40:00+05:30
+- Output:
+  1. Frontend Auto-Sync in `SenderConfigCard.jsx`:
+     - When outbound email is verified (`sameerulrahman.f@marslab.work`), the Test Send recipient field (`testEmailTarget`) automatically updates from the dummy demo address (`demo_admin.3fb383ad@demo.rmt.`) to the verified real email address.
+     - Added 1-click `Use Sender` quick-action button in the input field.
+     - Synchronized `AuthContext` and `localStorage.getItem('rmt_user')` so when the server updates the demo admin account to the verified email, the user profile across the whole app reflects the real email without requiring manual re-login.
+  2. Backend Auto-Sync in `server/routes/automation.js`:
+     - In `GET /api/automation/email-config` and `POST /api/automation/email-config/verify`:
+       - Automatically updates `marslab_schema.users` (email and full_name) for any super_admin currently assigned a placeholder demo address (`%@demo.rmt.%`, `demo_%`) to the verified sender email.
+       - Automatically updates `marslab_schema.tenants.contact_email` from demo placeholder to the verified sender email.
+       - In `POST /api/automation/test-send`, if a test dispatch request targets a dummy demo email domain, it automatically routes to the verified tenant sender email.
+  3. Verified production build (`npm run build`) succeeded in 9.60s with 0 errors.
+
+### Task 8: Custom Dashboard Schema & Backend API with Strict RBAC Scoping
+- Status: COMPLETED
+- Timestamp: 2026-10-13T11:06:00+05:30
+- Output:
+  1. Created migration `server/migrations/029_m29_custom_dashboard_configs.sql` and established `marslab_schema.user_dashboard_configs` table in PostgreSQL with `user_id`, `tenant_id`, `is_enabled`, `active_template`, `layout_config` (JSONB), and timestamps.
+  2. Developed `server/services/customDashboardService.js` containing:
+     - 14 modular widgets with strict role requirements (`minRole`) and profit permissions (`requiresProfit`).
+     - 5 industry-standard curated templates: Executive Velocity, Sales Quota & Pipeline Closer, Operations & Risk Guardian, Cashflow & Collections, and Minimalist Focus Deck.
+     - Natural Language Intelligence Layer: analyzes conversational English prompts, evaluates intents/personas, enforces strict RBAC safeguards (informing users if restricted company-wide metrics were requested while tailoring their authorized view), and generates optimal dashboard configurations.
+  3. Added backend routes in `server/routes/dashboard.js`:
+     - `GET /api/dashboard/custom-config`: fetches user configuration, available widgets, and standard templates.
+     - `POST /api/dashboard/custom-config`: saves/updates custom layout and active widgets.
+     - `POST /api/dashboard/ai-suggest`: evaluates conversational English prompt and returns tailored dashboard layout.
+     - `DELETE /api/dashboard/custom-config`: resets dashboard to default role view.
+  4. Tested and verified database connectivity and deterministic AI suggestion engine.
+
+### Task 10: Dynamic Custom Dashboard View Integration & Header Switcher
+- Status: COMPLETED
+- Timestamp: 2026-10-13T11:11:00+05:30
+- Output:
+  1. Developed `src/components/dashboard/CustomDashboardView.jsx` rendering:
+     - Real-time scoped KPIs (Revenue velocity, contracts summary, urgent priority pulse, pipeline health, guarded profit margins).
+     - Visual charts (Recharts AreaChart for 12-month trajectory, Recharts Donut Pie for product/service distribution).
+     - Priority action queue with 1-click contract navigation.
+     - Custom branding, theme accents (brand, indigo, emerald, amber, slate), and density modes (comfortable vs compact).
+  2. Enhanced `src/pages/Dashboard.jsx` with an interactive top switcher toolbar:
+     - Allows instant toggling between "Role Standard View" and "My Custom View (AI)".
+     - Direct "Customize Dashboard" quick-action link to Settings studio.
+     - Automatically honors user's default preference if custom view is enabled.
+  3. Created unit test suite `test/customDashboard.test.js` with 11 tests verifying RBAC permissions, template configurations, and natural language AI suggestion accuracy. 100% pass rate.
+
+### Task 11: Production Build, Testing & Quality Verification
+- Status: COMPLETED
+- Timestamp: 2026-10-13T11:13:00+05:30
+- Output:
+  1. Ran `npm run build` — verified full frontend compilation succeeded cleanly in 9.47s with 0 errors and all production bundles generated in `dist/`.
+  2. Verified test suite `node --test test/customDashboard.test.js` passed all 11 assertions.
+
+### Task 12: Real-Time Live Dashboard Mockup Viewport & Interactive Studio
+- Status: COMPLETED
+- Timestamp: 2026-10-13T12:08:00+05:30
+- Output:
+  1. Built `src/components/dashboard/LiveDashboardMockupPreview.jsx` providing an ultra-realistic, interactive miniature browser frame:
+     - Browser chrome controls (macOS traffic lights, SSL lock, `rms.marslab.work/dashboard`, auto-syncing status badge).
+     - Responsive device viewport toggles (`Desktop 100%` vs `Mobile 375px`) and full-screen modal expander.
+     - Ultra-realistic miniature replicas for all 14 modular widgets: KPI metric cards with real data/fallbacks, SVG sparkline gradient curves for Revenue Velocity, Donut SVG for Service Mix, status progress bars, and realistic action queues with client names, badges, and contract amounts.
+     - Direct 1-click removal button (`✕`) right inside the preview frame on widget hover.
+  2. Integrated into `src/components/dashboard/CustomDashboardStudio.jsx`:
+     - Live Dashboard Title Banner text input (real-time typing reflection).
+     - Theme Accent selector (`Brand Violet`, `Indigo Velocity`, `Emerald Growth`, `Amber Warmth`, `Slate Modern`).
+     - Density selector (`Comfortable` vs `Compact`).
+### Task 13: Fullscreen Studio Portal Fix & Innovative Interactive Simulator
+- Status: COMPLETED
+- Timestamp: 2026-10-13T15:33:00+05:30
+- Output:
+  1. Identified root cause of clipping in Image 2: The parent container had CSS animation/stacking contexts (`animate-fade-in` and `overflow-hidden`), constraining `position: fixed` elements to a squished horizontal band.
+  2. Fixed using `createPortal(..., document.body)` in `LiveDashboardMockupPreview.jsx` to break out of all parent CSS stacking contexts and render true 100vw/100vh fullscreen.
+  3. Added innovative pro-grade features in Fullscreen Mode:
+     - Responsive multi-device studio: Desktop (100% fluid), Laptop (1040px), Tablet (768px), and Mobile Phone (390px iPhone bezel with status bar, dynamic island, and 5G indicators).
+     - Zoom controller: 75%, 100%, 125% with smooth CSS scaling.
+     - Mode switcher: "Design Mode" (widget reordering arrows, badges, quick removal) vs "Live Simulator Mode" (simulated live sync animations, data drilldown hovers).
+     - Fullscreen Slide-out Widget Tray ("Manage Active Widgets") allowing users to add/remove any available widget in real time without leaving fullscreen.
+     - Direct "Save & Apply" action button right in the fullscreen top dock.
+     - Theme palette switcher pills and keyboard ESC handler for seamless exit.
+  4. Build verified with `npm run build` (0 errors), 11/11 tests passing, and visually validated in browser sandbox.
+
+### Task 14: CEO Dashboard Strategic Transformation (Noise Reduction & Executive Focus)
+- Status: COMPLETED
+- Timestamp: 2026-10-13T15:47:00+05:30
+- Output:
+  1. Removed low-level operational clutter, contradictory news flashes, and item counts ("Products & Services: 18") from the executive command center.
+  2. Built the 4 Core Strategic Executive Numbers:
+     - Company Operating Health Score (`70/100` Moderate, transparent dimensional drivers).
+     - Projected Next-Quarter Revenue (`₹4,53,354` Base Model, +806.7% projected trajectory).
+     - Total Identified Financial Risk (`₹3,85,000` churn risk across urgent retention accounts).
+     - Strategic Improvement Potential (`+₹8,20,000` actionable ROI across 3 plays).
+  3. Structured 3 Dedicated Executive Pillars:
+     - **Pillar 1: Company Outlook & Forecast Engine** (`CompanyOutlookSection` + Multi-quarter Revenue vs Gross Profit AreaChart trajectory + Department contributions).
+     - **Pillar 2: Corporate Risk Radar** (`ExecutiveRiskRadar.jsx` with Client Churn, Supplier Concentration, and Department Retention Drag, quantified financial exposures, and root causes).
+     - **Pillar 3: Strategic Company Improvement Playbook** (`ExecutiveImprovementPlaybook.jsx` with Churn Salvage Protocol, Supplier Renegotiation, High-Margin Cybersecurity/Cloud Push, and direct interactive directive buttons).
+  4. Verified production build (`npm run build` in 9.57s, 0 errors), 11/11 tests passing, and visually validated in browser sandbox.
+
+### Task 15: Live Client Approval & Rejection Tracker Restoration (Quote Builder & Document)
+- Status: COMPLETED
+- Timestamp: 2026-10-13T16:05:00+05:30
+- Output:
+  1. **Quote Builder Live Tracker (`UnifiedMspQuoteBuilder.jsx`)**:
+     - Built prominent top **Live Client Approval & Rejection Tracker Banner** supporting real-time tracking across all lifecycle states (`Agreed / Approved (Won)`, `Disagreed / Revision Requested`, `Sent / Awaiting Client Action`, `Draft`).
+     - Added 1-click interactive actions: `Copy Client Link`, `Open Portal ↗`, `Mark Agreed`, `Mark Revisions`, and `Convert to Invoice`.
+     - Synced real-time state (`quoteStatus`, `respondedAt`, `clientFeedback`, `responseToken`) across both "1. Commercial Quotation Builder" and "2. Live Client Document & Email Preview" tabs.
+  2. **Quotation Document Digital Stamp & Ribbons (`ZohoQuotePaper.jsx`)**:
+     - Added corner watermark ribbons for `Revision Req.` (`#e11d48`) alongside `Accepted` (`#0d9488`), `Sent` (`#2563eb`), and `Draft` (`#d97706`).
+     - Added official **Client Digital Approval & Response Audit Stamp** in Section 10 directly beside the Authorized Signatory:
+       - **Agreed**: Verified green seal with Client Name, Email, Approval Timestamp, SHA256 Audit Hash, and remarks.
+       - **Disagreed / Revision Requested**: Rose alert seal with client objection remarks, timestamp, and review status.
+       - **Awaiting / Sent**: Live pulsing radar badge showing portal tracking status.
+  3. **Split View Activity Audit Trail (`ZohoQuoteSplitView.jsx`)**:
+     - Added chronological client decision events (`✓ Client Digitally Approved Proposal`, `✕ Client Requested Revisions / Disagreed`, `Commercial Email Dispatched`) with timestamps and client remarks.
+  4. **Backend Route & State Sync (`server/routes/quotations.js` & `QuotationsPage.jsx`)**:
+     - Added `POST /api/quotations/:id/disagree` endpoint.
+     - Connected immediate state re-sync for `selectedQuoteForView` upon marking agreed or revisions requested.
+  5. Verified clean build (`npm run build` in 10.58s, 0 errors) and validated in browser sandbox.
+

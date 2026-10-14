@@ -55,8 +55,8 @@ export default function CeoRiskAttention() {
         title="Leadership Attention & Risk Register"
         subtitle="Measurable anomalies, expired contracts, high-dependency suppliers, and performance variance requiring executive oversight"
         backTo="/ceo/dashboard"
-        backLabel="Back to Executive Overview"
-        breadcrumbs={['Executive Overview', 'Risk & Attention']}
+        backLabel="Back to Executive Dashboard"
+        breadcrumbs={['Executive Dashboard', 'Risk & Attention']}
       />
 
       {/* Top Risk KPIs */}

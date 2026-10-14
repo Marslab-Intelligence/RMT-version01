@@ -44,26 +44,11 @@ const escapeHtml = (value) => {
     .replace(/'/g, '&#39;');
 };
 
-// Loader helper for Leaflet.js CDN
-const loadLeaflet = () => {
-  return new Promise((resolve) => {
-    if (window.L) {
-      resolve(window.L);
-      return;
-    }
-    const link = document.createElement('link');
-    link.rel = 'stylesheet';
-    link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
-    link.crossOrigin = '';
-    document.head.appendChild(link);
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
 
-    const script = document.createElement('script');
-    script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
-    script.crossOrigin = '';
-    script.onload = () => resolve(window.L);
-    document.head.appendChild(script);
-  });
-};
+// Local self-hosted Leaflet loader (fixes D-22 runtime CDN dependency)
+const loadLeaflet = () => Promise.resolve(L);
 
 export default function Visits() {
   const { user, token } = useAuth();
@@ -655,7 +640,7 @@ function CSTVisitModule({ token, user }) {
         <div className="card p-6 border-t-2 border-brand-500">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-lg font-bold text-surface-900 dark:text-white flex items-center gap-2">
-              <MapPin className="w-5 h-5 text-brand-500" /> Client Visit Tracking
+              <MapPin className="w-5 h-5 text-brand-500" /> {user?.role === 'super_admin' ? 'Field Operations' : 'Field Visits'}
             </h2>
             <div className="flex items-center gap-2">
               <span className={`flex items-center gap-1 text-xs px-2 py-0.5 rounded-full font-semibold ${

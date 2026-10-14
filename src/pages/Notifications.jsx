@@ -32,7 +32,6 @@ export default function Notifications() {
     categories: {
       dueToday: 0,
       overdue: 0,
-      followupsDueToday: 0,
       clientResponse: 0,
       quotePending: 0,
       paymentPending: 0
@@ -40,14 +39,13 @@ export default function Notifications() {
     items: {
       dueToday: [],
       overdue: [],
-      followupsDueToday: [],
       clientResponse: [],
       quotePending: [],
       paymentPending: []
     }
   });
   const [loading, setLoading] = useState(true);
-  const [activeCategory, setActiveCategory] = useState('all'); // 'all', 'dueToday', 'overdue', 'followupsDueToday', 'clientResponse', 'quotePending', 'paymentPending'
+  const [activeCategory, setActiveCategory] = useState('all'); // 'all', 'dueToday', 'overdue', 'clientResponse', 'quotePending', 'paymentPending'
   const [activeTab, setActiveTab] = useState('tasks'); // 'tasks', 'logs'
   const [filter, setFilter] = useState('all'); // 'all', 'unread', 'read'
   const [searchQuery, setSearchQuery] = useState('');
@@ -160,7 +158,6 @@ export default function Notifications() {
       list = [
         ...items.dueToday,
         ...items.overdue,
-        ...items.followupsDueToday,
         ...items.clientResponse,
         ...items.quotePending,
         ...items.paymentPending
@@ -229,14 +226,6 @@ export default function Notifications() {
       icon: AlertTriangle,
       color: 'from-rose-500/20 to-red-500/10 text-rose-600 dark:text-rose-400 border-rose-500/30',
       badgeBg: 'bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-300'
-    },
-    {
-      id: 'followupsDueToday',
-      title: 'Follow-ups Due Today',
-      count: centerData.categories.followupsDueToday,
-      icon: Calendar,
-      color: 'from-blue-500/20 to-cyan-500/10 text-blue-600 dark:text-blue-400 border-blue-500/30',
-      badgeBg: 'bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300'
     },
     {
       id: 'clientResponse',

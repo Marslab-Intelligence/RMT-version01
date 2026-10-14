@@ -7,9 +7,15 @@ import { sendCliqNotification } from '../services/cliqService.js';
 import { sendEmail } from '../services/emailService.js';
 import { renewalExpiredAdminEmail } from '../templates/emailTemplates.js';
 import jwt from 'jsonwebtoken';
-import { registerClient, broadcastEvent } from '../services/realtime.js';
+import { registerClient, broadcastEvent, createRealtimeTicket } from '../services/realtime.js';
 import { assertRecordVisible, fetchAndCheckScope, filterIdsByScope, buildScopeClause, isAdminLike } from '../utils/scope.js';
+import { sanitizeRenewalForUser, sanitizeRenewalsList } from '../auth/permissions.js';
 import { intelligenceCache } from '../services/intelligence/intelligenceCache.js';
+import { computeRenewalFinancials, normalizePlanPeriod } from '../utils/financials.js';
+import { getNextRenewalId, getNextRenewalIdsBatch } from '../utils/idGenerator.js';
+import { verifyOptOutToken } from '../utils/optOutToken.js';
+import { assertWithinPlan, incrementUsage } from '../services/planService.js';
+import { createZip } from '../utils/zipHelper.js';
 
 // SECURITY: Escape HTML entities to prevent XSS in user-generated content
 function escapeHtml(str) {
@@ -50,7 +56,8 @@ async function filterIdsByOwnership(ids, req) {
  * Resolves the department_id/category_id a NEW renewal should be created
  * under, based on the creator's role — never trusts a client-supplied
  * department/category outside what the creator is actually scoped to:
- *   - 'user': forced to their own department/category (client input ignored).
+ *   - 'user': forced to their own department; they choose/add the service
+ *     (category_id in the body) which must belong to that department.
  *   - 'dept_admin': forced to their own department; category_id must be
  *     supplied in the body and must actually belong to that department.
  *   - 'super_admin': both must be supplied in the body; category_id is
@@ -60,17 +67,7 @@ async function filterIdsByOwnership(ids, req) {
  */
 async function resolveScopeForCreate(req, res, bodyDepartmentId, bodyCategoryId) {
   const user = req.user;
-  if (user.role === 'user') {
-    const department_id = user.departmentId || parseInt(bodyDepartmentId, 10);
-    const category_id = user.categoryId || parseInt(bodyCategoryId, 10);
-    if (!department_id || !category_id) {
-      res.status(400).json({ error: 'Department and Service (category) are required.' });
-      return null;
-    }
-    return { department_id, category_id };
-  }
-
-  let department_id = user.role === 'dept_admin' ? user.departmentId : parseInt(bodyDepartmentId, 10);
+  let department_id = (user.role === 'dept_admin' || user.role === 'user') ? user.departmentId : parseInt(bodyDepartmentId, 10);
   const category_id = parseInt(bodyCategoryId, 10);
 
   if (!department_id || !category_id) {
@@ -101,6 +98,12 @@ router.use((req, res, next) => {
     });
   }
   next();
+});
+
+// Issue a 60-second one-time ticket for SSE connection (avoids JWT in query params)
+router.post('/events/ticket', authenticateToken, (req, res) => {
+  const ticket = createRealtimeTicket(req.user);
+  res.json({ ticket });
 });
 
 // Real-time Event Stream for live UI updates
@@ -165,7 +168,7 @@ router.get('/', authenticateToken, async (req, res) => {
     // every 15 minutes in server/services/scheduler.js's processRenewals() —
     // removed here as pure redundancy, not a behavior change.
 
-    const { search, status, sort, order, page = 1, limit = 50, dateRange, valueRange, renewalConfirmation, clientName, serviceName, invoiceStatus, paymentStatus, quotesSent, pendingFollowup } = req.query;
+    const { search, status, sort, order, page = 1, limit = 50, dateRange, valueRange, renewalConfirmation, clientName, serviceName, vendor, invoiceStatus, paymentStatus, quotesSent, pendingFollowup } = req.query;
     let query = 'SELECT * FROM renewals WHERE 1=1';
     const params = [];
     let paramIndex = 1;
@@ -226,6 +229,14 @@ router.get('/', authenticateToken, async (req, res) => {
           return `service ILIKE $${paramIndex++}`;
         });
         query += ` AND (${serviceConditions.join(' OR ')})`;
+      }
+    }
+
+    if (vendor && vendor !== 'all' && vendor.trim() !== '') {
+      const vendors = vendor.split(',').map(v => v.trim().toLowerCase()).filter(Boolean);
+      if (vendors.length > 0) {
+        query += ` AND LOWER(TRIM(vendor)) = ANY($${paramIndex++})`;
+        params.push(vendors);
       }
     }
 
@@ -390,7 +401,7 @@ router.get('/', authenticateToken, async (req, res) => {
     // department; user is scoped to their category AND their own
     // owner/assignment (see server/utils/scope.js for why both).
     {
-      const { clause, params: scopeParams } = buildScopeClause(req.user, paramIndex);
+      const { clause, params: scopeParams } = buildScopeClause(req.user, paramIndex, '', req.tenant);
       query += clause;
       params.push(...scopeParams);
       paramIndex += scopeParams.length;
@@ -450,7 +461,7 @@ router.get('/', authenticateToken, async (req, res) => {
     });
 
     res.json({
-      data: enriched,
+      data: sanitizeRenewalsList(enriched, req.user, req.tenant),
       pagination: {
         total,
         page: parseInt(page),
@@ -581,12 +592,12 @@ router.post('/trash/restore-batch', authenticateToken, requireRole('super_admin'
           day_5_sent, day_3_sent, day_0_sent, sales_15_sent, sales_5_sent, created_by, created_at, updated_at,
           edit_status, edit_reason, expiry_reason, renewal_confirmation, contact_number, reference_id, invoice_status,
           invoice_number, invoice_value, invoice_sent_date, payment_status, payment_amount, payment_received_date, quotation_number,
-          department_id, category_id
+          department_id, category_id, tenant_id
         ) VALUES (
           $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
           $11, $12, $13, $14, $15, $16, $17,
           $18, $19, $20, $21, $22, $23, $24,
-          $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40
+          $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41
         )
       `, [
         renewal.unique_id, renewal.client_name, renewal.service, renewal.renewal_date, renewal.value, renewal.owner, renewal.client_email, renewal.sales_email, renewal.status,
@@ -594,7 +605,7 @@ router.post('/trash/restore-batch', authenticateToken, requireRole('super_admin'
         renewal.day_5_sent, renewal.day_3_sent, renewal.day_0_sent, renewal.sales_15_sent, renewal.sales_5_sent, renewal.created_by, renewal.created_at, renewal.updated_at,
         renewal.edit_status, renewal.edit_reason, renewal.expiry_reason, renewal.renewal_confirmation, renewal.contact_number, renewal.reference_id, renewal.invoice_status,
         renewal.invoice_number, renewal.invoice_value, renewal.invoice_sent_date, renewal.payment_status, renewal.payment_amount, renewal.payment_received_date, renewal.quotation_number || '',
-        renewal.department_id, renewal.category_id
+        renewal.department_id, renewal.category_id, renewal.tenant_id
       ]);
 
       // Remove from trash_renewals
@@ -726,6 +737,119 @@ router.patch('/:id/invoice', authenticateToken, requireRole('super_admin', 'dept
     res.status(500).json({ error: 'Failed to update invoice status.' });
   }
 });
+
+// Public signed unsubscribe endpoint (Section 8.1, D-14)
+// Distinct vendors visible to the caller — feeds the Vendor column filter.
+router.get('/vendors', authenticateToken, async (req, res) => {
+  try {
+    const scope = buildScopeClause(req.user, 1, '', req.tenant);
+    const { rows } = await db.query(
+      `SELECT DISTINCT TRIM(vendor) AS vendor FROM renewals
+       WHERE is_deleted = false AND vendor IS NOT NULL AND TRIM(vendor) <> ''${scope.clause}
+       ORDER BY 1`,
+      scope.params
+    );
+    res.json(rows.map(r => r.vendor));
+  } catch (err) {
+    console.error('[renewals/vendors]', err);
+    res.status(500).json({ error: 'Failed to load vendors.' });
+  }
+});
+
+router.get('/:id/unsubscribe', async (req, res) => {
+  const { token } = req.query;
+  if (!token) {
+    return res.status(400).send(`
+      <!DOCTYPE html><html><body style="font-family:sans-serif;padding:40px;text-align:center;">
+        <h2>Invalid Link</h2><p>An unsubscribe token is required.</p>
+      </body></html>
+    `);
+  }
+
+  const verified = verifyOptOutToken(token);
+  if (!verified || String(verified.renewalId) !== String(req.params.id)) {
+    return res.status(400).send(`
+      <!DOCTYPE html><html><body style="font-family:sans-serif;padding:40px;text-align:center;">
+        <h2>Invalid or Expired Link</h2><p>This unsubscribe link is invalid or has expired.</p>
+      </body></html>
+    `);
+  }
+
+  try {
+    const { rows } = await db.query(
+      `UPDATE renewals SET stop_email = TRUE, updated_at = CURRENT_TIMESTAMP WHERE id = $1 RETURNING client_name, service`,
+      [req.params.id]
+    );
+
+    if (rows.length === 0) {
+      return res.status(404).send('Renewal not found.');
+    }
+
+    const { client_name, service } = rows[0];
+    res.send(`
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Unsubscribe Confirmed</title>
+      </head>
+      <body style="margin:0;padding:40px 16px;background-color:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#1e293b;">
+        <table align="center" width="500" cellpadding="0" cellspacing="0" style="background:#ffffff;border-radius:16px;padding:36px;box-shadow:0 4px 20px rgba(0,0,0,0.06);border:1px solid #e2e8f0;text-align:center;">
+          <tr>
+            <td>
+              <div style="width:48px;height:48px;background:#ecfdf5;border-radius:50%;margin:0 auto 16px;line-height:48px;font-size:24px;">✅</div>
+              <h2 style="margin:0 0 10px 0;font-size:20px;font-weight:700;">Unsubscribe Confirmed</h2>
+              <p style="margin:0 0 16px 0;color:#64748b;font-size:14px;line-height:1.5;">
+                You have successfully unsubscribed from automated renewal notifications for <strong>${escapeHtml(service)}</strong> (${escapeHtml(client_name)}).
+              </p>
+              <p style="margin:0;color:#94a3b8;font-size:12px;">
+                You will no longer receive automated reminder emails regarding this contract. If this was done in error, please contact your account manager.
+              </p>
+            </td>
+          </tr>
+        </table>
+      </body>
+      </html>
+    `);
+  } catch (err) {
+    console.error('Unsubscribe error:', err);
+    res.status(500).send('Internal server error processing unsubscribe request.');
+  }
+});
+
+// JSON API opt-out endpoint (supports either signed token or authenticated user)
+router.post('/:id/opt-out', async (req, res) => {
+  const token = req.query.token || req.body?.token;
+  if (token) {
+    const verified = verifyOptOutToken(token);
+    if (!verified || String(verified.renewalId) !== String(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid or expired opt-out token.' });
+    }
+  } else {
+    // If no token, require authenticated user
+    return authenticateToken(req, res, async () => {
+      if (!(await fetchAndCheckOwnership(req.params.id, req, res))) return;
+      await performOptOut(req.params.id, res);
+    });
+  }
+
+  await performOptOut(req.params.id, res);
+});
+
+async function performOptOut(renewalId, res) {
+  try {
+    const { rows } = await db.query(
+      `UPDATE renewals SET stop_email = TRUE, updated_at = CURRENT_TIMESTAMP WHERE id = $1 RETURNING id, client_name, service, stop_email`,
+      [renewalId]
+    );
+    if (rows.length === 0) return res.status(404).json({ error: 'Renewal not found.' });
+    res.json({ success: true, message: `Successfully opted out from reminder emails for ${rows[0].client_name}.`, data: rows[0] });
+  } catch (err) {
+    console.error('Opt-out error:', err);
+    res.status(500).json({ error: 'Failed to process opt-out.' });
+  }
+}
 
 // Toggle stop_email for a single client renewal record - Sales and Admin
 router.patch('/:id/stop-email', authenticateToken, requireRole('super_admin', 'dept_admin', 'user'), async (req, res) => {
@@ -874,42 +998,60 @@ router.post('/batch-delete', authenticateToken, requireRole('super_admin', 'dept
   }
 });
 
-// Update payment details - Sales and Admin
+// Update payment details - Sales and Admin (M9: payment_state is single source of truth)
 router.patch('/:id/payment', authenticateToken, requireRole('super_admin', 'dept_admin', 'user'), async (req, res) => {
-  const { payment_status, payment_amount, payment_received_date } = req.body;
-  if (!['Yes', 'No'].includes(payment_status)) {
-    return res.status(400).json({ error: 'Invalid payment_status. Must be "Yes" or "No".' });
+  let { payment_status, payment_state, payment_amount, payment_received_date } = req.body;
+
+  // Resolve canonical payment_state
+  if (payment_state) {
+    const validStates = ['paid', 'partially_paid', 'unpaid', 'overdue', 'unknown'];
+    if (!validStates.includes(payment_state.toLowerCase())) {
+      return res.status(400).json({ error: `Invalid payment_state. Must be one of: ${validStates.join(', ')}` });
+    }
+    payment_state = payment_state.toLowerCase();
+    if (!payment_status) {
+      payment_status = payment_state === 'paid' ? 'Yes' : 'No';
+    }
+  } else if (payment_status) {
+    if (!['Yes', 'No'].includes(payment_status)) {
+      return res.status(400).json({ error: 'Invalid payment_status. Must be "Yes" or "No".' });
+    }
+    payment_state = payment_status === 'Yes' ? 'paid' : 'unpaid';
+  } else {
+    return res.status(400).json({ error: 'Either payment_state or payment_status is required.' });
   }
 
   try {
     if (!(await fetchAndCheckOwnership(req.params.id, req, res))) return;
 
     let query, params;
-    if (payment_status === 'Yes') {
+    if (payment_state === 'paid' || payment_state === 'partially_paid') {
       if (payment_amount === undefined || payment_amount === null || !payment_received_date) {
-        return res.status(400).json({ error: 'Payment Amount and Payment Received Date are required when status is "Yes".' });
+        return res.status(400).json({ error: 'Payment Amount and Payment Received Date are required when status is paid or partially_paid.' });
       }
       query = `
         UPDATE renewals 
-        SET payment_status = $1, 
-            payment_amount = $2, 
-            payment_received_date = $3, 
+        SET payment_state = $1,
+            payment_status = $2, 
+            payment_amount = $3, 
+            payment_received_date = $4, 
             updated_at = CURRENT_TIMESTAMP 
-        WHERE id = $4 
+        WHERE id = $5 
         RETURNING *
       `;
-      params = [payment_status, parseFloat(payment_amount), payment_received_date, req.params.id];
+      params = [payment_state, payment_status, parseFloat(payment_amount), payment_received_date, req.params.id];
     } else {
       query = `
         UPDATE renewals 
-        SET payment_status = $1, 
+        SET payment_state = $1,
+            payment_status = $2, 
             payment_amount = NULL, 
             payment_received_date = NULL, 
             updated_at = CURRENT_TIMESTAMP 
-        WHERE id = $2 
+        WHERE id = $3 
         RETURNING *
       `;
-      params = [payment_status, req.params.id];
+      params = [payment_state, payment_status, req.params.id];
     }
 
     const { rows } = await db.query(query, params);
@@ -1022,12 +1164,12 @@ router.put('/:id/restore', authenticateToken, requireRole('super_admin', 'dept_a
         day_5_sent, day_3_sent, day_0_sent, sales_15_sent, sales_5_sent, created_by, created_at, updated_at,
         edit_status, edit_reason, expiry_reason, renewal_confirmation, contact_number, reference_id, invoice_status,
         invoice_number, invoice_value, invoice_sent_date, payment_status, payment_amount, payment_received_date, quotation_number,
-        department_id, category_id
+        department_id, category_id, tenant_id
       ) VALUES (
         $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
         $11, $12, $13, $14, $15, $16, $17,
         $18, $19, $20, $21, $22, $23, $24,
-        $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40
+        $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41
       )
     `, [
       renewal.unique_id, renewal.client_name, renewal.service, renewal.renewal_date, renewal.value, renewal.owner, renewal.client_email, renewal.sales_email, renewal.status,
@@ -1035,7 +1177,7 @@ router.put('/:id/restore', authenticateToken, requireRole('super_admin', 'dept_a
       renewal.day_5_sent, renewal.day_3_sent, renewal.day_0_sent, renewal.sales_15_sent, renewal.sales_5_sent, renewal.created_by, renewal.created_at, renewal.updated_at,
       renewal.edit_status, renewal.edit_reason, renewal.expiry_reason, renewal.renewal_confirmation, renewal.contact_number, renewal.reference_id, renewal.invoice_status,
       renewal.invoice_number, renewal.invoice_value, renewal.invoice_sent_date, renewal.payment_status, renewal.payment_amount, renewal.payment_received_date, renewal.quotation_number || '',
-      renewal.department_id, renewal.category_id
+      renewal.department_id, renewal.category_id, renewal.tenant_id
     ]);
 
     // Update ID sequence to prevent serial collision
@@ -1113,9 +1255,10 @@ router.get('/expired-no-reason', authenticateToken, async (req, res) => {
 // flips once at the 30-day boundary.
 
 // Get single renewal
-router.get('/:id', authenticateToken, async (req, res) => {
+router.get('/:id', authenticateToken, async (req, res, next) => {
   try {
     const paramId = req.params.id;
+    if (paramId === 'export-all') return next('route');   // registered further down: must not be read as an id
     if (!paramId || (isNaN(Number(paramId)) && !/^[0-9a-fA-F-]{36}$/.test(paramId))) {
       return res.status(400).json({ error: 'Invalid renewal ID parameter.' });
     }
@@ -1136,7 +1279,7 @@ router.get('/:id', authenticateToken, async (req, res) => {
     }
     renewal.value = parseFloat(renewal.value);
 
-    res.json(renewal);
+    res.json(sanitizeRenewalForUser(renewal, req.user, req.tenant));
   } catch (err) {
     res.status(500).json({ error: 'Failed to fetch renewal.' });
   }
@@ -1148,21 +1291,45 @@ router.post('/', authenticateToken, requireRole('super_admin', 'dept_admin', 'us
     const {
       client_name, service, renewal_date, value, owner, client_email, sales_email, contact_number, reference_id, plan_period, plan_duration, invoice_number, quotation_number,
       product, description, quantity, purchase_cost, total_purchase_cost, sales_cost, total_sales_cost, profit, vendor, entity,
-      department_id: bodyDepartmentId, category_id: bodyCategoryId
+      department_id: bodyDepartmentId, category_id: bodyCategoryId, contact_person, client_address
     } = req.body;
 
-    if (!client_name || !service || !renewal_date || !owner || !client_email || !contact_number || !invoice_number) {
-      return res.status(400).json({ error: 'Client Name, Service, Renewal Date, Contact Person, Client Email, Contact Number, Reference ID, and Invoice Number are required.' });
+    // D-15: Configurable required fields (Section 4.5)
+    const configuredRequired = Array.isArray(req.tenant?.required_renewal_fields)
+      ? req.tenant.required_renewal_fields
+      : ['client_name', 'service', 'renewal_date', 'client_email'];
+
+    const fieldAliasMap = {
+      client: 'client_name',
+      category_id: 'service',
+      service_id: 'service',
+      contact_person: 'owner',
+      invoice_no: 'invoice_number',
+    };
+
+    const missingFields = configuredRequired.filter(field => {
+      const actualKey = fieldAliasMap[field] || field;
+      const val = req.body[actualKey];
+      return val === undefined || val === null || String(val).trim() === '';
+    });
+
+    if (missingFields.length > 0) {
+      return res.status(400).json({
+        error: `Required renewal fields missing: ${missingFields.join(', ')}.`,
+        missingFields
+      });
     }
+
+    const resolvedOwner = (owner || req.user.fullName || 'Admin').trim();
 
     const resolvedScope = await resolveScopeForCreate(req, res, bodyDepartmentId, bodyCategoryId);
     if (!resolvedScope) return;
 
     // SECURITY: Enforce max length on text fields to prevent DB truncation/overflow
-    if ([client_name, service, owner].some(v => v.length > 255)) {
+    if ([client_name, service, resolvedOwner].filter(Boolean).some(v => v && v.length > 255)) {
       return res.status(400).json({ error: 'Client Name, Service, and Contact Person must not exceed 255 characters.' });
     }
-    if (client_email.length > 255 || (sales_email && sales_email.length > 255)) {
+    if ((client_email && client_email.length > 255) || (sales_email && sales_email.length > 255)) {
       return res.status(400).json({ error: 'Email fields must not exceed 255 characters.' });
     }
     if (contact_number && contact_number.length > 50) {
@@ -1180,40 +1347,61 @@ router.post('/', authenticateToken, requireRole('super_admin', 'dept_admin', 'us
     const computedStatus = daysLeft < 0 ? 'Expired' : daysLeft <= 30 ? 'Pending Renewal' : 'Active';
     const computedRenewalConfirmation = daysLeft > 30 ? 'renewed' : 'pending';
 
-    // Generate sequential RMT ID (e.g. RMT-01, RMT-02...) by finding max number in renewals and trash_renewals
-    const { rows: r1 } = await db.query("SELECT unique_id FROM renewals WHERE unique_id LIKE 'RMT-%'");
-    const { rows: r2 } = await db.query("SELECT unique_id FROM trash_renewals WHERE unique_id LIKE 'RMT-%'");
-    let maxNum = 0;
-    [...r1, ...r2].forEach(row => {
-      const match = row.unique_id.match(/RMT-(\d+)/);
-      if (match) {
-        const num = parseInt(match[1], 10);
-        if (num > maxNum) maxNum = num;
+    // D-13 & M2: Atomic per-tenant sequential ID generation
+    const tenantId = req.user?.tenantId || req.tenant?.id;
+    const idPrefix = req.tenant?.id_prefix || 'RMT';
+
+    // M6: Plan limit enforcement — check before any DB write
+    const planClient = await db.connect();
+    try {
+      await planClient.query('BEGIN');
+      await assertWithinPlan(planClient, tenantId, 'renewal', 1);
+      await planClient.query('COMMIT');
+    } catch (planErr) {
+      await planClient.query('ROLLBACK');
+      planClient.release();
+      if (planErr.code === 'PLAN_LIMIT') {
+        return res.status(402).json({
+          code: 'PLAN_LIMIT',
+          resource: planErr.resource,
+          limit: planErr.limit,
+          used: planErr.used,
+          message: `You have reached your plan limit of ${planErr.limit} active renewals. Please upgrade your plan.`,
+          upgradeUrl: '/billing',
+        });
       }
-    });
-    const nextNum = maxNum + 1;
-    const padNum = String(nextNum).padStart(2, '0');
-    const unique_id = `RMT-${padNum}`;
+      throw planErr;
+    }
+    planClient.release();
+
+    const unique_id = await getNextRenewalId(tenantId, idPrefix);
 
     const finalSalesEmail = (sales_email || '').toLowerCase().trim();
     const flags = getEmailFlags(renewal_date);
+    const fin = computeRenewalFinancials({ quantity, purchase_cost, sales_cost });
+
     const { rows: result } = await db.query(`
       INSERT INTO renewals (
         unique_id, client_name, service, renewal_date, value, owner, client_email, sales_email, contact_number, reference_id, status, locked, created_by,
         day_30_sent, day_20_sent, day_15_sent, day_10_sent, day_5_sent, day_3_sent, day_0_sent, sales_15_sent, sales_5_sent, sales_3_sent, plan_period, renewal_confirmation, invoice_number, plan_duration,
-        product, description, quantity, purchase_cost, total_purchase_cost, sales_cost, total_sales_cost, profit, vendor, entity, quotation_number, department_id, category_id
+        product, description, quantity, purchase_cost, total_purchase_cost, sales_cost, total_sales_cost, profit, vendor, entity, quotation_number, department_id, category_id, tenant_id
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 1, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 1, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40)
       RETURNING id
     `, [
-      unique_id, client_name, service, renewal_date, value || 0, owner, client_email, finalSalesEmail, contact_number || '', reference_id || '', computedStatus, req.user.id,
+      unique_id, client_name, service, renewal_date, value || 0, resolvedOwner, client_email, finalSalesEmail, contact_number || '', reference_id || '', computedStatus, req.user.id,
       flags.day_30_sent, flags.day_20_sent, flags.day_15_sent, flags.day_10_sent, flags.day_5_sent, flags.day_3_sent, flags.day_0_sent, flags.sales_15_sent, flags.sales_5_sent, flags.sales_3_sent,
-      plan_period || 'yearly_plan', computedRenewalConfirmation, invoice_number, parseInt(plan_duration) || 1,
-      product || '', description || '', parseInt(quantity) || 1, parseFloat(purchase_cost) || 0, parseFloat(total_purchase_cost) || 0, parseFloat(sales_cost) || 0, parseFloat(total_sales_cost) || 0, parseFloat(profit) || 0, vendor || '', (entity || '').trim().toUpperCase(),
-      quotation_number || '', resolvedScope.department_id, resolvedScope.category_id
+      normalizePlanPeriod(plan_period), computedRenewalConfirmation, invoice_number || '', parseInt(plan_duration) || 1,
+      product || '', description || '', fin.quantity, fin.purchase_cost, fin.total_purchase_cost, fin.sales_cost, fin.total_sales_cost, fin.profit, vendor || '', (entity || '').trim().toUpperCase(),
+      quotation_number || '', resolvedScope.department_id, resolvedScope.category_id, tenantId
     ]);
 
     const newId = result[0].id;
+
+    // Client contact details (shown read-only to the Infra Manager profile)
+    if (contact_person || client_address) {
+      await db.query('UPDATE renewals SET contact_person = $1, client_address = $2 WHERE id = $3', [String(contact_person || '').trim() || null, String(client_address || '').trim() || null, newId]);
+    }
 
     if (computedStatus === 'Expired') {
       await db.query(`
@@ -1257,7 +1445,7 @@ router.post('/', authenticateToken, requireRole('super_admin', 'dept_admin', 'us
     await db.query(`
       INSERT INTO renewal_history (renewal_id, action, new_data, performed_by)
       VALUES ($1, 'created', $2, $3)
-    `, [newId, JSON.stringify({ client_name, service, renewal_date, value, owner, client_email, sales_email, contact_number, reference_id, status: computedStatus, plan_period: plan_period || 'yearly_plan', plan_duration: parseInt(plan_duration) || 1, invoice_number }), req.user.id]);
+    `, [newId, JSON.stringify({ client_name, service, renewal_date, value, owner: resolvedOwner, client_email, sales_email, contact_number, reference_id, status: computedStatus, plan_period: plan_period || 'yearly_plan', plan_duration: parseInt(plan_duration) || 1, invoice_number: invoice_number || '' }), req.user.id]);
 
     await db.query(`
       INSERT INTO notifications (role, title, message, type)
@@ -1283,7 +1471,10 @@ router.post('/', authenticateToken, requireRole('super_admin', 'dept_admin', 'us
     const { processRenewals } = await import('../services/scheduler.js');
     setTimeout(() => processRenewals().catch(err => console.error('Scheduler auto-run error (non-blocking):', err)), 1000);
 
-    res.status(201).json(created);
+    res.status(201).json(sanitizeRenewalForUser(created, req.user, req.tenant));
+
+    // M6: Increment usage counter after successful response
+    incrementUsage(tenantId, 'renewal', 1).catch(e => console.error('[incrementUsage]', e));
   } catch (err) {
     console.error('Create renewal error:', err);
     // SECURITY: this bypassed the global error handler's NODE_ENV gate
@@ -1294,116 +1485,321 @@ router.post('/', authenticateToken, requireRole('super_admin', 'dept_admin', 'us
   }
 });
 
-// Bulk Import renewals from CSV JSON
+// Full Export (ZIP archive of CSVs including renewals, users without secrets, and audit log)
+// Accessible even if tenant is suspended (data portability guarantee)
+router.get('/export-all', authenticateToken, requireRole('super_admin', 'dept_admin'), async (req, res) => {
+  try {
+    const tenantId = req.user.tenantId || req.tenant?.id;
+
+    // Helper to escape CSV cell
+    const csvEscape = (val) => {
+      if (val === null || val === undefined) return '';
+      const str = String(val);
+      if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+        return `"${str.replace(/"/g, '""')}"`;
+      }
+      return str;
+    };
+
+    // 1. Export Renewals
+    const { rows: renewals } = await db.query(
+      `SELECT unique_id, client_name, service, renewal_date, value, status, 
+              renewal_confirmation, owner, client_email, contact_number, product, vendor, 
+              plan_period, plan_duration, quantity, purchase_cost, total_purchase_cost,
+              sales_cost, total_sales_cost, profit, created_at
+       FROM renewals 
+       WHERE tenant_id = $1 AND is_deleted = false 
+       ORDER BY id ASC`,
+      [tenantId]
+    );
+
+    const renewalHeaders = ['Unique ID', 'Client Name', 'Service', 'Renewal Date', 'Value', 'Status', 'Confirmation', 'Owner', 'Client Email', 'Contact Number', 'Product', 'Vendor', 'Plan Period', 'Plan Duration', 'Quantity', 'Purchase Cost', 'Total Purchase Cost', 'Sales Cost', 'Total Sales Cost', 'Profit', 'Created At'];
+    const renewalCsvRows = [renewalHeaders.join(',')];
+    for (const r of renewals) {
+      renewalCsvRows.push([
+        csvEscape(r.unique_id), csvEscape(r.client_name), csvEscape(r.service),
+        csvEscape(r.renewal_date ? new Date(r.renewal_date).toISOString().split('T')[0] : ''),
+        csvEscape(r.value), csvEscape(r.status), csvEscape(r.renewal_confirmation),
+        csvEscape(r.owner), csvEscape(r.client_email), csvEscape(r.contact_number),
+        csvEscape(r.product), csvEscape(r.vendor), csvEscape(r.plan_period),
+        csvEscape(r.plan_duration), csvEscape(r.quantity), csvEscape(r.purchase_cost),
+        csvEscape(r.total_purchase_cost), csvEscape(r.sales_cost), csvEscape(r.total_sales_cost),
+        csvEscape(r.profit), csvEscape(r.created_at ? new Date(r.created_at).toISOString() : '')
+      ].join(','));
+    }
+
+    // 2. Export Users (WITHOUT password_hash or otp_secret)
+    const { rows: users } = await db.query(
+      `SELECT u.id, u.email, u.full_name, u.role, u.is_active, u.created_at, d.name as department_name
+       FROM users u
+       LEFT JOIN departments d ON d.id = u.department_id
+       WHERE u.tenant_id = $1
+       ORDER BY u.created_at ASC`,
+      [tenantId]
+    );
+
+    const userHeaders = ['ID', 'Email', 'Full Name', 'Role', 'Department', 'Is Active', 'Created At'];
+    const userCsvRows = [userHeaders.join(',')];
+    for (const u of users) {
+      userCsvRows.push([
+        csvEscape(u.id), csvEscape(u.email), csvEscape(u.full_name),
+        csvEscape(u.role), csvEscape(u.department_name || ''),
+        csvEscape(u.is_active), csvEscape(u.created_at ? new Date(u.created_at).toISOString() : '')
+      ].join(','));
+    }
+
+    // 3. Export Audit Logs
+    const { rows: auditLogs } = await db.query(
+      `SELECT a.id, a.action, a.entity_type, a.entity_id, a.details, a.created_at, u.email as user_email
+       FROM activity_logs a
+       LEFT JOIN users u ON u.id = a.user_id
+       WHERE a.tenant_id = $1
+       ORDER BY a.created_at DESC LIMIT 5000`,
+      [tenantId]
+    ).catch(() => ({ rows: [] }));
+
+    const auditHeaders = ['ID', 'User', 'Action', 'Entity Type', 'Entity ID', 'Details', 'Timestamp'];
+    const auditCsvRows = [auditHeaders.join(',')];
+    for (const a of auditLogs) {
+      auditCsvRows.push([
+        csvEscape(a.id), csvEscape(a.user_email || 'system'),
+        csvEscape(a.action), csvEscape(a.entity_type), csvEscape(a.entity_id),
+        csvEscape(a.details), csvEscape(a.created_at ? new Date(a.created_at).toISOString() : '')
+      ].join(','));
+    }
+
+    // Create standard ZIP archive
+    const zipBuffer = createZip({
+      'renewals.csv': renewalCsvRows.join('\n'),
+      'users.csv': userCsvRows.join('\n'),
+      'audit_log.csv': auditCsvRows.join('\n')
+    });
+
+    // Record in activity_logs
+    try {
+      await db.query(
+        `INSERT INTO activity_logs (tenant_id, user_id, action, entity_type, details)
+         VALUES ($1, $2, 'export', 'tenant_data', 'Full tenant data export requested and generated.')`,
+        [tenantId, req.user.id]
+      );
+    } catch {}
+
+    const exportFilename = `rmt_export_${new Date().toISOString().split('T')[0]}.zip`;
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="${exportFilename}"`);
+    res.send(zipBuffer);
+  } catch (err) {
+    console.error('Export-all error:', err);
+    res.status(500).json({ error: 'Failed to generate export archive.' });
+  }
+});
+
+// Bulk Import renewals from CSV JSON (with dry-run, duplicate detection, and skip-errors support)
 router.post('/import', authenticateToken, requireRole('super_admin', 'dept_admin'), async (req, res) => {
   const client = await db.connect();
   try {
-    const { records } = req.body;
+    const { records, dry_run = false, skip_errors = false } = req.body;
     if (!records || !Array.isArray(records) || records.length === 0) {
       return res.status(400).json({ error: 'No records provided for import.' });
     }
-    // SECURITY: the single-create route (POST /) caps text-field lengths and
-    // this loop didn't — a crafted import row with e.g. a multi-KB
-    // client_name would insert unbounded text that later reaches unescaped
-    // HTML emails/notifications downstream. Also cap batch size: nothing here
-    // previously limited how many rows one request could queue, so a request
-    // within the 2mb JSON body limit could still hold thousands of tiny rows,
-    // each running its own serial INSERT + activity-log + history write
-    // inside one long-held transaction.
     if (records.length > 1000) {
       return res.status(400).json({ error: 'Cannot import more than 1000 records in a single batch.' });
     }
 
-    // RBAC v2: a CSV import targets one department/service for the whole
-    // batch (not per-row) — same resolve-by-role helper as single-create.
     const importScope = await resolveScopeForCreate(req, res, req.body.department_id, req.body.category_id);
     if (!importScope) return;
 
-    await client.query('BEGIN');
+    const tenantId = req.user?.tenantId || req.tenant?.id;
+    const idPrefix = req.tenant?.id_prefix || 'RMT';
 
-    // Get current max RMT ID number across renewals and trash_renewals
-    const { rows: r1 } = await client.query("SELECT unique_id FROM renewals WHERE unique_id LIKE 'RMT-%'");
-    const { rows: r2 } = await client.query("SELECT unique_id FROM trash_renewals WHERE unique_id LIKE 'RMT-%'");
-    let maxNum = 0;
-    [...r1, ...r2].forEach(row => {
-      const match = row.unique_id.match(/RMT-(\d+)/);
-      if (match) {
-        const num = parseInt(match[1], 10);
-        if (num > maxNum) maxNum = num;
-      }
-    });
-    let nextNum = maxNum + 1;
+    // Duplicate detection map from DB
+    const { rows: existingRows } = await client.query(
+      `SELECT LOWER(TRIM(client_name)) as client, LOWER(TRIM(COALESCE(NULLIF(product, ''), service))) as prod, renewal_date
+       FROM renewals 
+       WHERE tenant_id = $1 AND is_deleted = false`,
+      [tenantId]
+    );
 
-    const { rows: activeSales } = await client.query("SELECT email FROM users WHERE role = 'user' AND is_active = true");
-    const activeSalesEmails = activeSales.map(u => u.email.toLowerCase());
+    const existingKeySet = new Set(
+      existingRows.map(r => `${r.client}|${r.prod}|${r.renewal_date ? new Date(r.renewal_date).toISOString().split('T')[0] : ''}`)
+    );
 
-    const importedIds = [];
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
-    for (const record of records) {
+    const validationErrors = [];
+    const validRecords = [];
+    const batchKeySet = new Set();
+    let duplicateCount = 0;
+
+    for (let i = 0; i < records.length; i++) {
+      const rowNum = i + 1;
+      const record = records[i];
       const {
-        client_name, service, renewal_date, value,
+        client_name, service, renewal_date, owner,
+        client_email, contact_number, reference_id, product
+      } = record;
+
+      // Validate required fields
+      if (!client_name || !service || !renewal_date || !owner || !client_email || !contact_number) {
+        validationErrors.push({
+          row: rowNum,
+          client: client_name || `Row ${rowNum}`,
+          error: 'Client Name, Service, Renewal Date, Owner/Contact Person, Client Email, and Contact Number are required.'
+        });
+        continue;
+      }
+
+      // Length validations
+      if ([client_name, service, owner].some(v => String(v).length > 255)) {
+        validationErrors.push({
+          row: rowNum,
+          client: client_name,
+          error: 'Client Name, Service, and Contact Person must not exceed 255 characters.'
+        });
+        continue;
+      }
+      if (String(client_email).length > 255 || (record.sales_email && String(record.sales_email).length > 255)) {
+        validationErrors.push({
+          row: rowNum,
+          client: client_name,
+          error: 'Email fields must not exceed 255 characters.'
+        });
+        continue;
+      }
+
+      // Date validation
+      const rDate = new Date(renewal_date);
+      if (isNaN(rDate.getTime())) {
+        validationErrors.push({
+          row: rowNum,
+          client: client_name,
+          error: `Invalid date format: ${renewal_date}`
+        });
+        continue;
+      }
+
+      // Duplicate detection (client + product/service + date)
+      const dateStr = rDate.toISOString().split('T')[0];
+      const dupKey = `${String(client_name).toLowerCase().trim()}|${String(product || service).toLowerCase().trim()}|${dateStr}`;
+      const isDuplicate = existingKeySet.has(dupKey) || batchKeySet.has(dupKey);
+      if (isDuplicate) {
+        duplicateCount++;
+        validationErrors.push({
+          row: rowNum,
+          client: client_name,
+          error: `Duplicate renewal detected for ${client_name} - ${product || service} on ${dateStr}`,
+          isDuplicate: true
+        });
+        continue;
+      }
+
+      batchKeySet.add(dupKey);
+      validRecords.push({ ...record, parsedDate: rDate, cleanDateStr: dateStr });
+    }
+
+    // ─── DRY RUN MODE ──────────────────────────────────────────────────────────
+    if (dry_run) {
+      // Check plan limits for potential valid count
+      let planLimitExceeded = false;
+      let planLimitMessage = null;
+      try {
+        await assertWithinPlan(client, tenantId, 'renewal', validRecords.length);
+      } catch (planErr) {
+        if (planErr.code === 'PLAN_LIMIT') {
+          planLimitExceeded = true;
+          planLimitMessage = `Plan limit of ${planErr.limit} active renewals would be exceeded (currently ${planErr.used} used, ${validRecords.length} requested).`;
+        }
+      }
+
+      return res.json({
+        dry_run: true,
+        total: records.length,
+        valid_count: validRecords.length,
+        error_count: validationErrors.length,
+        duplicate_count: duplicateCount,
+        plan_limit_ok: !planLimitExceeded,
+        plan_limit_message: planLimitMessage,
+        errors: validationErrors,
+        preview: validRecords.slice(0, 10).map(r => ({
+          client_name: r.client_name,
+          service: r.service,
+          renewal_date: r.cleanDateStr,
+          value: r.value,
+          owner: r.owner
+        }))
+      });
+    }
+
+    // ─── REAL IMPORT MODE ──────────────────────────────────────────────────────
+    if (!skip_errors && validationErrors.length > 0) {
+      return res.status(400).json({
+        error: `Import failed with ${validationErrors.length} validation/duplicate error(s). Use skip_errors=true or dry_run=true to inspect.`,
+        error_count: validationErrors.length,
+        errors: validationErrors
+      });
+    }
+
+    if (validRecords.length === 0) {
+      return res.status(400).json({
+        error: 'No valid records to import.',
+        error_count: validationErrors.length,
+        errors: validationErrors
+      });
+    }
+
+    await client.query('BEGIN');
+
+    // Plan limit enforcement
+    try {
+      await assertWithinPlan(client, tenantId, 'renewal', validRecords.length);
+    } catch (planErr) {
+      await client.query('ROLLBACK');
+      if (planErr.code === 'PLAN_LIMIT') {
+        return res.status(402).json({
+          code: 'PLAN_LIMIT',
+          resource: planErr.resource,
+          limit: planErr.limit,
+          used: planErr.used,
+          requested: planErr.requested,
+          message: `Importing ${validRecords.length} records would exceed your plan limit of ${planErr.limit} active renewals.`,
+          upgradeUrl: '/billing',
+        });
+      }
+      throw planErr;
+    }
+
+    const batchIds = await getNextRenewalIdsBatch(tenantId, validRecords.length, idPrefix);
+    const importedIds = [];
+
+    for (let i = 0; i < validRecords.length; i++) {
+      const record = validRecords[i];
+      const {
+        client_name, service, cleanDateStr, value,
         owner, client_email, sales_email, contact_number,
         reference_id, invoice_number, renewal_confirmation,
         plan_period, plan_duration,
         product, vendor, description, entity,
-        quantity, purchase_cost, total_purchase_cost,
-        sales_cost, total_sales_cost, profit,
+        quantity, purchase_cost, sales_cost, quotation_number
       } = record;
 
-      let finalSalesEmail = (sales_email || '').toLowerCase().trim();
-
-      // Validate required fields
-      if (!client_name || !service || !renewal_date || !owner || !client_email || !contact_number) {
-        throw new Error(`Row validation failed: Client Name, Service, Renewal Date, Contact Person, Client Email, Contact Number, and Reference ID are required.`);
-      }
-
-      // Same length caps as POST / — see the SECURITY note above the batch-size check.
-      if ([client_name, service, owner].some(v => String(v).length > 255)) {
-        throw new Error(`Row validation failed for ${client_name}: Client Name, Service, and Contact Person must not exceed 255 characters.`);
-      }
-      if (String(client_email).length > 255 || (sales_email && String(sales_email).length > 255)) {
-        throw new Error(`Row validation failed for ${client_name}: email fields must not exceed 255 characters.`);
-      }
-      if (contact_number && String(contact_number).length > 50) {
-        throw new Error(`Row validation failed for ${client_name}: contact number must not exceed 50 characters.`);
-      }
-      if (reference_id && String(reference_id).length > 100) {
-        throw new Error(`Row validation failed for ${client_name}: reference ID must not exceed 100 characters.`);
-      }
-
-      // Parse date and calculate status
-      const rDate = new Date(renewal_date);
-      if (isNaN(rDate.getTime())) {
-        throw new Error(`Invalid date format for client ${client_name}: ${renewal_date}`);
-      }
-      rDate.setHours(0, 0, 0, 0);
+      const rDate = record.parsedDate;
       const daysLeft = Math.ceil((rDate - today) / (1000 * 60 * 60 * 24));
-
       let computedStatus = daysLeft < 0 ? 'Expired' : daysLeft <= 30 ? 'Pending Renewal' : 'Active';
       let insertValue = parseFloat(value) || 0;
-      let insertDate  = renewal_date;
-      const confVal   = renewal_confirmation || 'pending';
+      let insertDate = cleanDateStr;
+      const confVal = renewal_confirmation || 'pending';
 
       if (confVal === 'service_discontinued') {
         computedStatus = '-';
         insertValue = 0;
-        insertDate  = null;
+        insertDate = null;
       }
 
-      const padNum    = String(nextNum).padStart(2, '0');
-      const unique_id = `RMT-${padNum}`;
-      nextNum++;
-
-      const qty        = parseInt(quantity) || 1;
-      const pCost      = parseFloat(purchase_cost) || 0;
-      const sCost      = parseFloat(sales_cost) || 0;
-      const totalP     = parseFloat(total_purchase_cost) || (qty * pCost);
-      const totalS     = parseFloat(total_sales_cost) || (qty * sCost);
-      const profitVal  = parseFloat(profit) || (totalS - totalP);
-
+      const unique_id = batchIds[i];
+      const finImport = computeRenewalFinancials({ quantity, purchase_cost, sales_cost });
       const flags = getEmailFlags(insertDate);
+
       const { rows: result } = await client.query(`
         INSERT INTO renewals (
           unique_id, client_name, service, renewal_date, value,
@@ -1415,7 +1811,7 @@ router.post('/import', authenticateToken, requireRole('super_admin', 'dept_admin
           sales_cost, total_sales_cost, profit,
           day_30_sent, day_20_sent, day_15_sent, day_10_sent,
           day_5_sent, day_3_sent, day_0_sent, sales_15_sent, sales_5_sent, sales_3_sent, quotation_number,
-          department_id, category_id
+          department_id, category_id, tenant_id
         )
         VALUES (
           $1,  $2,  $3,  $4,  $5,
@@ -1425,51 +1821,38 @@ router.post('/import', authenticateToken, requireRole('super_admin', 'dept_admin
           $17, $18, $19, $20,
           $21, $22, $23,
           $24, $25, $26,
-          $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39
+          $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40
         )
         RETURNING id
       `, [
         unique_id, client_name, service, insertDate, insertValue,
-        owner, client_email, finalSalesEmail, contact_number || '', reference_id || '',
+        owner, client_email, (sales_email || '').toLowerCase().trim(), contact_number || '', reference_id || '',
         invoice_number || '', computedStatus, confVal, req.user.id,
-        plan_period || 'yearly_plan', parseInt(plan_duration) || 1,
+        normalizePlanPeriod(plan_period), parseInt(plan_duration) || 1,
         product || '', vendor || '', description || '', (entity || '').trim().toUpperCase(),
-        qty, pCost, totalP,
-        sCost, totalS, profitVal,
+        finImport.quantity, finImport.purchase_cost, finImport.total_purchase_cost,
+        finImport.sales_cost, finImport.total_sales_cost, finImport.profit,
         flags.day_30_sent, flags.day_20_sent, flags.day_15_sent, flags.day_10_sent,
         flags.day_5_sent, flags.day_3_sent, flags.day_0_sent, flags.sales_15_sent, flags.sales_5_sent, flags.sales_3_sent,
-        quotation_number || '', importScope.department_id, importScope.category_id
+        quotation_number || '', importScope.department_id, importScope.category_id, tenantId
       ]);
 
-      const newId = result[0].id;
-      importedIds.push(newId);
-
-      if (computedStatus === 'Expired') {
-        await client.query(`
-          INSERT INTO notifications (role, title, message, type)
-          VALUES ('sales', 'Renewal Expired - Reason Required', $1, 'error')
-        `, [`${client_name}'s ${service} renewal has expired. Please provide a reason for the expiry.`]);
-      }
-
-      await client.query(`
-        INSERT INTO activity_logs (user_id, action, entity_type, entity_id, details)
-        VALUES ($1, 'create', 'renewal', $2, $3)
-      `, [req.user.id, unique_id, `Created renewal via CSV import for ${client_name} - ${service}`]);
-
-      await client.query(`
-        INSERT INTO renewal_history (renewal_id, action, new_data, performed_by)
-        VALUES ($1, 'created', $2, $3)
-      `, [newId, JSON.stringify({ client_name, service, renewal_date: insertDate, value: insertValue, owner, client_email, sales_email, contact_number, reference_id, invoice_number, plan_period, plan_duration, entity, product, vendor, quantity: qty, purchase_cost: pCost, sales_cost: sCost, status: computedStatus, renewal_confirmation: confVal, imported: true }), req.user.id]);
+      importedIds.push(result[0].id);
     }
 
     await client.query('COMMIT');
     broadcastEvent('renewals_updated', null);
 
-    // Trigger scheduler to send emails/notifications for the imported renewals immediately
-    const { processRenewals } = await import('../services/scheduler.js');
-    setTimeout(() => processRenewals().catch(err => console.error('Scheduler auto-run error (non-blocking):', err)), 1000);
+    res.json({
+      message: `Successfully imported ${importedIds.length} records${validationErrors.length > 0 ? ` (${validationErrors.length} errors/duplicates skipped)` : ''}.`,
+      count: importedIds.length,
+      total: records.length,
+      error_count: validationErrors.length,
+      errors: validationErrors
+    });
 
-    res.json({ message: `Successfully imported ${importedIds.length} records.`, count: importedIds.length });
+    const { recalculateUsage } = await import('../services/planService.js');
+    recalculateUsage(tenantId).catch(e => console.error('[recalculateUsage]', e));
   } catch (err) {
     await client.query('ROLLBACK');
     console.error('CSV import error:', err);
@@ -1478,6 +1861,7 @@ router.post('/import', authenticateToken, requireRole('super_admin', 'dept_admin
     client.release();
   }
 });
+
 
 // Renew client
 router.put('/:id/renew', authenticateToken, requireRole('super_admin', 'dept_admin', 'user'), async (req, res) => {
@@ -1526,6 +1910,18 @@ router.put('/:id/renew', authenticateToken, requireRole('super_admin', 'dept_adm
       flags.day_30_sent, flags.day_20_sent, flags.day_15_sent, flags.day_10_sent, flags.day_5_sent, flags.day_3_sent, flags.day_0_sent, flags.sales_15_sent, flags.sales_5_sent, flags.sales_3_sent,
       req.params.id
     ]);
+
+    // Permanent record of the cycle that just finished (the contract row now describes the NEXT cycle)
+    try {
+      await db.query(`
+        INSERT INTO renewal_outcomes (tenant_id, renewal_id, unique_id, client_name, service, vendor, owner, department_id, cycle_date, value, profit, total_sales_cost,
+                                      invoice_value, payment_amount, invoice_sent_date, payment_received_date, outcome, new_renewal_date, source, recorded_by)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'renewed',$17,'renew_action',$18)
+        ON CONFLICT DO NOTHING`,
+        [renewal.tenant_id, renewal.id, renewal.unique_id, renewal.client_name, renewal.service, renewal.vendor, renewal.owner, renewal.department_id,
+          renewal.renewal_date, renewal.value, renewal.profit, renewal.total_sales_cost, renewal.invoice_value, renewal.payment_amount,
+          renewal.invoice_sent_date, renewal.payment_received_date, renewal_date, req.user.id]);
+    } catch (ledgerErr) { console.error('[renewal_outcomes] could not record the cycle:', ledgerErr.message); }
 
     await db.query(`
       INSERT INTO renewal_history (renewal_id, action, previous_data, new_data, performed_by)
@@ -1596,7 +1992,8 @@ router.put('/:id', authenticateToken, requireRole('super_admin', 'dept_admin', '
     const { 
       client_name, service, renewal_date, value, owner, client_email, sales_email, contact_number, reference_id, plan_period, plan_duration, expiry_reason, invoice_number, quotation_number,
       product, description, quantity, purchase_cost, total_purchase_cost, sales_cost, total_sales_cost, profit, vendor, entity,
-      department_id: bodyDepartmentId, category_id: bodyCategoryId
+      department_id: bodyDepartmentId, category_id: bodyCategoryId,
+      contact_person, client_address
     } = req.body;
     const { rows } = await db.query('SELECT * FROM renewals WHERE id = $1', [req.params.id]);
     const renewal = rows[0];
@@ -1604,8 +2001,33 @@ router.put('/:id', authenticateToken, requireRole('super_admin', 'dept_admin', '
     if (!renewal) return res.status(404).json({ error: 'Renewal not found.' });
     if (!assertRenewalOwnership(renewal, req, res)) return;
 
-    if (!client_name || !service || !owner || !client_email || !contact_number || !invoice_number) {
-      return res.status(400).json({ error: 'Client Name, Service, Contact Person, Client Email, Contact Number, Reference ID, and Invoice Number are required.' });
+    // D-15: Configurable required fields for update (Section 4.5)
+    const configuredRequired = Array.isArray(req.tenant?.required_renewal_fields)
+      ? req.tenant.required_renewal_fields
+      : ['client_name', 'service', 'client_email'];
+
+    const fieldAliasMap = {
+      client: 'client_name',
+      category_id: 'service',
+      service_id: 'service',
+      contact_person: 'owner',
+      invoice_no: 'invoice_number',
+    };
+
+    const isDiscontinued = renewal.status === '-' || req.body.status === '-';
+
+    const missingFields = configuredRequired.filter(field => {
+      if (field === 'renewal_date' && isDiscontinued) return false;
+      const actualKey = fieldAliasMap[field] || field;
+      const val = req.body[actualKey];
+      return val === undefined || val === null || String(val).trim() === '';
+    });
+
+    if (missingFields.length > 0) {
+      return res.status(400).json({
+        error: `Required renewal fields missing: ${missingFields.join(', ')}.`,
+        missingFields
+      });
     }
 
     // SECURITY: Enforce max length on text fields to prevent DB truncation/overflow
@@ -1622,7 +2044,6 @@ router.put('/:id', authenticateToken, requireRole('super_admin', 'dept_admin', '
       return res.status(400).json({ error: 'Reference ID must not exceed 100 characters.' });
     }
 
-    const isDiscontinued = renewal.status === '-' || req.body.status === '-';
     if (!isDiscontinued && (!renewal_date || value === undefined || value === null)) {
       return res.status(400).json({ error: 'Renewal Date and Contract Value are required.' });
     }
@@ -1656,6 +2077,8 @@ router.put('/:id', authenticateToken, requireRole('super_admin', 'dept_admin', '
       client_email: renewal.client_email,
       sales_email: renewal.sales_email,
       contact_number: renewal.contact_number,
+      contact_person: renewal.contact_person,
+      client_address: renewal.client_address,
       reference_id: renewal.reference_id,
       status: renewal.status,
       plan_period: renewal.plan_period,
@@ -1694,18 +2117,24 @@ router.put('/:id', authenticateToken, requireRole('super_admin', 'dept_admin', '
       }
     }
 
+    const finUpdate = computeRenewalFinancials({ quantity, purchase_cost, sales_cost });
+    const normalizedPlanPeriod = normalizePlanPeriod(plan_period || renewal.plan_period);
+
     await db.query(`
       UPDATE renewals SET 
         client_name = $1, service = $2, renewal_date = $3, value = $4, 
         owner = $5, client_email = $6, sales_email = $7, contact_number = $8, reference_id = $9, status = $10, edit_status = NULL, edit_reason = $11, plan_period = $12, renewal_confirmation = $13, expiry_reason = $14, invoice_number = $15, plan_duration = $16,
         product = $17, description = $18, quantity = $19, purchase_cost = $20, total_purchase_cost = $21, sales_cost = $22, total_sales_cost = $23, profit = $24, vendor = $25, entity = $26, quotation_number = $27,
         department_id = $28, category_id = $29,
+        contact_person = $30, client_address = $31,
         updated_at = CURRENT_TIMESTAMP
-      WHERE id = $30
+      WHERE id = $32
     `, [
-      client_name, service, computedRenewalDate, value || 0, owner, client_email, finalSalesEmail, contact_number || '', reference_id || '', computedStatus, req.body.reason || null, plan_period || 'yearly_plan', computedRenewalConfirmation, finalExpiryReason, invoice_number, parseInt(plan_duration) || 1,
-      product || '', description || '', parseInt(quantity) || 1, parseFloat(purchase_cost) || 0, parseFloat(total_purchase_cost) || 0, parseFloat(sales_cost) || 0, parseFloat(total_sales_cost) || 0, parseFloat(profit) || 0, vendor || '', (entity || '').trim().toUpperCase(), quotation_number || '',
+      client_name, service, computedRenewalDate, value || 0, owner, client_email, finalSalesEmail, contact_number || '', reference_id || '', computedStatus, req.body.reason || null, normalizedPlanPeriod, computedRenewalConfirmation, finalExpiryReason, invoice_number, parseInt(plan_duration) || 1,
+      product || '', description || '', finUpdate.quantity, finUpdate.purchase_cost, finUpdate.total_purchase_cost, finUpdate.sales_cost, finUpdate.total_sales_cost, finUpdate.profit, vendor || '', (entity || '').trim().toUpperCase(), quotation_number || '',
       updateDeptId, updateCatId,
+      contact_person !== undefined ? (String(contact_person || '').trim() || null) : renewal.contact_person,
+      client_address !== undefined ? (String(client_address || '').trim() || null) : renewal.client_address,
       req.params.id
     ]);
 
@@ -1756,8 +2185,10 @@ router.put('/:id', authenticateToken, requireRole('super_admin', 'dept_admin', '
       req.params.id, 
       previousData, 
       JSON.stringify({ 
-        client_name, service, renewal_date, value, owner, client_email, sales_email, contact_number, reference_id, status: computedStatus, reason: req.body.reason, plan_period, plan_duration: parseInt(plan_duration) || 1, invoice_number,
-        product, description, quantity, purchase_cost, total_purchase_cost, sales_cost, total_sales_cost, profit, vendor, entity
+        client_name, service, renewal_date, value, owner, client_email, sales_email, contact_number, reference_id, status: computedStatus, reason: req.body.reason, plan_period: normalizedPlanPeriod, plan_duration: parseInt(plan_duration) || 1, invoice_number,
+        product, description, quantity: finUpdate.quantity, purchase_cost: finUpdate.purchase_cost, total_purchase_cost: finUpdate.total_purchase_cost, sales_cost: finUpdate.sales_cost, total_sales_cost: finUpdate.total_sales_cost, profit: finUpdate.profit, vendor, entity,
+        contact_person: contact_person !== undefined ? contact_person : renewal.contact_person,
+        client_address: client_address !== undefined ? client_address : renewal.client_address
       }), 
       req.user.id
     ]);
@@ -1844,7 +2275,7 @@ router.put('/:id', authenticateToken, requireRole('super_admin', 'dept_admin', '
 
     const { rows: updatedRows } = await db.query('SELECT * FROM renewals WHERE id = $1', [req.params.id]);
     broadcastEvent('renewals_updated', updatedRows[0]);
-    res.json(updatedRows[0]);
+    res.json(sanitizeRenewalForUser(updatedRows[0], req.user, req.tenant));
   } catch (err) {
     console.error('Edit error:', err);
     res.status(500).json({ error: 'Failed to edit renewal.' });
@@ -1853,6 +2284,9 @@ router.put('/:id', authenticateToken, requireRole('super_admin', 'dept_admin', '
 
 // Sales & Admin: Update product cost fields and quotation_number
 router.patch('/:id/product-costs', authenticateToken, requireRole('super_admin', 'dept_admin', 'user'), async (req, res) => {
+  if (req.user.role === 'user' && !canViewCostAndMargin(req.user, req.tenant)) {
+    return res.status(403).json({ error: 'Forbidden: You do not have permission to view or modify purchase cost and margin.' });
+  }
   try {
     const { quantity, purchase_cost, total_purchase_cost, sales_cost, total_sales_cost, profit, quotation_number } = req.body;
     const { rows } = await db.query('SELECT * FROM renewals WHERE id = $1', [req.params.id]);
@@ -1870,6 +2304,8 @@ router.patch('/:id/product-costs', authenticateToken, requireRole('super_admin',
       quotation_number: renewal.quotation_number,
     });
 
+    const finCost = computeRenewalFinancials({ quantity, purchase_cost, sales_cost });
+
     await db.query(`
       UPDATE renewals SET
         quantity = $1, purchase_cost = $2, total_purchase_cost = $3,
@@ -1878,12 +2314,12 @@ router.patch('/:id/product-costs', authenticateToken, requireRole('super_admin',
         updated_at = CURRENT_TIMESTAMP
       WHERE id = $8
     `, [
-      parseInt(quantity) || 1,
-      parseFloat(purchase_cost) || 0,
-      parseFloat(total_purchase_cost) || 0,
-      parseFloat(sales_cost) || 0,
-      parseFloat(total_sales_cost) || 0,
-      parseFloat(profit) || 0,
+      finCost.quantity,
+      finCost.purchase_cost,
+      finCost.total_purchase_cost,
+      finCost.sales_cost,
+      finCost.total_sales_cost,
+      finCost.profit,
       quotation_number !== undefined ? (quotation_number || '') : renewal.quotation_number,
       req.params.id,
     ]);
@@ -1935,12 +2371,13 @@ router.post('/delete-batch', authenticateToken, requireRole('super_admin', 'dept
           day_5_sent, day_3_sent, day_0_sent, sales_15_sent, sales_5_sent, created_by, created_at, updated_at,
           edit_status, edit_reason, expiry_reason, renewal_confirmation, contact_number, reference_id, invoice_status,
           invoice_number, invoice_value, invoice_sent_date, payment_status, payment_amount, payment_received_date, quotation_number, invoice_type,
-          department_id, category_id
+          department_id, category_id, tenant_id
         ) VALUES (
           $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
           $11, $12, $13, $14, $15, $16, $17,
           $18, $19, $20, $21, $22, $23, $24,
-          $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42
+          $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40,
+          $41, $42, $43
         )
       `, [
         renewal.id, renewal.unique_id, renewal.client_name, renewal.service, renewal.renewal_date, renewal.value, renewal.owner, renewal.client_email, renewal.sales_email, renewal.status,
@@ -1948,7 +2385,7 @@ router.post('/delete-batch', authenticateToken, requireRole('super_admin', 'dept
         renewal.day_5_sent, renewal.day_3_sent, renewal.day_0_sent, renewal.sales_15_sent, renewal.sales_5_sent, renewal.created_by, renewal.created_at, renewal.updated_at,
         renewal.edit_status, renewal.edit_reason, renewal.expiry_reason, renewal.renewal_confirmation, renewal.contact_number, renewal.reference_id, renewal.invoice_status,
         renewal.invoice_number, renewal.invoice_value, renewal.invoice_sent_date, renewal.payment_status, renewal.payment_amount, renewal.payment_received_date, renewal.quotation_number || '',
-        renewal.invoice_type || 'Invoice', renewal.department_id, renewal.category_id
+        renewal.invoice_type || 'Invoice', renewal.department_id, renewal.category_id, renewal.tenant_id
       ]);
 
       // Delete from renewals table
@@ -1991,12 +2428,13 @@ router.delete('/:id', authenticateToken, requireRole('super_admin', 'dept_admin'
         day_5_sent, day_3_sent, day_0_sent, sales_15_sent, sales_5_sent, created_by, created_at, updated_at,
         edit_status, edit_reason, expiry_reason, renewal_confirmation, contact_number, reference_id, invoice_status,
         invoice_number, invoice_value, invoice_sent_date, payment_status, payment_amount, payment_received_date, quotation_number, invoice_type,
-        department_id, category_id
+        department_id, category_id, tenant_id
       ) VALUES (
         $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
         $11, $12, $13, $14, $15, $16, $17,
         $18, $19, $20, $21, $22, $23, $24,
-        $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42
+        $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40,
+        $41, $42, $43
       )
     `, [
       renewal.id, renewal.unique_id, renewal.client_name, renewal.service, renewal.renewal_date, renewal.value, renewal.owner, renewal.client_email, renewal.sales_email, renewal.status,
@@ -2004,7 +2442,7 @@ router.delete('/:id', authenticateToken, requireRole('super_admin', 'dept_admin'
       renewal.day_5_sent, renewal.day_3_sent, renewal.day_0_sent, renewal.sales_15_sent, renewal.sales_5_sent, renewal.created_by, renewal.created_at, renewal.updated_at,
       renewal.edit_status, renewal.edit_reason, renewal.expiry_reason, renewal.renewal_confirmation, renewal.contact_number, renewal.reference_id, renewal.invoice_status,
       renewal.invoice_number, renewal.invoice_value, renewal.invoice_sent_date, renewal.payment_status, renewal.payment_amount, renewal.payment_received_date, renewal.quotation_number || '',
-      renewal.invoice_type || 'Invoice', renewal.department_id, renewal.category_id
+      renewal.invoice_type || 'Invoice', renewal.department_id, renewal.category_id, renewal.tenant_id
     ]);
 
     // Delete from renewals table

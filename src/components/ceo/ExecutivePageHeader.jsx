@@ -6,7 +6,7 @@ import { useCeo } from '../../context/CeoContext';
 /**
  * Standard Executive Page Header for all CEO views.
  * Provides:
- * - Prominent, context-aware in-app Back navigation (e.g. "← Back to Executive Overview")
+ * - Prominent, context-aware in-app Back navigation (e.g. "← Back to Executive Dashboard")
  * - Compact, non-intrusive breadcrumb trail
  * - Clear Page Title & Executive Subtitle
  * - Analysis Period & Comparison Context
@@ -17,7 +17,7 @@ export default function ExecutivePageHeader({
   title,
   subtitle,
   backTo = '/ceo/dashboard',
-  backLabel = 'Back to Executive Overview',
+  backLabel = 'Back to Executive Dashboard',
   breadcrumbs = [],
   actions = null,
   showPeriodBadge = true,

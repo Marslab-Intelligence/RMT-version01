@@ -141,8 +141,8 @@ export default function CeoCompanyPerformance() {
         title="Company Performance & Financial Architecture"
         subtitle="Executive analysis of total contract run-rate, purchase cost obligations, and operating margins across departments"
         backTo="/ceo/dashboard"
-        backLabel="Back to Executive Overview"
-        breadcrumbs={['Executive Overview', 'Performance']}
+        backLabel="Back to Executive Dashboard"
+        breadcrumbs={['Executive Dashboard', 'Company Performance']}
       />
 
       {/* ── Top Financial Executive Cards ── */}

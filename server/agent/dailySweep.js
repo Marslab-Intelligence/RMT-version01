@@ -1,7 +1,7 @@
 import db from '../db.js';
 import { computeRiskScore } from './riskScorer.js';
 import { validateDraftSafety } from './safetyGate.js';
-import { draftOutreach } from './geminiClient.js';
+import { draftOutreach } from './agentClient.js';
 
 // In-process concurrency guard. runDailySweep() can be triggered both by the
 // scheduled 09:05 IST job and by the manual "Trigger Catch-Up Daily Sweep"
@@ -85,7 +85,7 @@ async function runDailySweepInternal() {
 
       // Validate through Safety Gate. checkNumericGrounding re-verifies every
       // number in the final text against payloadContext regardless of
-      // whether it came from Gemini or the template — drafting source
+      // whether it came from the planner or the template — drafting source
       // doesn't change what the gate is willing to trust.
       const gateResult = await validateDraftSafety({
         draftText: draftMessageText,
@@ -110,11 +110,12 @@ async function runDailySweepInternal() {
       // Queue in agent_episodes for Human Approval Inbox
       await db.query(`
         INSERT INTO agent_episodes (
-          renewal_id, action, context_snapshot, proposed_action, model_version, confidence, human_verdict, idempotency_key
-        ) VALUES ($1, $2, $3, $4, $5, 0.95, 'pending', $6)
+          renewal_id, tenant_id, action, context_snapshot, proposed_action, model_version, confidence, human_verdict, idempotency_key
+        ) VALUES ($1, COALESCE($2, '7d410b03-d88f-4ec3-95fd-e2763c6a7b59'::uuid), $3, $4, $5, $6, 0.95, 'pending', $7)
         ON CONFLICT (idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
       `, [
         r.id,
+        r.tenant_id,
         `outreach_draft_day_${targetLadderDay}`,
         JSON.stringify({ risk, daysLeft: days, clientEmail: r.client_email, uniqueId: r.unique_id }),
         JSON.stringify({

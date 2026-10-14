@@ -733,18 +733,18 @@
     transform: translateY(-1px);
   }
   .dark .dropdown-btn-glass {
-    background: rgba(255, 255, 255, 0.06);
-    border-color: rgba(255, 255, 255, 0.12);
+    background: rgba(30, 20, 38, 0.7);
+    border-color: rgba(168, 85, 247, 0.22);
     box-shadow: 
-      inset 0 1px 1px 0 rgba(255, 255, 255, 0.12),
+      inset 0 1px 1px 0 rgba(255, 255, 255, 0.08),
       0 4px 12px rgba(0, 0, 0, 0.25);
     color: #f8fafc;
   }
   .dark .dropdown-btn-glass:hover {
-    background: rgba(255, 255, 255, 0.10);
-    border-color: rgba(255, 255, 255, 0.22);
+    background: rgba(45, 28, 56, 0.85);
+    border-color: rgba(168, 85, 247, 0.4);
     box-shadow: 
-      inset 0 1px 2px 0 rgba(255, 255, 255, 0.20),
+      inset 0 1px 2px 0 rgba(255, 255, 255, 0.16),
       0 6px 18px rgba(0, 0, 0, 0.35);
     transform: translateY(-1px);
   }
@@ -755,24 +755,24 @@
   /* ── Liquid Glass Dropdown Menu (Popovers) ───────────────────── */
   .dropdown-menu-glass {
     @apply rounded-2xl overflow-hidden shadow-2xl transition-all;
-    background: rgba(255, 255, 255, 0.85);
+    background: rgba(255, 255, 255, 0.94);
     backdrop-filter: blur(24px) saturate(190%);
     -webkit-backdrop-filter: blur(24px) saturate(190%);
-    border: 1px solid rgba(255, 255, 255, 0.65);
+    border: 1px solid rgba(255, 255, 255, 0.8);
     box-shadow: 
       inset 0 1px 1px 0 rgba(255, 255, 255, 0.8),
       0 16px 40px -10px rgba(0, 0, 0, 0.12),
       0 6px 16px 0 rgba(0, 0, 0, 0.06);
   }
   .dark .dropdown-menu-glass {
-    background: rgba(16, 23, 38, 0.96);
+    background: rgba(28, 18, 38, 0.98);
     backdrop-filter: blur(24px) saturate(190%);
     -webkit-backdrop-filter: blur(24px) saturate(190%);
-    border: 1px solid rgba(255, 255, 255, 0.14);
+    border: 1px solid rgba(168, 85, 247, 0.3);
     box-shadow: 
-      inset 0 1px 1px 0 rgba(255, 255, 255, 0.15),
-      0 20px 50px -12px rgba(0, 0, 0, 0.7),
-      0 8px 24px 0 rgba(0, 0, 0, 0.4);
+      inset 0 1px 1px 0 rgba(255, 255, 255, 0.12),
+      0 20px 50px -12px rgba(0, 0, 0, 0.8),
+      0 8px 24px 0 rgba(0, 0, 0, 0.5);
   }
 
   /* ── Liquid Glass Modal Window (Deep Purple Theme) ──────────── */
@@ -936,11 +936,28 @@
 tr {
   transition: all 0.2s ease;
 }
-tr:hover td {
-  background-color: rgba(255, 255, 255, 0.40) !important;
+tr:hover td:not(.matrix-cell):not([data-heatmap="true"]) {
+  background-color: rgba(255, 255, 255, 0.40);
 }
-.dark tr:hover td {
-  background-color: rgba(255, 255, 255, 0.07) !important;
+.dark tr:hover td:not(.matrix-cell):not([data-heatmap="true"]) {
+  background-color: rgba(255, 255, 255, 0.07);
+}
+
+/* ── Matrix & Heatmap Cell Hover Protection ───────────────────── */
+td.matrix-cell[data-has-value="true"],
+td[data-heatmap="true"][data-has-value="true"],
+tr:hover td.matrix-cell[data-has-value="true"],
+tr:hover td[data-heatmap="true"][data-has-value="true"],
+.dark tr:hover td.matrix-cell[data-has-value="true"],
+.dark tr:hover td[data-heatmap="true"][data-has-value="true"] {
+  background-color: var(--matrix-bg) !important;
+  color: var(--matrix-fg) !important;
+}
+
+td.matrix-cell:hover[data-has-value="true"],
+td[data-heatmap="true"]:hover[data-has-value="true"] {
+  filter: brightness(1.15) !important;
+  box-shadow: inset 0 0 0 2px rgba(var(--brand-rgb), 0.75) !important;
 }
 
 /* ── Theme Aware Profit & Loss Cards (iPhone Glass) ───────────── */
@@ -1002,3 +1019,102 @@ input[type="month"] {
   }
 }
 
+/* ── Master Console Theme Adaptations (Light & Dark) ─────────────────── */
+html:not(.dark) .master-console-container {
+  background-color: #f8fafc;
+  color: #0f172a;
+}
+
+html:not(.dark) .master-console-container header {
+  background-color: rgba(255, 255, 255, 0.95);
+  border-bottom-color: #e2e8f0;
+  box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.04);
+}
+
+/* Light mode card surface fallbacks for any lingering dark utility classes */
+html:not(.dark) .master-console-container .bg-zinc-900,
+html:not(.dark) .master-console-container .bg-zinc-900\/60,
+html:not(.dark) .master-console-container .bg-zinc-900\/50,
+html:not(.dark) .master-console-container .bg-zinc-900\/40,
+html:not(.dark) .master-console-container .bg-zinc-900\/80 {
+  background-color: #ffffff;
+  border-color: #e2e8f0;
+}
+
+html:not(.dark) .master-console-container .bg-zinc-950,
+html:not(.dark) .master-console-container .bg-zinc-950\/60,
+html:not(.dark) .master-console-container .bg-zinc-950\/80 {
+  background-color: #f8fafc;
+  border-color: #e2e8f0;
+}
+
+html:not(.dark) .master-console-container .bg-zinc-800,
+html:not(.dark) .master-console-container .bg-zinc-800\/80 {
+  background-color: #f1f5f9;
+  border-color: #e2e8f0;
+  color: #334155;
+}
+
+html:not(.dark) .master-console-container .border-zinc-800,
+html:not(.dark) .master-console-container .border-zinc-800\/80,
+html:not(.dark) .master-console-container .border-zinc-800\/60,
+html:not(.dark) .master-console-container .border-zinc-700 {
+  border-color: #e2e8f0;
+}
+
+/* Inputs, selects, and textareas in light mode */
+html:not(.dark) .master-console-container input:not([type="checkbox"]):not([type="radio"]),
+html:not(.dark) .master-console-container select,
+html:not(.dark) .master-console-container textarea {
+  background-color: #ffffff;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
+html:not(.dark) .master-console-container input::placeholder,
+html:not(.dark) .master-console-container textarea::placeholder {
+  color: #94a3b8;
+}
+
+/* Table styling in light mode */
+html:not(.dark) .master-console-container table thead,
+html:not(.dark) .master-console-container table thead tr,
+html:not(.dark) .master-console-container table thead th {
+  background-color: #f1f5f9;
+  color: #475569;
+  border-bottom-color: #e2e8f0;
+}
+
+html:not(.dark) .master-console-container table tbody tr:hover {
+  background-color: #f8fafc;
+}
+
+html:not(.dark) .master-console-container .divide-zinc-800 > :not([hidden]) ~ :not([hidden]),
+html:not(.dark) .master-console-container .divide-zinc-800\/60 > :not([hidden]) ~ :not([hidden]),
+html:not(.dark) .master-console-container .divide-zinc-800\/50 > :not([hidden]) ~ :not([hidden]) {
+  border-color: #e2e8f0;
+}
+
+/* Modal backdrop in light mode */
+html:not(.dark) .master-console-container .fixed.inset-0 {
+  background-color: rgba(15, 23, 42, 0.45);
+}
+
+html.dark .master-console-container {
+  background-color: #070b14;
+}
+
+html.dark .master-console-container header {
+  background-color: rgba(11, 16, 29, 0.85);
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+
+
+
+
+
+/* Full-screen overlays must start at the very top of the window. When one is rendered inside a `space-y-*`
+   container, that utility adds a top margin to it and leaves a strip uncovered above the dim layer. */
+.fixed.inset-0 {
+  margin: 0 !important;
+}

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useCeo } from '../../context/CeoContext';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import {
   Menu,
   LogOut,
@@ -16,6 +16,8 @@ import {
 export default function CeoHeader({ onOpenMobile }) {
   const { user, logout } = useAuth();
   const { selectedPeriod, setSelectedPeriod, availablePeriods } = useCeo();
+  // The Quarter Review has its own quarter picker (fiscal year). A second, calendar-based picker here would show two different periods.
+  const onReview = useLocation().pathname.startsWith('/ceo/compare');
   const navigate = useNavigate();
 
   const [isPeriodMenuOpen, setIsPeriodMenuOpen] = useState(false);
@@ -54,7 +56,7 @@ export default function CeoHeader({ onOpenMobile }) {
       {/* Right: Global Period Filter & Profile Controls */}
       <div className="flex items-center gap-3">
         {/* Global Period Filter Dropdown */}
-        <div className="relative">
+        {!onReview && <div className="relative">
           <button
             onClick={() => setIsPeriodMenuOpen((v) => !v)}
             className="flex items-center gap-2 px-3 py-1.5 rounded-xl border border-surface-200 dark:border-surface-700 bg-white/90 dark:bg-surface-800/90 text-xs font-bold text-surface-800 dark:text-surface-100 hover:border-brand-500 transition-colors shadow-xs"
@@ -96,7 +98,7 @@ export default function CeoHeader({ onOpenMobile }) {
               </div>
             </>
           )}
-        </div>
+        </div>}
 
         {/* Notifications Button */}
         <button

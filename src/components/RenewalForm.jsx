@@ -31,12 +31,15 @@ export default function RenewalForm({
     ? String(editData.category_id) 
     : (initialCategoryId 
         ? String(initialCategoryId) 
-        : (isUser && user?.categoryId ? String(user.categoryId) : ''));
+        : '');
 
   const [departments, setDepartments] = useState([]);
   const [departmentsLoading, setDepartmentsLoading] = useState(false);
   const [services, setServices] = useState([]);
   const [servicesLoading, setServicesLoading] = useState(false);
+  const [addingService, setAddingService] = useState(false);
+  const [newServiceName, setNewServiceName] = useState('');
+  const [creatingService, setCreatingService] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
@@ -80,7 +83,7 @@ export default function RenewalForm({
 
   const [formData, setFormData] = useState({
     client_name: editData?.client_name || '',
-    service: editData?.service || (isUser && user?.categoryName ? user.categoryName : ''),
+    service: editData?.service || '',
     department_id: defaultDeptId,
     category_id: defaultCatId,
     renewal_date: editData?.renewal_date ? formatDateForInput(editData.renewal_date) : '',
@@ -89,6 +92,8 @@ export default function RenewalForm({
     client_email: editData?.client_email || '',
     sales_email: editData?.sales_email || '',
     contact_number: editData?.contact_number || '',
+    contact_person: editData?.contact_person || '',
+    client_address: editData?.client_address || '',
     reference_id: editData?.reference_id || '',
     invoice_number: editData?.invoice_number || '',
     quotation_number: editData?.quotation_number || '',
@@ -128,15 +133,17 @@ export default function RenewalForm({
     return () => { isMounted = false; };
   }, [token]);
 
-  // Fetch services whenever department_id changes
+  // Fetch services: either for specific department, or all department services for tenant
   useEffect(() => {
-    if (!token || !formData.department_id) {
-      setServices([]);
-      return;
-    }
+    if (!token) return;
     let isMounted = true;
     setServicesLoading(true);
-    fetch(`/api/departments/${formData.department_id}/services`, {
+
+    const url = formData.department_id 
+      ? `/api/departments/${formData.department_id}/services`
+      : '/api/services';
+
+    fetch(url, {
       headers: { Authorization: `Bearer ${token}` }
     })
       .then(res => res.ok ? res.json() : [])
@@ -150,17 +157,18 @@ export default function RenewalForm({
           const matched = activeServices.find(s => String(s.id) === String(formData.category_id));
           if (matched) {
             setSelectedMainService(matched.name);
+            if (!formData.department_id && matched.department_id) {
+              setFormData(prev => ({ ...prev, department_id: String(matched.department_id) }));
+            }
           }
         } else if (formData.service) {
           const matched = activeServices.find(s => s.name.toLowerCase() === formData.service.toLowerCase());
           if (matched) {
-            setFormData(prev => ({ ...prev, category_id: String(matched.id) }));
-            setSelectedMainService(matched.name);
-          }
-        } else if (isUser && user?.categoryId) {
-          const matched = activeServices.find(s => s.id === user.categoryId);
-          if (matched) {
-            setFormData(prev => ({ ...prev, category_id: String(matched.id), service: matched.name }));
+            setFormData(prev => ({ 
+              ...prev, 
+              category_id: String(matched.id),
+              department_id: prev.department_id || (matched.department_id ? String(matched.department_id) : prev.department_id)
+            }));
             setSelectedMainService(matched.name);
           }
         }
@@ -171,6 +179,36 @@ export default function RenewalForm({
       });
     return () => { isMounted = false; };
   }, [formData.department_id, token, isUser, user]);
+
+  // Users add the services they renew themselves (no pre-assigned service).
+  const handleCreateService = async () => {
+    const name = newServiceName.trim();
+    if (!name || !formData.department_id) return;
+    setCreatingService(true);
+    try {
+      const res = await fetch(`/api/departments/${formData.department_id}/services`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ name }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error || 'Failed to add service.');
+        return;
+      }
+      setServices(prev => [...prev, { ...data, is_active: true }]);
+      setFormData(prev => ({ ...prev, category_id: String(data.id), service: data.name }));
+      setSelectedMainService(data.name);
+      setSelectedSubServices([]);
+      setNewServiceName('');
+      setAddingService(false);
+      toast.success(`Service "${data.name}" added.`);
+    } catch {
+      toast.error('Failed to add service.');
+    } finally {
+      setCreatingService(false);
+    }
+  };
 
   const handleDepartmentChange = (e) => {
     const deptId = e.target.value;
@@ -191,7 +229,10 @@ export default function RenewalForm({
       setFormData(prev => ({
         ...prev,
         category_id: String(matched.id),
-        service: matched.name
+        service: matched.name,
+        department_id: prev.department_id || (matched.department_id ? String(matched.department_id) : prev.department_id),
+        owner: !prev.owner && matched.assigned_user_name ? matched.assigned_user_name : prev.owner,
+        sales_email: !prev.sales_email && matched.assigned_user_email ? matched.assigned_user_email : prev.sales_email
       }));
       setSelectedMainService(matched.name);
       setSelectedSubServices([]);
@@ -348,6 +389,15 @@ export default function RenewalForm({
       submissionData.department_id = parseInt(submissionData.department_id, 10);
       submissionData.category_id = parseInt(submissionData.category_id, 10);
 
+      if (submissionData.plan_period) {
+        const pp = String(submissionData.plan_period).trim().toLowerCase().replace(/[\s-]+/g, '_');
+        if (pp.includes('month')) submissionData.plan_period = 'monthly_plan';
+        else if (pp.includes('quarter')) submissionData.plan_period = 'quarterly_plan';
+        else if (pp.includes('half')) submissionData.plan_period = 'halfly_plan';
+        else if (pp.includes('year')) submissionData.plan_period = 'yearly_plan';
+        else submissionData.plan_period = 'yearly_plan';
+      }
+
       const url = editData ? `/api/renewals/${editData.id}` : '/api/renewals';
       const method = editData ? 'PUT' : 'POST';
       
@@ -475,8 +525,17 @@ export default function RenewalForm({
                   <GlassSelect 
                     required
                     value={formData.category_id ? String(formData.category_id) : ''} 
-                    placeholder="Select Service..."
-                    options={services.map(s => ({ value: String(s.id), label: s.name }))}
+                    placeholder="Select Department Service..."
+                    options={services.map(s => {
+                      let label = s.name;
+                      if (!formData.department_id && s.department_name) {
+                        label += ` (${s.department_name})`;
+                      }
+                      if (s.group_name) {
+                        label += ` • Group: ${s.group_name}`;
+                      }
+                      return { value: String(s.id), label };
+                    })}
                     onChange={handleServiceSelect} 
                     className="w-full"
                   />
@@ -486,18 +545,57 @@ export default function RenewalForm({
                       disabled
                       value="" 
                       placeholder={
-                        !formData.department_id 
-                          ? "First select a department above..." 
-                          : (servicesLoading ? "Loading services..." : "No services found in this department")
+                        servicesLoading ? "Loading services..." : (formData.department_id ? "No services yet — add one below." : "Select a department first, then add a service.")
                       }
                       options={[]}
                       onChange={() => {}} 
                       className="w-full opacity-60 cursor-not-allowed"
                     />
-                    {formData.department_id && !servicesLoading && (
+                    {!servicesLoading && (
                       <p className="text-[11px] text-amber-600 dark:text-amber-400 mt-1">
-                        No active services found in this department. Please create services under User Management.
+                        Add the service you are renewing below to get started.
                       </p>
+                    )}
+                  </div>
+                )}
+
+                {formData.department_id && !editData && (
+                  <div className="mt-2">
+                    {!addingService ? (
+                      <button
+                        type="button"
+                        onClick={() => setAddingService(true)}
+                        className="text-[11px] font-semibold text-brand-600 hover:underline"
+                      >
+                        + Add a new service
+                      </button>
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={newServiceName}
+                          onChange={e => setNewServiceName(e.target.value)}
+                          onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleCreateService(); } }}
+                          className="input-field flex-1"
+                          placeholder="e.g. Microsoft 365"
+                          autoFocus
+                        />
+                        <button
+                          type="button"
+                          onClick={handleCreateService}
+                          disabled={creatingService || !newServiceName.trim()}
+                          className="px-3 py-2 rounded-lg text-xs font-bold bg-brand-600 text-white disabled:opacity-50"
+                        >
+                          {creatingService ? 'Adding…' : 'Add'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => { setAddingService(false); setNewServiceName(''); }}
+                          className="px-2 py-2 text-xs text-slate-500"
+                        >
+                          Cancel
+                        </button>
+                      </div>
                     )}
                   </div>
                 )}
@@ -573,12 +671,20 @@ export default function RenewalForm({
               </div>
 
               <div>
-                <label className="label">Contact person <span className="text-red-500">*</span></label>
+                <label className="label">Renewal owner <span className="text-red-500">*</span></label>
                 <input type="text" name="owner" required value={formData.owner} onChange={handleChange} className="input-field" />
               </div>
               <div>
                 <label className="label">Contact number <span className="text-red-500">*</span></label>
                 <input type="text" name="contact_number" required value={formData.contact_number} onChange={handleChange} className="input-field" />
+              </div>
+              <div>
+                <label className="label">Client contact person</label>
+                <input type="text" name="contact_person" value={formData.contact_person} onChange={handleChange} className="input-field" placeholder="Who we speak to at the client" />
+              </div>
+              <div>
+                <label className="label">Client address</label>
+                <input type="text" name="client_address" value={formData.client_address} onChange={handleChange} className="input-field" placeholder="Office address" />
               </div>
 
               <div>
@@ -673,18 +779,13 @@ export default function RenewalForm({
 
               <div>
                 <label className="label">Entity</label>
-                <GlassSelect
+                <input
+                  type="text"
                   name="entity"
                   value={formData.entity}
-                  placeholder="Select entity..."
                   onChange={handleChange}
-                  options={[
-                    { value: '', label: 'Select entity...' },
-                    { value: 'MIPL', label: 'MIPL' },
-                    { value: 'SIDCORPTECH', label: 'SIDCORPTECH' },
-                    { value: 'SPIOT', label: 'SPIOT' },
-                  ]}
-                  className="w-full"
+                  className="input-field"
+                  placeholder="Enter entity..."
                 />
               </div>
 

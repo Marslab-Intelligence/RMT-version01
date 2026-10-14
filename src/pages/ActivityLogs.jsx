@@ -5,6 +5,7 @@ import toast from 'react-hot-toast';
 import { formatDateTime, formatTimeAgo } from '../utils/formatters';
 import EmptyState from '../components/common/EmptyState';
 import StatusBadge from '../components/common/StatusBadge';
+import GlassSelect from '../components/GlassSelect';
 import {
   Activity,
   Search,
@@ -528,66 +529,58 @@ export default function ActivityLogs() {
 
           {/* Department Selector */}
           <div className="md:col-span-3">
-            <div className="relative">
-              <Building2 className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <select
-                value={selectedDept}
-                onChange={e => {
-                  setSelectedDept(e.target.value);
-                  setSelectedUserId('all'); // reset user when dept changes
-                }}
-                className="w-full pl-8 pr-8 py-2 text-xs rounded-xl border border-[var(--glass-border)] bg-black/5 dark:bg-white/5 text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-brand-500/40 appearance-none cursor-pointer"
-              >
-                <option value="all" className="dark:bg-slate-900">All Departments</option>
-                {departments.map(d => (
-                  <option key={d} value={d} className="dark:bg-slate-900">{d}</option>
-                ))}
-              </select>
-            </div>
+            <GlassSelect
+              value={selectedDept}
+              onChange={(_, val) => {
+                setSelectedDept(val);
+                setSelectedUserId('all'); // reset user when dept changes
+              }}
+              options={[
+                { value: 'all', label: 'All Departments' },
+                ...departments.map(d => ({ value: d, label: d })),
+              ]}
+              icon={Building2}
+              size="sm"
+              className="w-full"
+            />
           </div>
 
           {/* Hierarchical User Selector */}
           <div className="md:col-span-3">
-            <div className="relative">
-              <User className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <select
-                value={selectedUserId}
-                onChange={e => setSelectedUserId(e.target.value)}
-                className="w-full pl-8 pr-8 py-2 text-xs rounded-xl border border-[var(--glass-border)] bg-black/5 dark:bg-white/5 text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-brand-500/40 appearance-none cursor-pointer"
-              >
-                <option value="all" className="dark:bg-slate-900">
-                  {selectedDept === 'all' ? 'All Operating Users' : `All Users in ${selectedDept}`}
-                </option>
-                {Object.entries(usersByDept)
+            <GlassSelect
+              value={selectedUserId}
+              onChange={(_, val) => setSelectedUserId(val)}
+              options={[
+                { value: 'all', label: selectedDept === 'all' ? 'All Operating Users' : `All Users in ${selectedDept}` },
+                ...Object.entries(usersByDept)
                   .filter(([dept]) => selectedDept === 'all' || dept.toLowerCase().includes(selectedDept.toLowerCase()))
-                  .map(([dept, uList]) => (
-                    <optgroup key={dept} label={dept} className="dark:bg-slate-950 font-bold">
-                      {uList.map(u => (
-                        <option key={u.id} value={u.id} className="dark:bg-slate-900 font-normal">
-                          {u.full_name} ({u.role})
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-              </select>
-            </div>
+                  .flatMap(([dept, uList]) => [
+                    { isHeader: true, label: dept },
+                    ...uList.map(u => ({ value: u.id, label: `${u.full_name} (${u.role})` }))
+                  ])
+              ]}
+              icon={User}
+              size="sm"
+              className="w-full"
+            />
           </div>
 
           {/* Date Range Preset */}
           <div className="md:col-span-2">
-            <div className="relative">
-              <Calendar className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <select
-                value={datePreset}
-                onChange={e => setDatePreset(e.target.value)}
-                className="w-full pl-8 pr-8 py-2 text-xs rounded-xl border border-[var(--glass-border)] bg-black/5 dark:bg-white/5 text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-brand-500/40 appearance-none cursor-pointer"
-              >
-                <option value="all" className="dark:bg-slate-900">All Time</option>
-                <option value="today" className="dark:bg-slate-900">Today (Last 24h)</option>
-                <option value="week" className="dark:bg-slate-900">Last 7 Days</option>
-                <option value="month" className="dark:bg-slate-900">Last 30 Days</option>
-              </select>
-            </div>
+            <GlassSelect
+              value={datePreset}
+              onChange={(_, val) => setDatePreset(val)}
+              options={[
+                { value: 'all', label: 'All Time' },
+                { value: 'today', label: 'Today (Last 24h)' },
+                { value: 'week', label: 'Last 7 Days' },
+                { value: 'month', label: 'Last 30 Days' },
+              ]}
+              icon={Calendar}
+              size="sm"
+              searchable={false}
+              className="w-full"
+            />
           </div>
         </div>
 
@@ -660,9 +653,6 @@ export default function ActivityLogs() {
                     <Building2 className="w-3.5 h-3.5" />
                     {selectedUser.department_name || 'General Operations'}
                   </span>
-                  {selectedUser.category_name && (
-                    <span>• {selectedUser.category_name}</span>
-                  )}
                   {selectedUser.email && (
                     <span className="font-mono text-[11px] opacity-75">
                       {selectedUser.email}

@@ -1,7 +1,7 @@
+import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
-import dotenv from 'dotenv';
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const dns = require('dns');
@@ -48,6 +48,7 @@ dns.lookup = function (hostname, options, callback) {
 
 import authRoutes from './routes/auth.js';
 import renewalRoutes from './routes/renewals.js';
+import infraRoutes from './routes/infra.js';
 import dashboardRoutes from './routes/dashboard.js';
 import webhookRoutes from './routes/webhooks.js';
 import visitRoutes from './routes/visits.js';
@@ -58,9 +59,23 @@ import analyticsRoutes from './routes/analytics.js';
 import automationRoutes from './routes/automation.js';
 import pricingRoutes from './routes/pricing.js';
 import ceoRoutes from './routes/ceo.js';
+import ceoCompareRoutes from './routes/ceoCompare.js';
+import quotationRoutes from './routes/quotations.js';
+import tenantRoutes from './routes/tenants.js';
+import billingRoutes from './routes/billing.js';
+import { subscriptionGate } from './middleware/subscriptionGate.js';
+import platformRouter from './platform/index.js';
 import { startScheduler } from './services/scheduler.js';
-
-dotenv.config();
+import apiKeysRoutes from './routes/apiKeys.js';
+import paasRenewalsRoutes from './routes/paasRenewals.js';
+import seatRightsizingRoutes from './routes/seatRightsizing.js';
+import licenseRoutes from './routes/license.js';
+import statusRoutes from './routes/status.js';
+import channelsRoutes from './routes/channels.js';
+import financeRoutes from './routes/finance.js';
+import supportRoutes from './routes/support.js';
+import accountRoutes from './routes/account.js';
+import { licenseGate } from './middleware/licenseGate.js';
 
 const app = express();
 app.set('trust proxy', 1);
@@ -77,92 +92,70 @@ try {
     contentSecurityPolicy: {
       directives: {
         defaultSrc: ["'self'"],
-        // 'unsafe-inline' on frame-src's inherited srcdoc context, plus the CDN
-        // hosts below, are required for the TopologyField decorative effect
-        // (src/components/ui/topology-field.jsx), which renders a sandboxed
-        // srcDoc iframe pulling Tailwind's play CDN, Iconify, and three.js.
-        scriptSrc: [
-          "'self'",
-          "'unsafe-inline'",
-          'https://unpkg.com',
-          'https://static.cloudflareinsights.com',
-          'https://cdn.tailwindcss.com',
-          'https://code.iconify.design',
-          'https://cdnjs.cloudflare.com',
-        ], // Required for Vite SPA bundles, Leaflet, Cloudflare Insights & TopologyField's iframe
-        styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com', 'https://unpkg.com'],
-        fontSrc: ["'self'", 'https://fonts.gstatic.com'],
-        imgSrc: ["'self'", 'data:', 'blob:', 'https://*.tile.openstreetmap.fr', 'https://tile.openstreetmap.fr', 'https://server.arcgisonline.com', 'https://*.basemaps.cartocdn.com', 'https://basemaps.cartocdn.com', 'https://*.tile.openstreetmap.org', 'https://tile.openstreetmap.org', 'https://unpkg.com', 'https://cdn.21st.dev'],
-        connectSrc: [
-          "'self'",
-          'https://unpkg.com',
-          'https://*.tile.openstreetmap.fr',
-          'https://tile.openstreetmap.fr',
-          'https://server.arcgisonline.com',
-          'https://*.basemaps.cartocdn.com',
-          'https://basemaps.cartocdn.com',
-          'https://*.tile.openstreetmap.org',
-          'https://tile.openstreetmap.org',
-          'https://cloudflareinsights.com',
-          'https://static.cloudflareinsights.com',
-          'https://api.iconify.design',
-          'https://api.simplesvg.com',
-          'https://api.unisvg.com',
-          'ws:',
-          'wss:',
-        ], // unpkg.com & openstreetmap for Leaflet sourcemaps/tiles; api.iconify.design for runtime icons
-        frameSrc: ["'self'"], // TopologyField's srcDoc iframe is same-origin
+        scriptSrc: ["'self'", "'unsafe-inline'", "'unsafe-eval'"],
+        styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
+        fontSrc: ["'self'", 'data:', "https://fonts.gstatic.com"],
+        imgSrc: ["'self'", 'data:', 'blob:'],
+        connectSrc: ["'self'", 'ws:', 'wss:'],
+        frameSrc: ["'none'"],
         objectSrc: ["'none'"],
         upgradeInsecureRequests: process.env.NODE_ENV === 'production' ? [] : null,
       },
     },
-    crossOriginEmbedderPolicy: false, // Allow external resources for SPA
+    crossOriginEmbedderPolicy: false,
     hsts: {
       maxAge: 31536000,
       includeSubDomains: true,
       preload: true,
     },
   }));
-  console.log('🔒 Helmet security headers enabled');
+  console.log('🔒 Helmet security headers enabled (Strict self-hosted CSP)');
 } catch {
   console.warn('⚠️  helmet not installed — skipping security headers. Run: npm install helmet');
 }
 
 // ============================================================
-// SECURITY: Rate Limiting — prevents brute-force & DoS
+// SECURITY: Rate Limiting — prevents brute-force & DoS (Fixes D-08)
+// Enforced in ALL environments (no 999999 bypass)
 // ============================================================
 try {
   const { rateLimit } = await import('express-rate-limit');
 
-  const isProd = process.env.NODE_ENV === 'production';
-
-  // General API rate limit: 10000 req / 15 min in prod, virtually unlimited in dev
+  // General API rate limit: 10000 req / 15 min
   const apiLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
-    max: isProd ? 10000 : 999999,
+    max: 10000,
     standardHeaders: true,
     legacyHeaders: false,
     message: { error: 'Too many requests, please try again later.' },
   });
 
-  // Strict auth rate limit: 60 req / 15 min in prod, virtually unlimited in dev
-  // Keyed by IP + account email (when available) so brute-force from one user does not lock out an entire corporate network IP
+  // Strict auth rate limit: 60 req / 15 min (D-06)
   const authLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
-    max: isProd ? 60 : 999999,
+    max: 60,
     standardHeaders: true,
     legacyHeaders: false,
     keyGenerator: (req) => {
-      const email = req.body?.email ? String(req.body.email).toLowerCase().trim() : '';
+      const email = req.body?.email || req.body?.username ? String(req.body.email || req.body.username).toLowerCase().trim() : '';
       return `${req.ip || 'unknown'}_${email}`;
     },
     message: { error: 'Too many authentication attempts. Please wait 15 minutes.' },
   });
 
-  // Admin rate limiter: 120 req / minute to prevent automated bulk modifications or user enumeration
+  // Password reset & recovery rate limit: 10 req / 15 min
+  const recoveryLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Too many recovery attempts. Please try again later.' },
+  });
+
+  // Admin rate limiter: 120 req / minute
   const adminLimiter = rateLimit({
     windowMs: 60 * 1000,
-    max: isProd ? 120 : 999999,
+    max: 120,
     standardHeaders: true,
     legacyHeaders: false,
     message: { error: 'Too many admin requests. Please slow down.' },
@@ -171,14 +164,21 @@ try {
   // Intelligence / AI agent rate limiter: 60 req / minute
   const intelligenceLimiter = rateLimit({
     windowMs: 60 * 1000,
-    max: isProd ? 60 : 999999,
+    max: 60,
     standardHeaders: true,
     legacyHeaders: false,
     message: { error: 'Too many intelligence analysis requests. Please wait a moment.' },
   });
 
   app.use('/api/', apiLimiter);
-  app.use('/api/auth/', authLimiter);
+  app.use('/api/auth/login', authLimiter);
+  app.use(['/api/auth/totp-login', '/api/auth/password-reset'], rateLimit({ windowMs: 10 * 60 * 1000, max: 60, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many attempts. Please wait a few minutes and try again.' } }));
+  app.use('/api/auth/mfa', rateLimit({ windowMs: 10 * 60 * 1000, max: 40, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many verification attempts. Please wait a few minutes and try again.' } }));
+  app.use('/api/auth/forgot-password', recoveryLimiter);
+  app.use('/api/auth/reset-password', recoveryLimiter);
+  app.use('/api/auth/recovery', recoveryLimiter);
+  app.use('/api/admin/', adminLimiter);
+  app.use('/api/ceo/intelligence', intelligenceLimiter);
   app.use('/api/admin/', adminLimiter);
   app.use('/api/ceo/intelligence/', intelligenceLimiter);
   app.use('/api/agent/', intelligenceLimiter);
@@ -254,8 +254,14 @@ app.use(cors({
 
 // ============================================================
 // Body parsers — with payload size limits to prevent DoS
+// (verify callback captures req.rawBody for webhook HMAC verification)
 // ============================================================
-app.use(express.json({ limit: '2mb' }));
+app.use(express.json({
+  limit: '2mb',
+  verify: (req, res, buf) => {
+    req.rawBody = buf;
+  }
+}));
 app.use(express.urlencoded({ extended: false, limit: '2mb' }));
 app.use(cookieParser()); // Parse HttpOnly refresh-token cookie
 
@@ -270,11 +276,36 @@ app.use((req, res, next) => {
 
 import tilesRoutes from './routes/tiles.js';
 import agentRoutes from './routes/agent.js';
+import clientPortalRoutes from './routes/clientPortal.js';
+import tenantPaymentsRoutes from './routes/tenantPayments.js';
+
+import { resolveTenant } from './middleware/tenant.js';
+
+// ============================================================
+// M7 Master Admin Control Plane & Core Authentication
+// Mounted BEFORE resolveTenant & subscriptionGate — operates across tenants.
+// ============================================================
+app.use('/api/platform', platformRouter);
+app.use('/api/auth', authRoutes);
+
+// ============================================================
+// Multi-Tenant Context Resolution (Subdomain / Header / ALS)
+// ============================================================
+app.use('/api', resolveTenant);
+
+// ============================================================
+// M6 Subscription State Machine Gate
+// Runs after tenant resolution on all authenticated routes.
+// Auth and billing routes are exempt so users can always log in
+// and reach the billing/upgrade screen.
+// ============================================================
+app.use('/api', subscriptionGate);
+app.use('/api', licenseGate);
 
 // ============================================================
 // Routes
 // ============================================================
-app.use('/api/auth', authRoutes);
+app.use('/api/infra', infraRoutes);
 app.use('/api/renewals', renewalRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/webhooks', webhookRoutes);
@@ -289,7 +320,22 @@ app.use('/api/automation', automationRoutes);
 app.use('/api/tiles', tilesRoutes);
 app.use('/api/pricing', pricingRoutes);
 app.use('/api/agent', agentRoutes);
+app.use('/api/ceo/compare', ceoCompareRoutes);
 app.use('/api/ceo', ceoRoutes);
+app.use('/api/quotations', quotationRoutes);
+app.use('/api/tenants', tenantRoutes);
+app.use('/api/billing', billingRoutes);
+app.use('/api/portal', clientPortalRoutes);
+app.use('/api/admin/payment-config', tenantPaymentsRoutes);
+app.use('/api/paas', apiKeysRoutes);
+app.use('/api/v1/renewals', paasRenewalsRoutes);
+app.use('/api/seat-rightsizing', seatRightsizingRoutes);
+app.use('/api/license', licenseRoutes);
+app.use('/api/status', statusRoutes);
+app.use('/api/channels', channelsRoutes);
+app.use('/api/finance', financeRoutes);
+app.use('/api/support', supportRoutes);
+app.use('/api/account', accountRoutes);
 
 // Client-side error telemetry — sanitized to prevent log injection
 app.post('/api/log-error', express.json({ limit: '10kb' }), (req, res) => {
@@ -351,6 +397,11 @@ if (fs.existsSync(distPath)) {
     res.status(404).type('text/plain').send('Asset not found');
   });
 
+  // User manual (static site in public/user-manual) answers at /user-manual
+  app.get(['/user-manual', '/user-manual/'], (req, res) => {
+    res.sendFile(path.join(distPath, 'user-manual', 'index.html'));
+  });
+
   app.get('*', (req, res) => {
     res.sendFile(path.join(distPath, 'index.html'));
   });
@@ -369,23 +420,23 @@ app.use((err, req, res, _next) => {
 });
 
 import { initDb } from './db.js';
-import { getAgentBudgetStatus } from './agent/geminiClient.js';
+import { startRealtimeSubscriber } from './services/realtime.js';
 
 app.listen(PORT, async () => {
   await initDb();
-  console.log(`🚀 RenewalPro API running on http://localhost:${PORT}`);
-
-  // Observable-by-design: a missing key doesn't crash anything (every
-  // geminiClient export fails closed to a regex/rule-based fallback), which
-  // is exactly why it can go unnoticed for a long time otherwise — this
-  // makes "the agent is running degraded" visible in the boot log every time.
-  if (!getAgentBudgetStatus().hasApiKey) {
-    console.warn('⚠️  GEMINI_API_KEY is not set — AI agent is running in regex/rule-fallback-only mode (no LLM intent classification, outreach drafting, or natural-language query answering). Set GEMINI_API_KEY to enable it.');
-  } else {
-    console.log('🤖 GEMINI_API_KEY detected — AI agent LLM features enabled.');
-  }
+  await startRealtimeSubscriber();
+  console.log(`🚀 RMT API running on http://localhost:${PORT}`);
 
   startScheduler();
+
+  // Separate demo instance: always keep one live, freshly seeded sandbox available.
+  if (process.env.DEMO_INSTANCE === 'true') {
+    const { ensureLiveDemoWorkspace } = await import('./platform/demo.js');
+    const provision = () => ensureLiveDemoWorkspace().catch(e => console.error('[demo provision]', e?.message || e));
+    await provision();
+    setInterval(provision, 60 * 60 * 1000);
+    console.log('🧪 DEMO INSTANCE — isolated database; demo logins are shown on the login page.');
+  }
 });
 
 process.on('uncaughtException', (err) => {

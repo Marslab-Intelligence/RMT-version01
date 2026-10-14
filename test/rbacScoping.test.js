@@ -2,6 +2,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import db from '../server/db.js';
 import { buildScopeClause, isRecordVisibleToUser } from '../server/utils/scope.js';
+import { ensureTestDb } from './setupTestDb.js';
 
 // Verifies the RBAC v2 hierarchy against the REAL local Postgres sandbox
 // (house style here is to hit a real DB, not mock it — see server/utils/scope.js's
@@ -20,14 +21,43 @@ const awsUser = () => ({ role: 'user', departmentId: softwareDeptId, categoryId:
 const msUser = () => ({ role: 'user', departmentId: softwareDeptId, categoryId: msCatId, fullName: 'MS Owner', email: 'ms.owner@rbactest.local' });
 
 before(async () => {
-  const { rows: [swDept] } = await db.query("SELECT id FROM departments WHERE slug = 'software-renewals'");
-  const { rows: [hwDept] } = await db.query("SELECT id FROM departments WHERE slug = 'hardware-renewals'");
+  await ensureTestDb();
+
+  let { rows: [t] } = await db.query("SELECT id FROM tenants WHERE slug IN ('marslab', 'marslabtech') LIMIT 1");
+  if (!t) {
+    const { rows: [fallback] } = await db.query("SELECT id FROM tenants WHERE status = 'active' ORDER BY created_at ASC LIMIT 1");
+    t = fallback;
+  }
+  const testTenantId = t.id;
+
+  let { rows: [swDept] } = await db.query("SELECT id FROM departments WHERE slug = 'software-renewals' AND tenant_id = $1", [testTenantId]);
+  if (!swDept) {
+    const res = await db.query("INSERT INTO departments (name, slug, tenant_id) VALUES ('Software Renewals', 'software-renewals', $1) RETURNING id", [testTenantId]);
+    swDept = res.rows[0];
+  }
+  let { rows: [hwDept] } = await db.query("SELECT id FROM departments WHERE slug = 'hardware-renewals' AND tenant_id = $1", [testTenantId]);
+  if (!hwDept) {
+    const res = await db.query("INSERT INTO departments (name, slug, tenant_id) VALUES ('Hardware Renewals', 'hardware-renewals', $1) RETURNING id", [testTenantId]);
+    hwDept = res.rows[0];
+  }
   softwareDeptId = swDept.id;
   hardwareDeptId = hwDept.id;
 
-  const { rows: [aws] } = await db.query("SELECT id FROM categories WHERE department_id = $1 AND slug = 'aws'", [softwareDeptId]);
-  const { rows: [ms] } = await db.query("SELECT id FROM categories WHERE department_id = $1 AND slug = 'microsoft'", [softwareDeptId]);
-  const { rows: [servers] } = await db.query("SELECT id FROM categories WHERE department_id = $1 AND slug = 'servers'", [hardwareDeptId]);
+  let { rows: [aws] } = await db.query("SELECT id FROM categories WHERE department_id = $1 AND slug = 'aws'", [softwareDeptId]);
+  if (!aws) {
+    const res = await db.query("INSERT INTO categories (name, slug, department_id, tenant_id) VALUES ('AWS', 'aws', $1, $2) RETURNING id", [softwareDeptId, testTenantId]);
+    aws = res.rows[0];
+  }
+  let { rows: [ms] } = await db.query("SELECT id FROM categories WHERE department_id = $1 AND slug = 'microsoft'", [softwareDeptId]);
+  if (!ms) {
+    const res = await db.query("INSERT INTO categories (name, slug, department_id, tenant_id) VALUES ('Microsoft', 'microsoft', $1, $2) RETURNING id", [softwareDeptId, testTenantId]);
+    ms = res.rows[0];
+  }
+  let { rows: [servers] } = await db.query("SELECT id FROM categories WHERE department_id = $1 AND slug = 'servers'", [hardwareDeptId]);
+  if (!servers) {
+    const res = await db.query("INSERT INTO categories (name, slug, department_id, tenant_id) VALUES ('Servers', 'servers', $1, $2) RETURNING id", [hardwareDeptId, testTenantId]);
+    servers = res.rows[0];
+  }
   awsCatId = aws.id;
   msCatId = ms.id;
   serversCatId = servers.id;
@@ -41,9 +71,9 @@ before(async () => {
   ];
   for (const [unique_id, client_name, service, owner, client_email, department_id, category_id] of rows) {
     const { rows: [inserted] } = await db.query(
-      `INSERT INTO renewals (unique_id, client_name, service, owner, client_email, department_id, category_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-      [unique_id, client_name, service, owner, client_email, department_id, category_id]
+      `INSERT INTO renewals (unique_id, client_name, service, owner, client_email, department_id, category_id, tenant_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+      [unique_id, client_name, service, owner, client_email, department_id, category_id, testTenantId]
     );
     insertedRenewalIds.push(inserted.id);
   }

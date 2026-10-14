@@ -617,37 +617,37 @@ export default function GlassDatePicker({
                   <span>Time:</span>
                 </div>
                 <div className="flex items-center gap-1.5 font-mono text-xs">
-                  <select
-                    value={selectedHours}
-                    onChange={(e) => {
-                      const h = parseInt(e.target.value, 10);
-                      setSelectedHours(h);
-                      if (parsedDate) emitDate(parsedDate, h, selectedMinutes);
-                    }}
-                    className="bg-black/5 dark:bg-white/10 rounded-lg px-2 py-1 text-slate-900 dark:text-white border border-black/5 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-brand-500 font-bold"
-                  >
-                    {Array.from({ length: 24 }, (_, i) => (
-                      <option key={i} value={i} className="bg-white dark:bg-surface-800 text-slate-900 dark:text-white">
-                        {String(i).padStart(2, '0')}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="flex items-center rounded-lg bg-black/5 dark:bg-white/10 border border-black/5 dark:border-white/10 px-1.5 py-0.5">
+                    <input
+                      type="number"
+                      min={0}
+                      max={23}
+                      value={String(selectedHours).padStart(2, '0')}
+                      onChange={(e) => {
+                        const val = parseInt(e.target.value, 10);
+                        const h = isNaN(val) ? 0 : Math.max(0, Math.min(23, val));
+                        setSelectedHours(h);
+                        if (parsedDate) emitDate(parsedDate, h, selectedMinutes);
+                      }}
+                      className="w-7 text-center bg-transparent text-slate-900 dark:text-white focus:outline-none font-bold [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                    />
+                  </div>
                   <span className="text-slate-400 font-bold">:</span>
-                  <select
-                    value={selectedMinutes}
-                    onChange={(e) => {
-                      const m = parseInt(e.target.value, 10);
-                      setSelectedMinutes(m);
-                      if (parsedDate) emitDate(parsedDate, selectedHours, m);
-                    }}
-                    className="bg-black/5 dark:bg-white/10 rounded-lg px-2 py-1 text-slate-900 dark:text-white border border-black/5 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-brand-500 font-bold"
-                  >
-                    {Array.from({ length: 60 }, (_, i) => (
-                      <option key={i} value={i} className="bg-white dark:bg-surface-800 text-slate-900 dark:text-white">
-                        {String(i).padStart(2, '0')}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="flex items-center rounded-lg bg-black/5 dark:bg-white/10 border border-black/5 dark:border-white/10 px-1.5 py-0.5">
+                    <input
+                      type="number"
+                      min={0}
+                      max={59}
+                      value={String(selectedMinutes).padStart(2, '0')}
+                      onChange={(e) => {
+                        const val = parseInt(e.target.value, 10);
+                        const m = isNaN(val) ? 0 : Math.max(0, Math.min(59, val));
+                        setSelectedMinutes(m);
+                        if (parsedDate) emitDate(parsedDate, selectedHours, m);
+                      }}
+                      className="w-7 text-center bg-transparent text-slate-900 dark:text-white focus:outline-none font-bold [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                    />
+                  </div>
                 </div>
               </div>
             )}

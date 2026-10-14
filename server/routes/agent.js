@@ -6,13 +6,13 @@ import { runDailySweep } from '../agent/dailySweep.js';
 import { runGuardianIntegrityScan } from '../agent/guardian.js';
 import { parseNaturalLanguageMutation, executeNaturalLanguageMutation } from '../agent/naturalLanguageEditor.js';
 import { computeRiskScore } from '../agent/riskScorer.js';
-import { getAgentBudgetStatus } from '../agent/geminiClient.js';
+import { getAgentBudgetStatus } from '../agent/agentClient.js';
 import { buildScopeClause, isRecordVisibleToUser } from '../utils/scope.js';
 import { sendEmail } from '../services/emailService.js';
 
 const router = express.Router();
 
-// AI usage/quota status — lets the chat UI show how much of the daily Gemini
+// AI usage/quota status — lets the chat UI show how much of the daily agent
 // allowance has been used and stop offering the AI path once it's gone,
 // rather than the user finding out via a confusing failed request.
 router.get('/usage', authenticateToken, (req, res) => {
@@ -36,6 +36,16 @@ router.post('/query', authenticateToken, async (req, res) => {
     console.error('Agent query error:', err);
     res.status(500).json({ error: 'Failed to process agent query.' });
   }
+});
+
+// The signed-in user's own recent agent requests (what is running, done or failed)
+router.get('/my-requests', authenticateToken, async (req, res) => {
+  try {
+    const { rows } = await db.query(
+      `SELECT id, status, payload->>'prompt' AS prompt, error, created_at, started_at, completed_at
+         FROM agent_jobs WHERE user_id = $1 ORDER BY created_at DESC LIMIT 8`, [req.user.id]);
+    res.json(rows);
+  } catch (err) { res.status(500).json({ error: 'Could not load your requests.' }); }
 });
 
 // Fetch a background job's status/result — the piece that was missing

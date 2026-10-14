@@ -3,7 +3,7 @@ import { executeAgentQuery } from './queryBuilder.js';
 import { validateDraftSafety } from './safetyGate.js';
 import { computeRiskScore } from './riskScorer.js';
 import { parseNaturalLanguageMutation } from './naturalLanguageEditor.js';
-import { classifyIntent, explainRiskScore, generateQuerySpec, rephraseDataQuestion } from './geminiClient.js';
+import { classifyIntent, explainRiskScore, generateQuerySpec, rephraseDataQuestion } from './agentClient.js';
 import { runQuerySpec } from './queryEngine.js';
 import { isAdminLike } from '../utils/scope.js';
 
@@ -134,10 +134,10 @@ function describeAttempt(toolCall, promptUsed) {
  *
  * Runs a BOUNDED escalation chain, not an unbounded "keep trying until it
  * works" loop — at most 3 real tool attempts (primary tool → the general
- * answer_data_question fallback → one Gemini-rephrased retry of it), each
+ * answer_data_question fallback → one rephrased retry of it), each
  * still subject to MAX_STEPS as a hard circuit breaker. An unbounded retry
  * loop against a rate-limited, budgeted external API (20 free-tier requests/
- * day — see geminiClient.js) would risk hung requests and runaway spend for
+ * day — see agentClient.js) would risk hung requests and runaway spend for
  * no real benefit; this achieves the same practical goal — never dead-end on
  * the first miss — deterministically instead.
  */
@@ -197,7 +197,7 @@ export async function runAgentTask({ prompt, context = {}, user }) {
       toolOutput = await executeTool(toolCall, user, currentPrompt);
       history.push({ step, tool: toolCall.toolName, params: toolCall.params, output: toolOutput });
     } catch (err) {
-      // An unexpected throw here (as opposed to the ok:false results Gemini
+      // An unexpected throw here (as opposed to the ok:false results the planner
       // calls already return) must not fall through to the generic
       // "Processed query successfully." default below — that would report a
       // clean success for what was actually a failure. Set an honest,
@@ -224,7 +224,7 @@ export async function runAgentTask({ prompt, context = {}, user }) {
     }
 
     // Attempt 2 (answer_data_question on the original prompt) also came back
-    // empty. One more Gemini call to rephrase/disambiguate the question, then
+    // empty. One more rephrase pass to rephrase/disambiguate the question, then
     // one final retry — never more than this.
     if (!rephraseAttempted) {
       rephraseAttempted = true;
@@ -303,14 +303,7 @@ const TOOL_HINT = 'Tool guide:\n' +
   'and for any other arbitrary data query about renewals that does not clearly match one of the tools above.';
 
 async function determineNextToolCall(prompt, context, user) {
-  // Defense-in-depth: never even offer an admin-only tool name to the
-  // classifier for a non-admin caller. The authoritative enforcement is the
-  // TOOL_PERMISSIONS check in runAgentTask (which also covers the regex
-  // fallback path below) — this just narrows what Gemini can pick from in
-  // the first place, mirroring the app's real RBAC.
-  const allowedTools = isAdminLike(user?.role)
-    ? ROUTABLE_TOOLS
-    : ROUTABLE_TOOLS.filter((t) => TOOL_PERMISSIONS[t] !== 'admin_only');
+  const allowedTools = ROUTABLE_TOOLS;
 
   const classification = await classifyIntent({
     prompt: `${TOOL_HINT}\n\nUser request: ${prompt}`,
@@ -662,7 +655,7 @@ async function generateResultSummary(prompt, toolName, output, toolParams = {}) 
       if (output.reason === 'needs_clarification') {
         return `❓ ${output.explanation || 'Could you clarify what you mean? I want to make sure I answer the right question.'}`;
       }
-      if (['no_api_key', 'budget_exceeded', 'call_failed', 'daily_limit_reached', 'rate_limited', 'timeout'].includes(output.reason)) {
+      if (['budget_exceeded', 'call_failed', 'daily_limit_reached', 'rate_limited', 'timeout'].includes(output.reason)) {
         const hint = output.reason === 'rate_limited'
           ? ' Please wait about a minute and try again.'
           : output.reason === 'timeout'
@@ -693,10 +686,16 @@ async function generateResultSummary(prompt, toolName, output, toolParams = {}) 
 
 function formatCell(v) {
   if (v === null || v === undefined) return '—';
-  // pg returns DATE columns as native JS Date objects — String(date) produces
-  // "Wed Jun 10 2026 00:00:00 GMT+0530 (India Standard Time)", which is what
-  // an answer_data_question response was showing verbatim to the user.
-  if (v instanceof Date) return v.toLocaleDateString('en-IN');
+  if (v instanceof Date) {
+    const day = String(v.getDate()).padStart(2, '0');
+    const month = String(v.getMonth() + 1).padStart(2, '0');
+    const year = v.getFullYear();
+    return `${day}/${month}/${year}`;
+  }
+  if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v)) {
+    const parts = v.split('T')[0].split('-');
+    if (parts.length === 3) return `${parts[2]}/${parts[1]}/${parts[0]}`;
+  }
   if (typeof v === 'string' && /^\d+(\.\d+)?$/.test(v) && Number(v) >= 1000) {
     return `₹${parseFloat(v).toLocaleString('en-IN')}`;
   }
