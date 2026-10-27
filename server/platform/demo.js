@@ -203,6 +203,56 @@ export async function createDemoWorkspace(label, admin = null, ctx = {}) {
         }
       }
 
+      // Seed curated dummy custom dashboard configuration for each demo account
+      const tmpl = role === 'dept_admin'
+        ? 'risk_guardian'
+        : role === 'user'
+        ? 'sales_closer'
+        : role === 'infra_manager'
+        ? 'minimalist_focus'
+        : 'executive_velocity';
+
+      const widgets = role === 'dept_admin'
+        ? ['kpi_priority_pulse', 'table_overdue_contracts', 'table_pending_approvals', 'chart_status_breakdown', 'chart_monthly_trend']
+        : role === 'user'
+        ? ['kpi_pipeline_health', 'kpi_priority_pulse', 'table_action_queue', 'table_due_this_week', 'chart_status_breakdown']
+        : role === 'infra_manager'
+        ? ['kpi_priority_pulse', 'table_action_queue', 'chart_status_breakdown']
+        : role === 'ceo'
+        ? ['kpi_revenue_velocity', 'kpi_financial_margins', 'kpi_priority_pulse', 'chart_monthly_trend', 'chart_service_distribution', 'table_overdue_contracts']
+        : ['kpi_revenue_velocity', 'kpi_priority_pulse', 'chart_monthly_trend', 'chart_service_distribution', 'table_action_queue'];
+
+      const tmplName = tmpl === 'risk_guardian'
+        ? 'Operations & Risk Guardian'
+        : tmpl === 'sales_closer'
+        ? 'Sales Quota & Pipeline Closer'
+        : tmpl === 'minimalist_focus'
+        ? 'Minimalist Focus Deck'
+        : 'Executive Velocity';
+
+      const dashboardSeed = {
+        isEnabled: true,
+        activeTemplate: tmpl,
+        templateName: tmplName,
+        themeAccent: role === 'dept_admin' ? 'amber' : role === 'user' ? 'indigo' : role === 'infra_manager' ? 'slate' : 'brand',
+        density: role === 'dept_admin' || role === 'infra_manager' ? 'compact' : 'comfortable',
+        widgets,
+        customTitle: `${name}'s Custom Workspace`,
+        quickFilters: { dateRange: 'all', status: 'all' },
+      };
+
+      await client.query(
+        `INSERT INTO marslab_schema.user_dashboard_configs
+           (user_id, tenant_id, is_enabled, active_template, layout_config, updated_at)
+         VALUES ($1, $2, TRUE, $3, $4, CURRENT_TIMESTAMP)
+         ON CONFLICT (user_id) DO UPDATE SET
+           is_enabled = EXCLUDED.is_enabled,
+           active_template = EXCLUDED.active_template,
+           layout_config = EXCLUDED.layout_config,
+           updated_at = CURRENT_TIMESTAMP`,
+        [newUser.id, tenant.id, tmpl, JSON.stringify(dashboardSeed)]
+      );
+
       credentials.push({ role, name, username: `${username}_${demoSlug.slice(5)}`, email: `${username}.${demoSlug.slice(5)}@demo.rmt.local`, password: pw });
     }
 

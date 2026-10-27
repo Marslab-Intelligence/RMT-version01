@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client';
 import App from './App.jsx';
 import './index.css';
 import { AuthProvider } from './context/AuthContext.jsx';
+import { DomainProvider } from './context/DomainContext.jsx';
 import { ThemeProvider } from './context/ThemeContext.jsx';
 import { Toaster } from 'react-hot-toast';
 import ConfirmHost from './components/ConfirmHost';
@@ -70,6 +71,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <ThemeProvider>
       <AuthProvider>
+        <DomainProvider>
         <App />
         <Toaster
           position="top-right"
@@ -96,6 +98,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
           }}
         />
         <ConfirmHost />
+        </DomainProvider>
       </AuthProvider>
     </ThemeProvider>
   </React.StrictMode>,

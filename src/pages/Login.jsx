@@ -60,6 +60,31 @@ export default function Login() {
     }
   }, [searchParams, setSearchParams]);
 
+  // SSO error / ticket coming back from an OIDC or SAML provider
+  const [ssoProviders, setSsoProviders] = useState([]);
+  const [ssoRedeeming, setSsoRedeeming] = useState(false);
+  const [ldapProvider, setLdapProvider] = useState(null);
+  useEffect(() => {
+    const err = searchParams.get('sso_error');
+    if (err) { setErrorMessage(err); setSearchParams({}); }
+    const ticket = searchParams.get('sso_ticket');
+    if (ticket) {
+      setSsoRedeeming(true);
+      fetch('/api/auth/sso/ticket', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include', body: JSON.stringify({ ticket }) })
+        .then(async (r) => { const d = await r.json(); if (!r.ok) throw new Error(d.error); handleLoginSuccess(d); })
+        .catch((e) => setErrorMessage(e.message || 'Sign-in failed.'))
+        .finally(() => { setSsoRedeeming(false); setSearchParams({}); });
+    }
+  }, [searchParams, setSearchParams]);
+  useEffect(() => {
+    const domain = email.split('@')[1];
+    if (!domain || !domain.includes('.')) { setSsoProviders([]); return; }
+    const t = setTimeout(() => {
+      fetch(`/api/auth/sso/options?email=${encodeURIComponent(email)}`).then((r) => r.json()).then((d) => setSsoProviders(d.providers || [])).catch(() => setSsoProviders([]));
+    }, 350);
+    return () => clearTimeout(t);
+  }, [email]);
+
   const handleLoginSuccess = (data) => {
     login(data);
     if (data.mfa && data.mfa.required && !data.mfa.enrolled && data.mfa.graceUntil) {
@@ -474,6 +499,27 @@ export default function Login() {
                 />
               ) : (
               <>
+              {ssoProviders.length > 0 && (
+                <div className="space-y-2 mb-4">
+                  {ssoProviders.filter((p) => p.type !== 'ldap').map((p) => (
+                    <a key={p.id} href={`/api/auth/sso/${p.type}/${p.id}/login`} className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl border border-zinc-700 bg-zinc-900/60 text-sm text-white hover:border-purple-500/60 transition">
+                      <Shield className="w-4 h-4 text-purple-400" /> Continue with {p.name}
+                    </a>
+                  ))}
+                  {ssoProviders.find((p) => p.type === 'ldap') && (
+                    <button type="button" onClick={() => setLdapProvider(ssoProviders.find((p) => p.type === 'ldap'))} className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl border border-zinc-700 bg-zinc-900/60 text-sm text-white hover:border-purple-500/60 transition">
+                      <Shield className="w-4 h-4 text-purple-400" /> Sign in with company directory
+                    </button>
+                  )}
+                  <div className="flex items-center gap-2 text-[11px] text-zinc-600 py-1"><div className="flex-1 h-px bg-zinc-800" />or use your password<div className="flex-1 h-px bg-zinc-800" /></div>
+                </div>
+              )}
+              {ssoRedeeming ? (
+                <div className="py-10 text-center text-sm text-zinc-400">Completing sign-in…</div>
+              ) : ldapProvider ? (
+                <LdapSignIn provider={ldapProvider} onBack={() => setLdapProvider(null)} onSuccess={handleLoginSuccess} onError={setErrorMessage} />
+              ) : (
+              <>
               <form onSubmit={handleSubmit} className="space-y-4">
                 <div>
                   <label className="block text-xs font-medium text-zinc-300 mb-1.5">
@@ -564,6 +610,8 @@ export default function Login() {
               </button>
               </>
               )}
+              </>
+              )}
 
               {demo.accounts?.length > 0 && (
                 <div className="mt-6 border-t border-zinc-800/80 pt-4">
@@ -608,5 +656,51 @@ export default function Login() {
       </div>
       {showSupport && <SupportRequestModal onClose={() => setShowSupport(false)} />}
     </div>
+  );
+}
+
+function LdapSignIn({ provider, onBack, onSuccess, onError }) {
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const res = await fetch('/api/auth/sso/ldap/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ providerId: provider.id, username, password }),
+      });
+      const data = await res.json();
+      if (!res.ok) { onError(data.error || 'Sign-in failed.'); return; }
+      onSuccess(data);
+    } catch { onError('Could not reach the server.'); } finally { setBusy(false); }
+  };
+  return (
+    <form onSubmit={submit} className="space-y-4">
+      <p className="text-xs text-zinc-400">Sign in with your {provider.name} directory username and password.</p>
+      <div>
+        <label className="block text-xs font-medium text-zinc-300 mb-1.5">Username or email</label>
+        <div className="relative">
+          <Mail className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500" />
+          <input type="text" required autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-zinc-800 bg-black/60 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:ring-2 focus:ring-purple-500/30 focus:border-purple-500/60 transition" />
+        </div>
+      </div>
+      <div>
+        <label className="block text-xs font-medium text-zinc-300 mb-1.5">Password</label>
+        <div className="relative">
+          <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500" />
+          <input type="password" required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-zinc-800 bg-black/60 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:ring-2 focus:ring-purple-500/30 focus:border-purple-500/60 transition" />
+        </div>
+      </div>
+      <button type="submit" disabled={busy} className="w-full py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-sm font-semibold text-white transition disabled:opacity-60">
+        {busy ? 'Signing in…' : 'Sign in'}
+      </button>
+      <button type="button" onClick={onBack} className="w-full text-center text-xs text-zinc-500 hover:text-purple-300 transition">
+        ← Back
+      </button>
+    </form>
   );
 }

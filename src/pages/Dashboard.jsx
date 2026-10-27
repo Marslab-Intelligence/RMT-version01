@@ -15,38 +15,45 @@ import { LayoutGrid, Sparkles, Layers, Sliders } from 'lucide-react';
  * - Seamless 1-click header switcher between "Role Standard View" and "My Custom View (AI)"
  */
 export default function Dashboard() {
-  const { user, token, loading: authLoading } = useAuth();
+  const { user, token, getValidToken, loading: authLoading } = useAuth();
   const [customConfig, setCustomConfig] = useState(null);
   const [loadingConfig, setLoadingConfig] = useState(true);
   const [viewMode, setViewMode] = useState('standard'); // 'standard' | 'custom'
 
   useEffect(() => {
     let isMounted = true;
-    if (token) {
-      fetch('/api/dashboard/custom-config', {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (!isMounted) return;
-          if (data?.config) {
+    const loadConfig = async () => {
+      if (!token) {
+        if (isMounted) setLoadingConfig(false);
+        return;
+      }
+      try {
+        const activeToken = (getValidToken ? await getValidToken() : null) || token;
+        const r = await fetch('/api/dashboard/custom-config', {
+          headers: { Authorization: `Bearer ${activeToken}` },
+        });
+        if (r.ok) {
+          const data = await r.json();
+          if (isMounted && data?.config) {
             setCustomConfig(data.config);
             if (data.config.isEnabled) {
               setViewMode('custom');
             }
           }
-        })
-        .catch(() => {})
-        .finally(() => {
-          if (isMounted) setLoadingConfig(false);
-        });
-    } else {
-      setLoadingConfig(false);
-    }
+        }
+      } catch {
+        // fail silently for optional custom view
+      } finally {
+        if (isMounted) setLoadingConfig(false);
+      }
+    };
+
+    loadConfig();
+
     return () => {
       isMounted = false;
     };
-  }, [token]);
+  }, [token, getValidToken]);
 
   if (authLoading || loadingConfig) {
     return (

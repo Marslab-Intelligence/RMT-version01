@@ -13,6 +13,8 @@ import RenewalForm from '../components/RenewalForm';
 import EmptyState from '../components/common/EmptyState';
 import RadialGauge from '../components/RadialGauge';
 import ClientEmailFullScreenView from '../components/automation/ClientEmailFullScreenView';
+import RenewalIntelCard from '../components/intel/RenewalIntelCard';
+import DomainCard from '../components/domain/DomainCard';
 
 const TABS = [
   { id: 'overview', label: 'Overview', icon: LayoutGrid },
@@ -397,6 +399,8 @@ export default function ClientDetails() {
           {/* Overview tab */}
           {activeTab === 'overview' && (
             <div className="space-y-4">
+              {user?.role !== 'ceo' && user?.role !== 'infra_manager' && <DomainCard renewalId={id} />}
+              {user?.role !== 'ceo' && user?.role !== 'infra_manager' && <RenewalIntelCard renewalId={id} />}
               <div className="card p-6 space-y-4">
                 <h2 className="text-base font-bold text-surface-900 dark:text-white border-b border-surface-150 dark:border-surface-700 pb-2">
                   Service &amp; Renewal Details

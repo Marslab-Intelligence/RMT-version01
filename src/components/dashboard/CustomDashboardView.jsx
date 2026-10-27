@@ -41,6 +41,8 @@ import {
   Legend,
 } from 'recharts';
 
+import { useTheme } from '../../context/ThemeContext';
+
 const ACCENT_COLORS = {
   brand: {
     primary: '#611c69',
@@ -83,6 +85,7 @@ const PIE_COLORS = ['#611c69', '#4f46e5', '#06b6d4', '#10b981', '#f59e0b', '#ec4
 
 export default function CustomDashboardView({ customConfig, onSwitchToStandard }) {
   const { user, token } = useAuth();
+  const { isDarkMode } = useTheme();
   const navigate = useNavigate();
 
   const [stats, setStats] = useState(null);
@@ -93,10 +96,51 @@ export default function CustomDashboardView({ customConfig, onSwitchToStandard }
   const [notificationCenter, setNotificationCenter] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [activePieHover, setActivePieHover] = useState(null);
 
   const theme = ACCENT_COLORS[customConfig?.themeAccent] || ACCENT_COLORS.brand;
   const isCompact = customConfig?.density === 'compact';
   const activeWidgets = Array.isArray(customConfig?.widgets) ? customConfig.widgets : [];
+
+  // High-Contrast Tooltip for Product Portfolio Donut Chart (Crystal Clear in Light & Dark Theme)
+  const CustomPieTooltip = ({ active, payload }) => {
+    if (!active || !payload || !payload.length) return null;
+    const item = payload[0];
+    const totalUnits = serviceSummary.reduce((acc, curr) => acc + (curr.count || 0), 0);
+    const sharePct = totalUnits > 0 ? Math.round(((item.value || 0) / totalUnits) * 100) : 0;
+    return (
+      <div className="px-3.5 py-2.5 rounded-xl bg-slate-900/95 dark:bg-zinc-950/95 text-white shadow-2xl border border-slate-700/80 dark:border-white/20 text-xs backdrop-blur-xl pointer-events-none z-50">
+        <div className="flex items-center gap-2 mb-1">
+          <span
+            className="w-2.5 h-2.5 rounded-full shrink-0"
+            style={{ backgroundColor: item.payload?.fill || item.color }}
+          />
+          <span className="font-extrabold text-white text-xs">{item.name}</span>
+        </div>
+        <div className="flex items-center justify-between gap-4 text-[11px] text-slate-300 font-mono">
+          <span>Contracts:</span>
+          <span className="font-black text-emerald-400">{item.value} ({sharePct}%)</span>
+        </div>
+      </div>
+    );
+  };
+
+  // High-Contrast Tooltip for 12-Month Area Chart
+  const CustomAreaTooltip = ({ active, payload, label }) => {
+    if (!active || !payload || !payload.length) return null;
+    const rev = payload.find((p) => p.dataKey === 'revenue')?.value;
+    return (
+      <div className="px-3.5 py-2.5 rounded-xl bg-slate-900/95 dark:bg-zinc-950/95 text-white shadow-2xl border border-slate-700/80 dark:border-white/20 text-xs backdrop-blur-xl pointer-events-none z-50 min-w-[150px]">
+        <p className="font-bold text-slate-300 text-[11px] border-b border-white/10 pb-1 mb-1.5">{label}</p>
+        <div className="flex items-center justify-between gap-3 text-xs">
+          <span className="text-slate-400 font-medium">Revenue:</span>
+          <span className="font-mono font-black text-emerald-400">
+            {rev != null ? formatCurrency(rev) : '—'}
+          </span>
+        </div>
+      </div>
+    );
+  };
 
   const fetchDashboardData = async (isManual = false) => {
     if (isManual) setRefreshing(true);
@@ -217,49 +261,49 @@ export default function CustomDashboardView({ customConfig, onSwitchToStandard }
         {activeWidgets.includes('kpi_revenue_velocity') && stats && (
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
             <div className="card p-4 sm:p-5 border-slate-200/80 dark:border-white/10 shadow-sm relative overflow-hidden group">
-              <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block">
+              <span className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider block">
                 Scoped Revenue
               </span>
               <p className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white mt-1">
                 {formatCurrency(stats.revenue || 0)}
               </p>
-              <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold flex items-center gap-0.5 mt-1">
-                <ArrowUpRight className="w-3 h-3" /> All active contracts
+              <span className="text-xs text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-0.5 mt-1.5">
+                <ArrowUpRight className="w-3.5 h-3.5" /> All active contracts
               </span>
             </div>
 
             <div className="card p-4 sm:p-5 border-slate-200/80 dark:border-white/10 shadow-sm relative overflow-hidden group">
-              <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block">
+              <span className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider block">
                 This Month Revenue
               </span>
               <p className="text-xl sm:text-2xl font-black text-brand-600 dark:text-brand-400 mt-1">
                 {formatCurrency(stats.revenueThisMonth || 0)}
               </p>
-              <span className="text-[10px] text-slate-400 font-medium mt-1 block">
+              <span className="text-xs text-slate-600 dark:text-slate-300 font-medium mt-1.5 block">
                 Closed in current cycle
               </span>
             </div>
 
             <div className="card p-4 sm:p-5 border-slate-200/80 dark:border-white/10 shadow-sm relative overflow-hidden group">
-              <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block">
+              <span className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider block">
                 Expected Pipeline
               </span>
               <p className="text-xl sm:text-2xl font-black text-indigo-600 dark:text-indigo-400 mt-1">
                 {formatCurrency(stats.expectedRevenue || 0)}
               </p>
-              <span className="text-[10px] text-indigo-500 font-bold mt-1 block">
+              <span className="text-xs text-indigo-600 dark:text-indigo-400 font-semibold mt-1.5 block">
                 Pending renewal value
               </span>
             </div>
 
             <div className="card p-4 sm:p-5 border-slate-200/80 dark:border-white/10 shadow-sm relative overflow-hidden group">
-              <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block">
+              <span className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider block">
                 Conversion Rate
               </span>
               <p className="text-xl sm:text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-1">
                 {stats.conversionRate || 0}%
               </p>
-              <span className="text-[10px] text-slate-400 font-medium mt-1 block">
+              <span className="text-xs text-slate-600 dark:text-slate-300 font-medium mt-1.5 block">
                 Renewed vs expired ratio
               </span>
             </div>
@@ -270,23 +314,23 @@ export default function CustomDashboardView({ customConfig, onSwitchToStandard }
         {activeWidgets.includes('kpi_contracts_summary') && stats && (
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
             <div className="p-3.5 rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800 shadow-2xs">
-              <span className="text-[10px] font-bold text-slate-400 uppercase">Total Contracts</span>
+              <span className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider">Total Contracts</span>
               <p className="text-lg font-black text-slate-900 dark:text-white mt-0.5">{stats.total || 0}</p>
             </div>
             <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 shadow-2xs">
-              <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 uppercase">Active</span>
+              <span className="text-xs font-bold text-emerald-700 dark:text-emerald-300 uppercase tracking-wider">Active</span>
               <p className="text-lg font-black text-emerald-600 dark:text-emerald-400 mt-0.5">{stats.active || 0}</p>
             </div>
             <div className="p-3.5 rounded-2xl bg-blue-500/10 border border-blue-500/20 shadow-2xs">
-              <span className="text-[10px] font-bold text-blue-700 dark:text-blue-400 uppercase">Pending Renewal</span>
+              <span className="text-xs font-bold text-blue-700 dark:text-blue-300 uppercase tracking-wider">Pending Renewal</span>
               <p className="text-lg font-black text-blue-600 dark:text-blue-400 mt-0.5">{stats.pending || 0}</p>
             </div>
             <div className="p-3.5 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 shadow-2xs">
-              <span className="text-[10px] font-bold text-indigo-700 dark:text-indigo-400 uppercase">Renewed</span>
+              <span className="text-xs font-bold text-indigo-700 dark:text-indigo-300 uppercase tracking-wider">Renewed</span>
               <p className="text-lg font-black text-indigo-600 dark:text-indigo-400 mt-0.5">{stats.renewed || 0}</p>
             </div>
             <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/20 shadow-2xs">
-              <span className="text-[10px] font-bold text-rose-700 dark:text-rose-400 uppercase">Expired</span>
+              <span className="text-xs font-bold text-rose-700 dark:text-rose-300 uppercase tracking-wider">Expired</span>
               <p className="text-lg font-black text-rose-600 dark:text-rose-400 mt-0.5">{stats.expired || 0}</p>
             </div>
           </div>
@@ -295,40 +339,55 @@ export default function CustomDashboardView({ customConfig, onSwitchToStandard }
         {/* 3. PRIORITY ACTION PULSE */}
         {activeWidgets.includes('kpi_priority_pulse') && stats && (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="card p-4.5 border-amber-500/30 bg-gradient-to-r from-amber-500/5 to-transparent dark:bg-amber-950/10 shadow-sm flex items-center justify-between">
+            <div className="card p-5 border-2 border-amber-500/40 dark:border-amber-400/40 bg-gradient-to-br from-amber-500/10 via-amber-500/5 to-transparent dark:from-amber-950/40 dark:via-zinc-900/90 dark:to-zinc-900/70 shadow-md hover:shadow-lg hover:border-amber-500/60 transition-all rounded-2xl flex items-center justify-between group">
               <div>
-                <span className="text-xs font-bold text-amber-700 dark:text-amber-400 uppercase flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
+                <span className="text-xs font-black text-amber-800 dark:text-amber-300 uppercase tracking-wider flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse shadow-xs shadow-amber-500/50" />
                   Due Today
                 </span>
-                <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">{stats.dueToday || 0}</p>
-                <span className="text-[10px] text-slate-500">Expires before business end</span>
+                <p className="text-3xl font-black text-slate-900 dark:text-white mt-1.5 tracking-tight">{stats.dueToday || 0}</p>
+                <p className="text-xs font-semibold text-slate-700 dark:text-slate-200 mt-1.5 flex items-center gap-1.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-500 dark:bg-amber-400 shrink-0" />
+                  Expires before business end
+                </p>
               </div>
-              <Calendar className="w-8 h-8 text-amber-500/40" />
+              <div className="w-12 h-12 rounded-2xl bg-amber-500/15 dark:bg-amber-400/20 border border-amber-500/30 dark:border-amber-400/30 flex items-center justify-center text-amber-600 dark:text-amber-300 shrink-0 shadow-xs group-hover:scale-105 transition-transform">
+                <Calendar className="w-6 h-6" />
+              </div>
             </div>
 
-            <div className="card p-4.5 border-blue-500/30 bg-gradient-to-r from-blue-500/5 to-transparent dark:bg-blue-950/10 shadow-sm flex items-center justify-between">
+            <div className="card p-5 border-2 border-blue-500/40 dark:border-blue-400/40 bg-gradient-to-br from-blue-500/10 via-blue-500/5 to-transparent dark:from-blue-950/40 dark:via-zinc-900/90 dark:to-zinc-900/70 shadow-md hover:shadow-lg hover:border-blue-500/60 transition-all rounded-2xl flex items-center justify-between group">
               <div>
-                <span className="text-xs font-bold text-blue-700 dark:text-blue-400 uppercase flex items-center gap-1.5">
-                  <Clock className="w-3.5 h-3.5 text-blue-500" />
+                <span className="text-xs font-black text-blue-800 dark:text-blue-300 uppercase tracking-wider flex items-center gap-2">
+                  <Clock className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                   Due This Week (7 Days)
                 </span>
-                <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">{stats.dueThisWeek || 0}</p>
-                <span className="text-[10px] text-slate-500">Upcoming renewal deadlines</span>
+                <p className="text-3xl font-black text-slate-900 dark:text-white mt-1.5 tracking-tight">{stats.dueThisWeek || 0}</p>
+                <p className="text-xs font-semibold text-slate-700 dark:text-slate-200 mt-1.5 flex items-center gap-1.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-blue-500 dark:bg-blue-400 shrink-0" />
+                  Upcoming renewal deadlines
+                </p>
               </div>
-              <Clock className="w-8 h-8 text-blue-500/40" />
+              <div className="w-12 h-12 rounded-2xl bg-blue-500/15 dark:bg-blue-400/20 border border-blue-500/30 dark:border-blue-400/30 flex items-center justify-center text-blue-600 dark:text-blue-300 shrink-0 shadow-xs group-hover:scale-105 transition-transform">
+                <Clock className="w-6 h-6" />
+              </div>
             </div>
 
-            <div className="card p-4.5 border-rose-500/30 bg-gradient-to-r from-rose-500/5 to-transparent dark:bg-rose-950/10 shadow-sm flex items-center justify-between">
+            <div className="card p-5 border-2 border-rose-500/40 dark:border-rose-400/40 bg-gradient-to-br from-rose-500/10 via-rose-500/5 to-transparent dark:from-rose-950/40 dark:via-zinc-900/90 dark:to-zinc-900/70 shadow-md hover:shadow-lg hover:border-rose-500/60 transition-all rounded-2xl flex items-center justify-between group">
               <div>
-                <span className="text-xs font-bold text-rose-700 dark:text-rose-400 uppercase flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping" />
+                <span className="text-xs font-black text-rose-800 dark:text-rose-300 uppercase tracking-wider flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping shadow-xs shadow-rose-500/50" />
                   Overdue Escalations
                 </span>
-                <p className="text-2xl font-black text-rose-600 dark:text-rose-400 mt-1">{stats.overdue || 0}</p>
-                <span className="text-[10px] text-slate-500">Requires urgent client salvage</span>
+                <p className="text-3xl font-black text-rose-600 dark:text-rose-400 mt-1.5 tracking-tight">{stats.overdue || 0}</p>
+                <p className="text-xs font-semibold text-slate-700 dark:text-slate-200 mt-1.5 flex items-center gap-1.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-rose-500 dark:bg-rose-400 shrink-0" />
+                  Requires urgent client salvage
+                </p>
               </div>
-              <AlertTriangle className="w-8 h-8 text-rose-500/40" />
+              <div className="w-12 h-12 rounded-2xl bg-rose-500/15 dark:bg-rose-400/20 border border-rose-500/30 dark:border-rose-400/30 flex items-center justify-center text-rose-600 dark:text-rose-300 shrink-0 shadow-xs group-hover:scale-105 transition-transform">
+                <AlertTriangle className="w-6 h-6" />
+              </div>
             </div>
           </div>
         )}
@@ -336,35 +395,41 @@ export default function CustomDashboardView({ customConfig, onSwitchToStandard }
         {/* 4. PIPELINE & QUOTE HEALTH */}
         {activeWidgets.includes('kpi_pipeline_health') && stats && (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="card p-4 border-slate-200/80 dark:border-white/10 shadow-sm flex items-center justify-between">
+            <div className="card p-5 border-2 border-slate-200/90 dark:border-zinc-700/80 bg-white/70 dark:bg-zinc-900/80 shadow-md hover:shadow-lg transition-all rounded-2xl flex items-center justify-between group">
               <div>
-                <span className="text-[11px] font-bold text-slate-400 uppercase">Quotes Sent</span>
-                <p className="text-xl font-black text-slate-900 dark:text-white mt-1">{stats.quotesSent || 0}</p>
-                <span className="text-[10px] text-slate-500">Awaiting commercial confirmation</span>
+                <span className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider block">Quotes Sent</span>
+                <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">{stats.quotesSent || 0}</p>
+                <p className="text-xs font-semibold text-slate-700 dark:text-slate-200 mt-1.5">Awaiting commercial confirmation</p>
               </div>
-              <FileText className="w-7 h-7 text-brand-500/40" />
+              <div className="w-12 h-12 rounded-2xl bg-brand-500/15 dark:bg-brand-400/20 border border-brand-500/30 dark:border-brand-400/30 flex items-center justify-center text-brand-600 dark:text-brand-300 shrink-0 shadow-xs group-hover:scale-105 transition-transform">
+                <FileText className="w-6 h-6" />
+              </div>
             </div>
 
-            <div className="card p-4 border-slate-200/80 dark:border-white/10 shadow-sm flex items-center justify-between">
+            <div className="card p-5 border-2 border-indigo-500/30 dark:border-indigo-500/30 bg-indigo-500/[0.04] dark:bg-indigo-950/30 shadow-md hover:shadow-lg transition-all rounded-2xl flex items-center justify-between group">
               <div>
-                <span className="text-[11px] font-bold text-slate-400 uppercase">Client Approvals Pending</span>
-                <p className="text-xl font-black text-indigo-600 dark:text-indigo-400 mt-1">
+                <span className="text-xs font-bold text-indigo-700 dark:text-indigo-300 uppercase tracking-wider block">Client Approvals Pending</span>
+                <p className="text-2xl font-black text-indigo-600 dark:text-indigo-400 mt-1">
                   {stats.pendingClientApproval || 0}
                 </p>
-                <span className="text-[10px] text-slate-500">Proposal under client review</span>
+                <p className="text-xs font-semibold text-slate-700 dark:text-slate-200 mt-1.5">Proposal under client review</p>
               </div>
-              <CheckCircle2 className="w-7 h-7 text-indigo-500/40" />
+              <div className="w-12 h-12 rounded-2xl bg-indigo-500/15 dark:bg-indigo-400/20 border border-indigo-500/30 dark:border-indigo-400/30 flex items-center justify-center text-indigo-600 dark:text-indigo-300 shrink-0 shadow-xs group-hover:scale-105 transition-transform">
+                <CheckCircle2 className="w-6 h-6" />
+              </div>
             </div>
 
-            <div className="card p-4 border-slate-200/80 dark:border-white/10 shadow-sm flex items-center justify-between">
+            <div className="card p-5 border-2 border-amber-500/30 dark:border-amber-500/30 bg-amber-500/[0.04] dark:bg-amber-950/30 shadow-md hover:shadow-lg transition-all rounded-2xl flex items-center justify-between group">
               <div>
-                <span className="text-[11px] font-bold text-slate-400 uppercase">Follow-ups Required</span>
-                <p className="text-xl font-black text-amber-600 dark:text-amber-400 mt-1">
+                <span className="text-xs font-bold text-amber-700 dark:text-amber-300 uppercase tracking-wider block">Follow-ups Required</span>
+                <p className="text-2xl font-black text-amber-600 dark:text-amber-400 mt-1">
                   {stats.pendingFollowups || 0}
                 </p>
-                <span className="text-[10px] text-slate-500">Scheduled client touches</span>
+                <p className="text-xs font-semibold text-slate-700 dark:text-slate-200 mt-1.5">Scheduled client touches</p>
               </div>
-              <PhoneCall className="w-7 h-7 text-amber-500/40" />
+              <div className="w-12 h-12 rounded-2xl bg-amber-500/15 dark:bg-amber-400/20 border border-amber-500/30 dark:border-amber-400/30 flex items-center justify-center text-amber-600 dark:text-amber-300 shrink-0 shadow-xs group-hover:scale-105 transition-transform">
+                <PhoneCall className="w-6 h-6" />
+              </div>
             </div>
           </div>
         )}
@@ -372,24 +437,28 @@ export default function CustomDashboardView({ customConfig, onSwitchToStandard }
         {/* 5. FINANCIAL MARGINS (STRICTLY GUARDED) */}
         {activeWidgets.includes('kpi_financial_margins') && stats?.profit !== null && stats?.profit !== undefined && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="card p-5 border-emerald-500/30 bg-emerald-500/5 dark:bg-emerald-950/20 shadow-sm">
-              <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400 uppercase">
+            <div className="card p-5 border-2 border-emerald-500/30 dark:border-emerald-500/30 bg-emerald-500/10 dark:bg-emerald-950/30 shadow-md rounded-2xl">
+              <span className="text-xs font-bold text-emerald-700 dark:text-emerald-300 uppercase tracking-wider block">
                 Net Profit Contribution
               </span>
-              <p className="text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-1">
+              <p className="text-2xl sm:text-3xl font-black text-emerald-600 dark:text-emerald-400 mt-1">
                 {formatCurrency(stats.profit || 0)}
               </p>
-              <span className="text-[10px] text-slate-500">Authorized leadership margin insights</span>
+              <p className="text-xs font-semibold text-slate-700 dark:text-slate-200 mt-1.5">
+                Authorized leadership margin insights
+              </p>
             </div>
 
-            <div className="card p-5 border-rose-500/30 bg-rose-500/5 dark:bg-rose-950/20 shadow-sm">
-              <span className="text-xs font-bold text-rose-700 dark:text-rose-400 uppercase">
+            <div className="card p-5 border-2 border-rose-500/30 dark:border-rose-500/30 bg-rose-500/10 dark:bg-rose-950/30 shadow-md rounded-2xl">
+              <span className="text-xs font-bold text-rose-700 dark:text-rose-300 uppercase tracking-wider block">
                 Expired Contract Value Loss
               </span>
-              <p className="text-2xl font-black text-rose-600 dark:text-rose-400 mt-1">
+              <p className="text-2xl sm:text-3xl font-black text-rose-600 dark:text-rose-400 mt-1">
                 {formatCurrency(stats.loss || 0)}
               </p>
-              <span className="text-[10px] text-slate-500">Unrecovered expired contracts</span>
+              <p className="text-xs font-semibold text-slate-700 dark:text-slate-200 mt-1.5">
+                Unrecovered expired contracts
+              </p>
             </div>
           </div>
         )}
@@ -419,13 +488,10 @@ export default function CustomDashboardView({ customConfig, onSwitchToStandard }
                           <stop offset="95%" stopColor="#611c69" stopOpacity={0.0} />
                         </linearGradient>
                       </defs>
-                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(150,150,150,0.15)" />
-                      <XAxis dataKey="month" tick={{ fontSize: 11 }} stroke="#888888" />
-                      <YAxis tick={{ fontSize: 11 }} stroke="#888888" />
-                      <RechartsTooltip
-                        formatter={(val, name) => [name === 'revenue' ? formatCurrency(val) : val, name === 'revenue' ? 'Revenue' : 'Volume']}
-                        contentStyle={{ backgroundColor: '#18181b', borderRadius: '12px', border: '1px solid #27272a', fontSize: '12px' }}
-                      />
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={isDarkMode ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)'} />
+                      <XAxis dataKey="month" tick={{ fontSize: 11, fill: isDarkMode ? '#94a3b8' : '#64748b' }} stroke={isDarkMode ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.1)'} />
+                      <YAxis tick={{ fontSize: 11, fill: isDarkMode ? '#94a3b8' : '#64748b' }} stroke={isDarkMode ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.1)'} tickFormatter={(val) => `₹${(val / 100000).toFixed(0)}L`} />
+                      <RechartsTooltip content={<CustomAreaTooltip />} />
                       <Area type="monotone" dataKey="revenue" stroke="#611c69" strokeWidth={2.5} fillOpacity={1} fill="url(#customRevGrad)" />
                     </AreaChart>
                   </ResponsiveContainer>
@@ -444,7 +510,7 @@ export default function CustomDashboardView({ customConfig, onSwitchToStandard }
                   </div>
                 </div>
 
-                <div className="h-56 w-full flex items-center justify-center">
+                <div className="h-56 w-full relative flex items-center justify-center">
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
                       <Pie
@@ -453,27 +519,42 @@ export default function CustomDashboardView({ customConfig, onSwitchToStandard }
                         nameKey="service"
                         cx="50%"
                         cy="50%"
-                        innerRadius={50}
-                        outerRadius={75}
+                        innerRadius={52}
+                        outerRadius={78}
                         paddingAngle={3}
+                        onMouseEnter={(_, idx) => setActivePieHover(serviceSummary.slice(0, 6)[idx])}
+                        onMouseLeave={() => setActivePieHover(null)}
                       >
                         {serviceSummary.slice(0, 6).map((_, idx) => (
-                          <Cell key={idx} fill={PIE_COLORS[idx % PIE_COLORS.length]} />
+                          <Cell key={idx} fill={PIE_COLORS[idx % PIE_COLORS.length]} className="cursor-pointer transition-opacity hover:opacity-85" />
                         ))}
                       </Pie>
-                      <RechartsTooltip contentStyle={{ backgroundColor: '#18181b', borderRadius: '12px', fontSize: '11px' }} />
+                      <RechartsTooltip content={<CustomPieTooltip />} />
                     </PieChart>
                   </ResponsiveContainer>
+
+                  {/* Central Donut Stat */}
+                  <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center px-2">
+                    <span className="text-[10px] font-extrabold uppercase text-slate-500 dark:text-slate-400 tracking-wider truncate max-w-[85px]">
+                      {activePieHover ? activePieHover.service : 'Total'}
+                    </span>
+                    <p className="text-base font-black text-slate-900 dark:text-white leading-tight">
+                      {activePieHover ? activePieHover.count : serviceSummary.reduce((acc, c) => acc + (c.count || 0), 0)}
+                    </p>
+                    <span className="text-[9px] font-semibold text-slate-400 dark:text-slate-500">
+                      contracts
+                    </span>
+                  </div>
                 </div>
 
-                <div className="space-y-1 mt-2">
-                  {serviceSummary.slice(0, 3).map((item, idx) => (
-                    <div key={idx} className="flex items-center justify-between text-[11px]">
-                      <span className="flex items-center gap-1.5 truncate text-slate-600 dark:text-slate-300">
-                        <span className="w-2 h-2 rounded-full" style={{ backgroundColor: PIE_COLORS[idx % PIE_COLORS.length] }} />
-                        {item.service}
+                <div className="space-y-1.5 mt-3 pt-3 border-t border-slate-100 dark:border-white/10">
+                  {serviceSummary.slice(0, 5).map((item, idx) => (
+                    <div key={idx} className="flex items-center justify-between text-xs py-0.5">
+                      <span className="flex items-center gap-2 truncate text-slate-700 dark:text-slate-200 font-medium">
+                        <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: PIE_COLORS[idx % PIE_COLORS.length] }} />
+                        <span className="truncate max-w-[130px]">{item.service}</span>
                       </span>
-                      <span className="font-bold text-slate-900 dark:text-white">{item.count}</span>
+                      <span className="font-bold text-slate-900 dark:text-white font-mono">{item.count}</span>
                     </div>
                   ))}
                 </div>

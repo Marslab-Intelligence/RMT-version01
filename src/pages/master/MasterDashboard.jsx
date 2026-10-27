@@ -1640,13 +1640,15 @@ function MasterDashboardInner({ initialTab }) {
                               <ShieldCheck className="w-4 h-4 text-purple-600 dark:text-purple-400" />
                             </button>
 
-                            <button
-                              onClick={() => handleDeleteClient(c)}
-                              className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:text-zinc-500 dark:hover:text-red-400 dark:hover:bg-red-950/40 transition cursor-pointer"
-                              title="Permanently Remove Client"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
+                            {c.slug !== 'marslabtech' && (
+                              <button
+                                onClick={() => handleDeleteClient(c)}
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:text-zinc-500 dark:hover:text-red-400 dark:hover:bg-red-950/40 transition cursor-pointer"
+                                title="Permanently Remove Client"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>

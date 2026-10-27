@@ -1,0 +1,545 @@
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import { createPortal } from 'react-dom';
+import { motion, AnimatePresence } from 'framer-motion';
+import toast from 'react-hot-toast';
+import { UploadCloud, FileSpreadsheet, X, Sparkles, ShieldCheck, Copy, AlertTriangle, CheckCircle2, Loader2, Download, Undo2, Wand2, ChevronRight, ArrowLeft, History, ListChecks } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
+import ScanAnimation from './ScanAnimation';
+import MissingDetailsPopup from './MissingDetailsPopup';
+
+const flat = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+const inputCls = 'text-xs rounded-lg border border-slate-300 dark:border-white/15 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-brand-400';
+const fmtINR = (n) => Number(n || 0).toLocaleString('en-IN');
+const STEPS = ['Upload', 'Scan', 'Match columns', 'Review', 'Done'];
+
+function QualityRing({ score }) {
+  const r = 30, c = 2 * Math.PI * r;
+  const col = score >= 85 ? '#10b981' : score >= 60 ? '#f59e0b' : '#ef4444';
+  const [animatedScore, setAnimatedScore] = useState(0);
+
+  useEffect(() => {
+    let start = 0;
+    const duration = 1100;
+    const startTime = performance.now();
+    const animate = (currentTime) => {
+      const elapsed = currentTime - startTime;
+      const progress = Math.min(elapsed / duration, 1);
+      const easeProgress = 1 - Math.pow(1 - progress, 3);
+      setAnimatedScore(Math.round(start + (score - start) * easeProgress));
+      if (progress < 1) {
+        requestAnimationFrame(animate);
+      }
+    };
+    requestAnimationFrame(animate);
+  }, [score]);
+
+  return (
+    <div className="relative w-20 h-20 flex-shrink-0 group">
+      <svg viewBox="0 0 72 72" className="w-20 h-20 -rotate-90 filter drop-shadow-sm">
+        <circle cx="36" cy="36" r={r} fill="none" stroke="currentColor" strokeWidth="6" className="text-slate-200 dark:text-white/10" />
+        <motion.circle
+          cx="36"
+          cy="36"
+          r={r}
+          fill="none"
+          stroke={col}
+          strokeWidth="6"
+          strokeLinecap="round"
+          strokeDasharray={c}
+          initial={{ strokeDashoffset: c }}
+          animate={{ strokeDashoffset: c * (1 - score / 100) }}
+          transition={{ duration: 1.2, ease: 'easeOut' }}
+        />
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center">
+        <motion.span
+          key={animatedScore}
+          initial={{ scale: 0.9 }}
+          animate={{ scale: 1 }}
+          className="text-lg font-black text-slate-900 dark:text-white leading-none"
+        >
+          {animatedScore}
+        </motion.span>
+        <span className="text-[9px] uppercase tracking-wider font-extrabold text-slate-500 mt-0.5">
+          quality
+        </span>
+      </div>
+    </div>
+  );
+}
+
+const Tile = ({ label, value, tone = 'slate', onClick, active }) => {
+  const tones = {
+    slate: 'text-slate-800 dark:text-slate-100',
+    green: 'text-emerald-600 dark:text-emerald-400',
+    amber: 'text-amber-600 dark:text-amber-400',
+    rose: 'text-rose-600 dark:text-rose-400',
+    violet: 'text-brand-600 dark:text-brand-300',
+  };
+  const activeBorders = {
+    slate: 'border-slate-400 bg-slate-50 dark:bg-white/10 shadow-sm',
+    green: 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-500/15 shadow-sm shadow-emerald-500/15 ring-2 ring-emerald-500/20',
+    amber: 'border-amber-500 bg-amber-50/70 dark:bg-amber-500/15 shadow-sm shadow-amber-500/15 ring-2 ring-amber-500/20',
+    rose: 'border-rose-500 bg-rose-50/70 dark:bg-rose-500/15 shadow-sm shadow-rose-500/15 ring-2 ring-rose-500/20',
+    violet: 'border-brand-500 bg-brand-50/70 dark:bg-brand-500/15 shadow-sm shadow-brand-500/15 ring-2 ring-brand-500/20',
+  };
+
+  return (
+    <motion.button
+      whileHover={{ y: -2, scale: 1.01 }}
+      whileTap={{ scale: 0.98 }}
+      onClick={onClick}
+      className={`text-left rounded-2xl border-2 px-3.5 py-2.5 transition-all cursor-pointer relative overflow-hidden ${
+        active
+          ? activeBorders[tone] || 'border-brand-500 bg-brand-50'
+          : 'border-slate-200/80 dark:border-white/10 bg-white/70 dark:bg-white/5 hover:border-slate-300 dark:hover:border-white/20'
+      }`}
+    >
+      <div className={`text-2xl font-black ${tones[tone]} tracking-tight leading-none`}>
+        {value}
+      </div>
+      <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mt-1">
+        {label}
+      </div>
+      {active && (
+        <span className="absolute bottom-0 left-0 right-0 h-1 bg-current opacity-70" />
+      )}
+    </motion.button>
+  );
+};
+
+export default function SmartImportWizard({ onClose, onDone }) {
+  const { token, getValidToken, user } = useAuth();
+  const isAdmin = user?.role === 'super_admin' || user?.role === 'dept_admin';
+  const [step, setStep] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
+  const [file, setFile] = useState(null);
+  const [session, setSession] = useState(null);   // server analyze response
+  const [analysis, setAnalysis] = useState(null);
+  const [scanDone, setScanDone] = useState(false);
+  const [mapping, setMapping] = useState({});
+  const [options, setOptions] = useState({ defaults: {}, overrides: {}, serviceMap: {}, dupDecisions: {}, defaultDupAction: 'skip', skipRows: [], dayFirst: null, smartFill: false });
+  const [preview, setPreview] = useState(null);
+  const [checking, setChecking] = useState(false);
+  const [showMissing, setShowMissing] = useState(false);
+  const [tab, setTab] = useState('needs');
+  const [page, setPage] = useState(0);
+  const [result, setResult] = useState(null);
+  const [history, setHistory] = useState([]);
+  const [categories, setCategories] = useState([]);
+  const popupShown = useRef(false);
+  const inputRef = useRef(null);
+  const timer = useRef(null);
+
+  const labels = useMemo(() => Object.fromEntries((session?.fields || []).map(f => [f.key, f.label])), [session]);
+  const api = useCallback(async (path, init = {}) => {
+    const t = (await getValidToken?.()) || token;
+    const res = await fetch(`/api/import${path}`, { ...init, headers: { Authorization: `Bearer ${t}`, ...(init.json ? { 'Content-Type': 'application/json' } : {}), ...(init.headers || {}) }, body: init.json ? JSON.stringify(init.json) : init.body });
+    const data = res.headers.get('content-type')?.includes('json') ? await res.json() : null;
+    if (!res.ok) { const e = new Error(data?.error || data?.message || `Request failed (${res.status})`); e.data = data; throw e; }
+    return data;
+  }, [token, getValidToken]);
+
+  useEffect(() => { api('/history').then(setHistory).catch(() => {}); }, [api]);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  const runPreview = useCallback(async (opts, map, importId) => {
+    setChecking(true);
+    try {
+      const data = await api(`/${importId}/preview`, { method: 'POST', json: { mapping: map, options: opts } });
+      setPreview(data); setCategories(data.categories || []);
+      return data;
+    } catch (e) { toast.error(e.message); return null; } finally { setChecking(false); }
+  }, [api]);
+
+  const startFile = async (f) => {
+    if (!f) return;
+    if (f.size > 30 * 1024 * 1024) return toast.error('File is larger than 30 MB.');
+    setFile(f); setStep(1); setScanDone(false); setAnalysis(null);
+    const started = Date.now();
+    try {
+      const body = await f.arrayBuffer();
+      const data = await api('/analyze', { method: 'POST', body, headers: { 'Content-Type': 'application/octet-stream', 'x-file-name': encodeURIComponent(f.name) } });
+      const wait = Math.max(0, 2600 - (Date.now() - started));
+      await new Promise(r => setTimeout(r, wait));
+      setSession(data); setAnalysis(data.analysis); setCategories(data.categories || []);
+      const m = {}; data.analysis.columns.forEach(c => { if (c.field) m[c.index] = c.field; });
+      setMapping(m);
+      setOptions(o => ({ ...o, departmentId: data.role === 'super_admin' ? (data.departments[0]?.id || '') : undefined }));
+      setTimeout(() => setScanDone(true), 160 * data.analysis.columns.length + 400);
+    } catch (e) { toast.error(e.message); setStep(0); setFile(null); }
+  };
+
+  const changeSheet = async (idx) => {
+    setBusy(true);
+    try { const d = await api(`/${session.importId}/sheet`, { method: 'POST', json: { sheetIndex: +idx } }); setAnalysis(d.analysis); const m = {}; d.analysis.columns.forEach(c => { if (c.field) m[c.index] = c.field; }); setMapping(m); }
+    catch (e) { toast.error(e.message); } finally { setBusy(false); }
+  };
+
+  const goReview = async () => {
+    if (session.role === 'super_admin' && !options.departmentId) return toast.error('Choose a department first.');
+    popupShown.current = false;
+    setBusy(true);
+    const p = await runPreview(options, mapping, session.importId);
+    setBusy(false);
+    if (p) { setStep(3); setTab(p.totals.incomplete || p.totals.needsService ? 'needs' : p.totals.duplicates ? 'dups' : 'ready'); setPage(0); }
+  };
+
+  useEffect(() => {
+    if (step === 3 && preview && !popupShown.current && (preview.colMissing.length || preview.totals.incomplete)) { popupShown.current = true; const t = setTimeout(() => setShowMissing(true), 350); return () => clearTimeout(t); }
+  }, [step, preview]);
+
+  const refresh = (next) => { setOptions(next); clearTimeout(timer.current); timer.current = setTimeout(() => runPreview(next, mapping, session.importId), 350); };
+  const setOverride = (row, field, value) => refresh({ ...options, overrides: { ...options.overrides, [row]: { ...(options.overrides[row] || {}), [field]: value } } });
+  const setDup = (row, d) => setOptions(o => ({ ...o, dupDecisions: { ...o.dupDecisions, [row]: d } }));
+  const bulkDup = (d) => { const next = { ...options, defaultDupAction: d, dupDecisions: {} }; refresh(next); };
+  const skipRow = (row) => refresh({ ...options, skipRows: [...options.skipRows, row] });
+
+  const applyDefaults = (vals, cat) => {
+    const defaults = { ...options.defaults };
+    Object.entries(vals).forEach(([k, v]) => { if (v) defaults[k] = v; });
+    setShowMissing(false);
+    refresh({ ...options, defaults, categoryId: cat || options.categoryId });
+  };
+
+  const commit = async () => {
+    setBusy(true); setStep(4); setResult(null);
+    try {
+      const r = await api(`/${session.importId}/commit`, { method: 'POST', json: { mapping, options } });
+      await new Promise(res => setTimeout(res, 900));
+      setResult(r); onDone?.();
+    } catch (e) { toast.error(e.message); setStep(3); } finally { setBusy(false); }
+  };
+
+  const undo = async (id) => {
+    try { const r = await api(`/history/${id}/undo`, { method: 'POST' }); toast.success(`Removed ${r.removed} record(s)${r.keptBecauseEdited ? `; ${r.keptBecauseEdited} kept because they were edited` : ''}.`); onDone?.(); setHistory(await api('/history')); if (result?.batchId === id) setResult({ ...result, undone: true }); }
+    catch (e) { toast.error(e.message); }
+  };
+
+  const downloadHeld = () => {
+    const rows = [['Row', 'Client', 'Why it was held back'], ...(result?.heldBackRows || []).map(r => [r.row, r.client || '', r.reasons.join('; ')])];
+    const csv = rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'rows_needing_attention.csv'; a.click();
+  };
+
+  const list = useMemo(() => {
+    if (!preview) return [];
+    const r = preview.rows;
+    if (tab === 'needs') return r.filter(x => x.status === 'incomplete' || x.status === 'needs_service');
+    if (tab === 'dups') return r.filter(x => x.dup);
+    if (tab === 'warn') return r.filter(x => x.status === 'ready' && x.notes.length);
+    return preview.sample;
+  }, [preview, tab]);
+  const pageSize = 12;
+  const pageRows = list.slice(page * pageSize, page * pageSize + pageSize);
+
+  const FieldEditor = ({ row, field }) => {
+    const cur = options.overrides[row.row]?.[field] ?? '';
+    const common = { className: `${inputCls} w-full`, defaultValue: cur, onBlur: (e) => { if (e.target.value !== cur) setOverride(row.row, field, e.target.value); } };
+    if (field === '__service_unresolved') {
+      const key = flat(row.rawService);
+      return (
+        <select className={`${inputCls} w-full`} value={options.serviceMap[key] || ''} onChange={e => refresh({ ...options, serviceMap: { ...options.serviceMap, [key]: e.target.value === '__new__' ? '__new__' : +e.target.value } })}>
+          <option value="">“{row.rawService}” → choose…</option>
+          <option value="__new__">➕ Create new service “{row.rawService}”</option>
+          {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select>
+      );
+    }
+    if (field === 'renewal_date') return <input type="date" {...common} />;
+    if (field === 'service') return (<select className={`${inputCls} w-full`} value={cur} onChange={e => setOverride(row.row, 'service', e.target.value)}><option value="">Choose service…</option>{categories.map(c => <option key={c.id} value={c.name}>{c.name}</option>)}</select>);
+    return <input placeholder={labels[field] || field} {...common} />;
+  };
+
+  const closeIfAllowed = () => { if (step === 4 && busy) return; onClose(); };
+  const t = preview?.totals;
+
+  return createPortal(
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-black/60 dark:bg-[#080611]/80 backdrop-blur-md">
+      <div className="modal-glass w-full max-w-5xl rounded-2xl overflow-hidden flex flex-col h-[92vh] max-h-[860px]">
+        <div className="modal-header-glass px-5 py-3 flex items-center gap-3 flex-shrink-0">
+          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-brand-500 to-fuchsia-500 text-white flex items-center justify-center"><Wand2 className="w-5 h-5" /></div>
+          <div className="min-w-0">
+            <h2 className="text-base font-bold text-slate-900 dark:text-white leading-tight">Smart Import</h2>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">Upload any renewal file — RMT finds the columns, fills the gaps and catches duplicates.</p>
+          </div>
+          <ol className="hidden md:flex items-center gap-1 ml-auto mr-2 text-[11px]">
+            {STEPS.map((s, i) => (<li key={s} className={`flex items-center gap-1 ${i === step ? 'text-brand-600 dark:text-brand-300 font-bold' : i < step ? 'text-emerald-600' : 'text-slate-400'}`}>{i < step ? <CheckCircle2 className="w-3.5 h-3.5" /> : <span className="w-4 h-4 rounded-full border text-[9px] flex items-center justify-center">{i + 1}</span>}{s}{i < STEPS.length - 1 && <ChevronRight className="w-3 h-3 opacity-40" />}</li>))}
+          </ol>
+          <button onClick={closeIfAllowed} className="p-2 rounded-full hover:bg-black/5 dark:hover:bg-white/10 text-slate-400 ml-auto md:ml-0"><X className="w-5 h-5" /></button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-5">
+          {/* 0 — upload */}
+          {step === 0 && (
+            <div className="space-y-5 max-w-3xl mx-auto">
+              <div onDragOver={e => { e.preventDefault(); setDragOver(true); }} onDragLeave={() => setDragOver(false)} onDrop={e => { e.preventDefault(); setDragOver(false); startFile(e.dataTransfer.files[0]); }}
+                onClick={() => inputRef.current?.click()}
+                className={`cursor-pointer rounded-2xl border-2 border-dashed p-10 text-center transition-all ${dragOver ? 'border-brand-500 bg-brand-50 dark:bg-brand-500/10 scale-[1.01]' : 'border-slate-300 dark:border-white/15 hover:border-brand-400 hover:bg-brand-50/40 dark:hover:bg-white/5'}`}>
+                <motion.div animate={{ y: [0, -6, 0] }} transition={{ repeat: Infinity, duration: 2.2 }} className="w-14 h-14 mx-auto rounded-2xl bg-brand-100 dark:bg-brand-500/20 text-brand-600 dark:text-brand-300 flex items-center justify-center mb-3"><UploadCloud className="w-7 h-7" /></motion.div>
+                <p className="text-sm font-bold text-slate-800 dark:text-white">Drop your renewal file here, or click to browse</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Excel (.xlsx) · CSV · TSV · JSON · Word (.docx) · PDF (text) · HTML table · up to 30 MB / 50,000 rows</p>
+                <p className="text-[11px] text-slate-400 mt-3">Columns can be in any order and have any names — RMT works them out.</p>
+                <input ref={inputRef} type="file" className="hidden" accept=".xlsx,.xlsm,.csv,.tsv,.txt,.json,.docx,.pdf,.html,.htm,.xls" onChange={e => { startFile(e.target.files[0]); e.target.value = ''; }} />
+              </div>
+              <div className="grid sm:grid-cols-3 gap-3 text-xs">
+                {[[Sparkles, 'Understands your columns', 'Reads headings and the data itself, so “Mail ID”, “Expires On” or “Cust.” all land in the right place.'], [ListChecks, 'Tells you what is missing', 'Shows missing details in a popup and lets you fill them for all rows at once.'], [Copy, 'Catches duplicates', 'Compares against RMT and inside the file — even with spelling or date differences.']].map(([Icon, h, p]) => (
+                  <div key={h} className="rounded-xl border border-slate-200 dark:border-white/10 p-3 bg-white/50 dark:bg-white/5"><Icon className="w-4 h-4 text-brand-500 mb-1.5" /><p className="font-bold text-slate-800 dark:text-slate-100">{h}</p><p className="text-slate-500 dark:text-slate-400 mt-0.5">{p}</p></div>
+                ))}
+              </div>
+              <div className="flex items-center justify-between text-xs">
+                <button onClick={async () => { const t2 = (await getValidToken?.()) || token; const r = await fetch('/api/import/template.csv', { headers: { Authorization: `Bearer ${t2}` } }); const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob()); a.download = 'RMT_Import_Template.csv'; a.click(); }} className="text-brand-600 dark:text-brand-300 font-semibold hover:underline flex items-center gap-1"><Download className="w-3.5 h-3.5" /> Download a sample template</button>
+              </div>
+              {history.length > 0 && (
+                <div className="rounded-xl border border-slate-200 dark:border-white/10 overflow-hidden">
+                  <div className="px-3 py-2 text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 bg-black/[0.03] dark:bg-white/5"><History className="w-3.5 h-3.5" /> Recent imports</div>
+                  {history.slice(0, 5).map(h => (
+                    <div key={h.id} className="px-3 py-2 text-xs flex items-center gap-3 border-t border-slate-100 dark:border-white/5">
+                      <FileSpreadsheet className="w-4 h-4 text-slate-400 flex-shrink-0" />
+                      <div className="min-w-0 flex-1"><p className="font-semibold truncate text-slate-800 dark:text-slate-100">{h.file_name}</p><p className="text-slate-500">{new Date(h.created_at).toLocaleString('en-IN')} · {h.imported} added{h.updated ? `, ${h.updated} updated` : ''}{h.skipped ? `, ${h.skipped} skipped` : ''}{h.held_back ? `, ${h.held_back} held back` : ''}</p></div>
+                      {h.undone_at ? <span className="text-slate-400">Undone</span> : isAdmin && h.still_present > 0 && Date.now() - new Date(h.created_at) < 72 * 3600e3 && <button onClick={() => undo(h.id)} className="text-rose-600 hover:underline font-semibold flex items-center gap-1"><Undo2 className="w-3 h-3" /> Undo</button>}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 1 — scan */}
+          {step === 1 && <ScanAnimation fileName={file?.name} analysis={analysis} fieldLabels={labels} done={scanDone} />}
+
+          {/* 2 — match columns */}
+          {step === 2 && analysis && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap gap-3 items-end">
+                {session.sheets.length > 1 && (<label className="text-xs"><span className="block font-semibold mb-1 text-slate-600 dark:text-slate-300">Sheet / table</span><select className={inputCls} value={analysis.sheetIndex} onChange={e => changeSheet(e.target.value)}>{session.sheets.map(s => <option key={s.index} value={s.index}>{s.name} ({s.rows} rows)</option>)}</select></label>)}
+                {session.role === 'super_admin' && (<label className="text-xs"><span className="block font-semibold mb-1 text-slate-600 dark:text-slate-300">Import into department</span><select className={inputCls} value={options.departmentId || ''} onChange={e => setOptions(o => ({ ...o, departmentId: e.target.value }))}><option value="">Choose…</option>{session.departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>)}
+                <label className="text-xs"><span className="block font-semibold mb-1 text-slate-600 dark:text-slate-300">Date order (e.g. 03/04/2026)</span><select className={inputCls} value={options.dayFirst === null ? 'auto' : String(options.dayFirst)} onChange={e => setOptions(o => ({ ...o, dayFirst: e.target.value === 'auto' ? null : e.target.value === 'true' }))}><option value="auto">Detect automatically</option><option value="true">Day / Month / Year</option><option value="false">Month / Day / Year</option></select></label>
+                <label className="text-xs flex items-start gap-2 max-w-sm cursor-pointer"><input type="checkbox" className="mt-0.5" checked={options.smartFill} onChange={e => setOptions(o => ({ ...o, smartFill: e.target.checked }))} /><span><b className="text-slate-700 dark:text-slate-200">Fill blank email / phone / owner</b> from the same client's other records. Off by default; duplicates are never filled.</span></label>
+                {analysis.bestEffort && <p className="text-[11px] text-amber-600 flex items-center gap-1"><AlertTriangle className="w-3.5 h-3.5" /> PDF text is read on a best-effort basis — please check the columns.</p>}
+              </div>
+              <div className="rounded-xl border border-slate-200 dark:border-white/10 overflow-hidden">
+                <table className="w-full text-xs">
+                  <thead className="bg-black/[0.04] dark:bg-white/5 text-left text-slate-500"><tr><th className="px-3 py-2">Column in your file</th><th className="px-3 py-2">Example data</th><th className="px-3 py-2 w-60">Goes into RMT field</th><th className="px-3 py-2 w-16">Match</th></tr></thead>
+                  <tbody>
+                    {analysis.columns.map(c => {
+                      const f = mapping[c.index] || '';
+                      return (
+                        <tr key={c.index} className="border-t border-slate-100 dark:border-white/5">
+                          <td className="px-3 py-2 font-semibold text-slate-800 dark:text-slate-100">{c.header}</td>
+                          <td className="px-3 py-2 text-slate-500 dark:text-slate-400 max-w-[260px] truncate">{c.sample.slice(0, 3).join(' · ')}</td>
+                          <td className="px-3 py-2">
+                            <select className={`${inputCls} w-full ${f ? '' : 'text-slate-400'}`} value={f} onChange={e => { const v = e.target.value; setMapping(m => { const n = { ...m }; Object.keys(n).forEach(k => { if (v && n[k] === v) delete n[k]; }); if (v) n[c.index] = v; else delete n[c.index]; return n; }); }}>
+                              <option value="">— ignore this column —</option>
+                              {session.fields.map(fl => <option key={fl.key} value={fl.key}>{fl.label}</option>)}
+                            </select>
+                          </td>
+                          <td className="px-3 py-2">
+                            {f && c.field === f ? (
+                              <div className="flex items-center gap-1.5">
+                                <span className={`font-bold ${c.confidence >= 85 ? 'text-emerald-600' : c.confidence >= 60 ? 'text-amber-600' : 'text-slate-400'}`}>{c.confidence}%</span>
+                                {c.by === 'learned' && (
+                                  <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 font-bold border border-purple-200 dark:border-purple-800" title="Learned from your previous import confirmations">
+                                    🧠 Learned
+                                  </span>
+                                )}
+                              </div>
+                            ) : f ? <span className="text-slate-400">manual</span> : ''}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <p className="text-[11px] text-slate-500">Matches are remembered: the next file with the same headings is mapped instantly.</p>
+            </div>
+          )}
+
+          {/* 3 — review */}
+          {step === 3 && preview && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center gap-4">
+                <QualityRing score={preview.quality} />
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 flex-1 min-w-[280px]">
+                  <Tile label="Ready to import" value={t.ready} tone="green" onClick={() => { setTab('ready'); setPage(0); }} active={tab === 'ready'} />
+                  <Tile label="Need details" value={t.incomplete + t.needsService} tone={t.incomplete + t.needsService ? 'rose' : 'slate'} onClick={() => { setTab('needs'); setPage(0); }} active={tab === 'needs'} />
+                  <Tile label="Possible duplicates" value={t.duplicates} tone={t.duplicates ? 'amber' : 'slate'} onClick={() => { setTab('dups'); setPage(0); }} active={tab === 'dups'} />
+                  <Tile label="Warnings / auto-fixes" value={preview.rows.filter(r => r.status === 'ready' && r.notes.length).length} tone="violet" onClick={() => { setTab('warn'); setPage(0); }} active={tab === 'warn'} />
+                </div>
+                {checking && <Loader2 className="w-4 h-4 animate-spin text-brand-500" />}
+              </div>
+
+              <div className="rounded-2xl border-2 border-brand-200/80 dark:border-brand-500/30 bg-gradient-to-br from-brand-500/10 via-brand-500/5 to-transparent dark:from-brand-950/40 dark:to-zinc-900/60 p-4 shadow-sm space-y-2">
+                <p className="text-xs font-black text-brand-800 dark:text-brand-300 flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-brand-500 animate-pulse" />
+                  What the AI Intelligence Layer Found
+                </p>
+                <ul className="space-y-1.5">
+                  {preview.insights.length ? (
+                    preview.insights.map((i, k) => (
+                      <motion.li
+                        key={k}
+                        initial={{ opacity: 0, x: -8 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        transition={{ delay: k * 0.08 }}
+                        className="text-xs flex items-start gap-2 text-slate-700 dark:text-slate-200 font-medium"
+                      >
+                        {i.level === 'warn' ? (
+                          <AlertTriangle className="w-4 h-4 text-amber-500 mt-0.5 shrink-0" />
+                        ) : i.level === 'good' ? (
+                          <CheckCircle2 className="w-4 h-4 text-emerald-500 mt-0.5 shrink-0" />
+                        ) : (
+                          <ShieldCheck className="w-4 h-4 text-brand-500 mt-0.5 shrink-0" />
+                        )}
+                        <span>{i.text}</span>
+                      </motion.li>
+                    ))
+                  ) : (
+                    <li className="text-xs text-slate-500">Nothing unusual — your data looks completely clean.</li>
+                  )}
+                </ul>
+              </div>
+
+              {tab === 'dups' && t.duplicates > 0 && (
+                <div className="flex flex-wrap items-center gap-2 text-xs"><span className="font-semibold text-slate-600 dark:text-slate-300">For all duplicates:</span>
+                  {[['skip', 'Skip them'], ['update', 'Update existing'], ['create', 'Keep both']].map(([k, l]) => (<button key={k} onClick={() => bulkDup(k)} className={`px-2.5 py-1 rounded-full border ${options.defaultDupAction === k ? 'border-brand-500 bg-brand-500 text-white' : 'border-slate-300 dark:border-white/15 text-slate-600 dark:text-slate-300 hover:border-brand-400'}`}>{l}</button>))}</div>
+              )}
+
+              <div className="space-y-2">
+                {pageRows.length === 0 && (
+                  <motion.div
+                    initial={{ opacity: 0, scale: 0.96 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    transition={{ duration: 0.3 }}
+                    className="py-10 px-4 text-center rounded-2xl border-2 border-dashed border-slate-200 dark:border-white/10 bg-slate-50/60 dark:bg-white/[0.02] flex flex-col items-center justify-center space-y-2 my-2"
+                  >
+                    <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shadow-xs">
+                      <CheckCircle2 className="w-6 h-6" />
+                    </div>
+                    <p className="text-sm font-bold text-slate-800 dark:text-slate-100">
+                      {tab === 'needs'
+                        ? 'All Records Complete'
+                        : tab === 'dups'
+                        ? 'Zero Duplicate Records Found'
+                        : tab === 'warn'
+                        ? 'No Warnings or Auto-Fix Flags'
+                        : 'No Records In This Category'}
+                    </p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm">
+                      {tab === 'needs'
+                        ? 'Every single row has full client name, service, and valid dates ready for intake.'
+                        : tab === 'dups'
+                        ? 'All incoming accounts are fresh and unique with no conflicts.'
+                        : tab === 'warn'
+                        ? 'No data format corrections were needed for this file.'
+                        : 'Switch tabs above to view other records or proceed to import.'}
+                    </p>
+                  </motion.div>
+                )}
+                <AnimatePresence initial={false}>
+                  {pageRows.map(r => (
+                    <motion.div key={r.row} layout initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="rounded-xl border border-slate-200 dark:border-white/10 bg-white/60 dark:bg-white/5 p-3 text-xs">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/10 text-slate-500 font-mono text-[10px]">Row {r.row}</span>
+                        <b className="text-slate-800 dark:text-slate-100">{r.rec.client_name || <i className="text-rose-500">no client name</i>}</b>
+                        <span className="text-slate-500">{r.rec.service || r.rawService}</span>
+                        {r.rec.renewal_date && <span className="text-slate-500">{r.rec.renewal_date}</span>}
+                        {r.rec.value ? <span className="text-slate-500">₹{fmtINR(r.rec.value)}</span> : null}
+                        {tab === 'needs' && <button onClick={() => skipRow(r.row)} className="ml-auto text-slate-400 hover:text-rose-500">Skip row</button>}
+                      </div>
+                      {tab === 'needs' && (
+                        <div className="mt-2 grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                          {r.missing.map(m => (<motion.div key={m} initial={{ x: -6, opacity: 0 }} animate={{ x: 0, opacity: 1 }}><span className="block text-[10px] font-semibold text-rose-600 mb-0.5">{m === '__service_unresolved' ? 'Service not recognised' : `Missing: ${labels[m] || m}`}</span><FieldEditor row={r} field={m} /></motion.div>))}
+                          {r.issues.map((i, k) => (<div key={k}><span className="block text-[10px] font-semibold text-amber-600 mb-0.5">{i.text}</span><FieldEditor row={r} field={i.field} /></div>))}
+                        </div>
+                      )}
+                      {r.dup && (tab === 'dups' || tab === 'needs') && (
+                        <div className="mt-2 rounded-lg bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/25 p-2">
+                          <p className="text-amber-800 dark:text-amber-300 font-semibold flex items-center gap-1"><Copy className="w-3.5 h-3.5" /> {r.dup.level === 'exact' ? 'Exact' : r.dup.level === 'likely' ? 'Likely' : 'Possible'} duplicate · {Math.round(r.dup.confidence * 100)}% — {r.dup.reason}</p>
+                          <p className="text-slate-600 dark:text-slate-300 mt-0.5">Matches: {r.dup.matchLabel}</p>
+                          {r.dup.differences.length > 0 && <p className="text-slate-500 mt-0.5">Differences: {r.dup.differences.map(d => `${d.label}: ${d.current || 'blank'} → ${d.incoming}`).join(' · ')}</p>}
+                          <div className="flex gap-3 mt-1.5">
+                            {[['skip', 'Skip'], ...(r.dup.canUpdate ? [['update', 'Update existing']] : []), ['create', 'Keep both']].map(([k, l]) => (<label key={k} className="flex items-center gap-1 cursor-pointer"><input type="radio" name={`d${r.row}`} checked={(options.dupDecisions[r.row] || options.defaultDupAction) === k} onChange={() => setDup(r.row, k)} />{l}</label>))}
+                          </div>
+                        </div>
+                      )}
+                      {tab === 'warn' && <ul className="mt-1.5 space-y-0.5">{r.notes.map((n, k) => <li key={k} className={n.type === 'fixed' ? 'text-emerald-600' : 'text-amber-600'}>{n.type === 'fixed' ? '✓ ' : '⚠ '}{n.text}</li>)}</ul>}
+                      {tab === 'ready' && r.filled.length > 0 && <p className="mt-1 text-emerald-600">Auto-filled: {r.filled.map(f => `${labels[f.field] || f.field} (${f.how})`).join(', ')}</p>}
+                    </motion.div>
+                  ))}
+                </AnimatePresence>
+                {list.length > pageSize && (
+                  <div className="flex items-center justify-center gap-3 text-xs pt-1">
+                    <button disabled={page === 0} onClick={() => setPage(p => p - 1)} className="btn-secondary py-1 px-2.5 disabled:opacity-40">Previous</button>
+                    <span className="text-slate-500">{page + 1} / {Math.ceil(list.length / pageSize)}</span>
+                    <button disabled={(page + 1) * pageSize >= list.length} onClick={() => setPage(p => p + 1)} className="btn-secondary py-1 px-2.5 disabled:opacity-40">Next</button>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* 4 — importing / done */}
+          {step === 4 && !result && (
+            <div className="py-16 text-center space-y-4">
+              <div className="flex justify-center gap-1.5">{[0, 1, 2, 3, 4].map(i => (<motion.span key={i} className="w-3 h-8 rounded-full bg-brand-500" animate={{ scaleY: [0.4, 1.3, 0.4] }} transition={{ duration: 0.9, repeat: Infinity, delay: i * 0.12 }} />))}</div>
+              <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">Adding renewals to RMT…</p>
+            </div>
+          )}
+          {step === 4 && result && (
+            <motion.div initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} className="max-w-2xl mx-auto space-y-4 text-center">
+              <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: 'spring', delay: 0.1 }} className="w-16 h-16 mx-auto rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-600 flex items-center justify-center"><CheckCircle2 className="w-9 h-9" /></motion.div>
+              <h3 className="text-xl font-extrabold text-slate-900 dark:text-white">{result.undone ? 'Import undone' : `${result.imported} renewal${result.imported === 1 ? '' : 's'} added`}</h3>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-left">
+                <Tile label="Added" value={result.imported} tone="green" /><Tile label="Updated" value={result.updated} tone="violet" /><Tile label="Duplicates skipped" value={result.skippedDuplicates} tone="amber" /><Tile label="Held back" value={result.heldBack} tone={result.heldBack ? 'rose' : 'slate'} />
+              </div>
+              {result.servicesCreated > 0 && <p className="text-xs text-slate-500">{result.servicesCreated} new service{result.servicesCreated === 1 ? '' : 's'} created.</p>}
+              {result.heldBack > 0 && (
+                <div className="rounded-xl border border-rose-200 dark:border-rose-500/25 bg-rose-50/60 dark:bg-rose-500/10 p-3 text-left text-xs">
+                  <p className="font-bold text-rose-700 dark:text-rose-300 mb-1">{result.heldBack} row{result.heldBack === 1 ? ' was' : 's were'} not imported because details are still missing</p>
+                  <ul className="max-h-28 overflow-y-auto space-y-0.5 text-slate-600 dark:text-slate-300">{result.heldBackRows.slice(0, 20).map(r => <li key={r.row}>Row {r.row} · <b>{r.client || 'no name'}</b> — {r.reasons.join('; ')}</li>)}</ul>
+                  <button onClick={downloadHeld} className="mt-2 text-brand-600 dark:text-brand-300 font-semibold flex items-center gap-1 hover:underline"><Download className="w-3.5 h-3.5" /> Download this list</button>
+                </div>
+              )}
+              <div className="flex justify-center gap-2 pt-1">
+                {isAdmin && !result.undone && result.imported > 0 && <button onClick={() => undo(result.batchId)} className="btn-secondary text-xs py-1.5 px-3 flex items-center gap-1"><Undo2 className="w-3.5 h-3.5" /> Undo this import</button>}
+                <button onClick={onClose} className="btn-primary text-xs py-1.5 px-4">View renewals</button>
+              </div>
+            </motion.div>
+          )}
+        </div>
+
+        {/* footer */}
+        {step >= 1 && step <= 3 && (
+          <div className="px-5 py-3 border-t border-black/5 dark:border-white/10 flex items-center gap-2 flex-shrink-0 bg-black/[0.02] dark:bg-white/[0.03]">
+            {step > 1 && <button onClick={() => setStep(step - 1)} className="btn-secondary text-xs py-1.5 px-3 flex items-center gap-1"><ArrowLeft className="w-3.5 h-3.5" /> Back</button>}
+            {step === 3 && preview && (preview.colMissing.length > 0 || t.incomplete > 0) && <button onClick={() => setShowMissing(true)} className="text-xs text-amber-600 font-semibold flex items-center gap-1"><AlertTriangle className="w-3.5 h-3.5" /> Missing details</button>}
+            <div className="ml-auto flex items-center gap-3">
+              {step === 3 && preview && <span className="text-xs text-slate-500">{t.willImport} will be added · ₹{fmtINR(preview.value.total)} total value</span>}
+              {step === 1 && (
+                <button
+                  disabled={!scanDone}
+                  onClick={() => setStep(2)}
+                  className={`btn-primary text-xs py-2 px-5 font-bold transition-all flex items-center gap-1.5 ${
+                    scanDone
+                      ? 'shadow-lg shadow-brand-500/30 ring-2 ring-brand-400 ring-offset-2 animate-pulse scale-105'
+                      : 'disabled:opacity-50'
+                  }`}
+                >
+                  <span>Review matches</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+              {step === 2 && <button disabled={busy} onClick={goReview} className="btn-primary text-xs py-1.5 px-4 flex items-center gap-1.5 disabled:opacity-60">{busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />} Check my data</button>}
+              {step === 3 && <button disabled={busy || checking || t.willImport === 0} onClick={commit} className="btn-primary text-xs py-1.5 px-4 disabled:opacity-50">Import {t.willImport} renewal{t.willImport === 1 ? '' : 's'}</button>}
+            </div>
+          </div>
+        )}
+      </div>
+      {showMissing && preview && <MissingDetailsPopup preview={preview} categories={categories} defaults={options.defaults} categoryId={options.categoryId} onApply={applyDefaults} onFixRows={() => { setShowMissing(false); setTab('needs'); setPage(0); }} onClose={() => setShowMissing(false)} />}
+    </div>,
+    document.body
+  );
+}

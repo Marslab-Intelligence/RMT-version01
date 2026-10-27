@@ -12,10 +12,12 @@ import {
   LineChart,
   AlertOctagon,
   FileBarChart,
+  FileText,
 } from 'lucide-react';
 
 const ceoNavItems = [
   { name: 'Executive Dashboard', path: '/ceo/dashboard', icon: LayoutDashboard },
+  { name: 'Executive Brief', path: '/ceo/brief', icon: FileText },
   { name: 'Quarter Review', path: '/ceo/compare', icon: BarChart3 },
   { name: 'Company Performance', path: '/ceo/performance', icon: TrendingUp },
   { name: 'Departments', path: '/ceo/departments', icon: Building2 },

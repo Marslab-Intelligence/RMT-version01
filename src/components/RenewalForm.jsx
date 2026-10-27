@@ -4,6 +4,8 @@ import { X, Lock, Save, Edit3, Calendar, Building2, Loader2, Tag } from 'lucide-
 import { createPortal } from 'react-dom';
 import toast from 'react-hot-toast';
 import GlassSelect from './GlassSelect';
+import { useDomain } from '../context/DomainContext';
+import CustomDetails, { saveDomainDetails, useDomainDetails } from './domain/CustomDetails';
 import GlassDatePicker from './GlassDatePicker';
 
 const SUB_SERVICES = {};
@@ -43,6 +45,9 @@ export default function RenewalForm({
 
   const [loading, setLoading] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
+  const { terms } = useDomain();
+  const [dd] = useDomainDetails(editData?.id);
+  const [domainValue, setDomainValue] = useState(null);
   const datePickerRef = useRef(null);
 
   const handleNativeDateSelect = (e) => {
@@ -411,6 +416,12 @@ export default function RenewalForm({
       });
       
       if (res.ok) {
+        const saved = await res.json().catch(() => ({}));
+        const savedId = editData?.id || saved?.id;
+        if (domainValue && savedId) {
+          try { await saveDomainDetails(token, savedId, domainValue); }
+          catch (err) { toast.error(`Saved, but the extra details were not: ${err.message}`); }
+        }
         toast.success(editData ? 'Record updated successfully.' : 'Renewal record created and locked.');
         onSuccess();
       } else {
@@ -433,7 +444,7 @@ export default function RenewalForm({
         <div className="modal-header-glass px-6 py-4 flex justify-between items-center flex-shrink-0">
           <div>
             <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-              {editData ? 'Edit Renewal Record' : 'Add New Renewal'}
+              {editData ? `Edit ${terms.renewal} Record` : `Add New ${terms.renewal}`}
             </h2>
             {(!editData && !isAdmin) && (
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 flex items-center gap-1">
@@ -508,7 +519,7 @@ export default function RenewalForm({
               </div>
 
               <div>
-                <label className="label">Client Name <span className="text-red-500">*</span></label>
+                <label className="label">{terms.client} Name <span className="text-red-500">*</span></label>
                 <input type="text" name="client_name" required value={formData.client_name} onChange={handleChange} className="input-field" />
               </div>
 
@@ -893,6 +904,7 @@ export default function RenewalForm({
               </div>
             )}
 
+            <div className="mt-4"><CustomDetails value={domainValue ?? dd.value} onChange={setDomainValue} /></div>
             {!isAdmin && (
               <div className="bg-brand-500/10 dark:bg-purple-950/25 border border-brand-500/20 dark:border-purple-500/30 p-4 rounded-xl mt-6">
                 <h4 className="text-sm font-semibold text-brand-800 dark:text-purple-300 mb-1">Note</h4>

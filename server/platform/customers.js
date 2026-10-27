@@ -543,6 +543,11 @@ router.delete('/:tenantId', async (req, res) => {
     }
     const tenant = tenantCheck[0];
 
+    // Protect primary system tenant
+    if (tenant.slug === 'marslabtech' || tenant.company_name === 'Marslab') {
+      return res.status(400).json({ error: 'The primary system tenant cannot be deleted.' });
+    }
+
     // Write audit log BEFORE the cascade delete (so the record still exists)
     await logPlatformAudit(req.masterAdmin.id, req.masterAdmin.email, 'tenant.deleted', {
       targetType: 'tenant',
@@ -553,8 +558,43 @@ router.delete('/:tenantId', async (req, res) => {
       userAgent: req.headers['user-agent'],
     });
 
-    // Cascade delete — FK ON DELETE CASCADE handles all child tables
+    // Clean up all platform tables referencing tenantId
+    await db.query(`DELETE FROM platform.tenant_subscriptions WHERE tenant_id = $1`, [tenantId]);
+    await db.query(`DELETE FROM platform.tenant_notes WHERE tenant_id = $1`, [tenantId]);
+    await db.query(`DELETE FROM platform.billing_invoices WHERE tenant_id = $1`, [tenantId]);
+    await db.query(`DELETE FROM platform.payment_events WHERE tenant_id = $1`, [tenantId]);
+    await db.query(`DELETE FROM platform.payment_reminders_log WHERE tenant_id = $1`, [tenantId]);
+    await db.query(`DELETE FROM platform.plan_change_requests WHERE tenant_id = $1`, [tenantId]);
+    await db.query(`DELETE FROM platform.support_tickets WHERE tenant_id = $1`, [tenantId]);
+    await db.query(`DELETE FROM platform.demo_workspaces WHERE tenant_id = $1`, [tenantId]);
+    await db.query(`DELETE FROM platform.deployment_licences WHERE tenant_id = $1`, [tenantId]);
+
+    // Clean up intra-tenant / cross-table foreign keys before removing tenant
+    await db.query(`UPDATE marslab_schema.users SET department_id = NULL, category_id = NULL WHERE tenant_id = $1`, [tenantId]);
+    await db.query(`UPDATE marslab_schema.departments SET created_by = NULL WHERE tenant_id = $1`, [tenantId]);
+    await db.query(`UPDATE marslab_schema.categories SET created_by = NULL WHERE tenant_id = $1`, [tenantId]);
+    await db.query(`UPDATE marslab_schema.renewals SET created_by = NULL, department_id = NULL, category_id = NULL WHERE tenant_id = $1`, [tenantId]);
+    await db.query(`UPDATE marslab_schema.quotations SET created_by = NULL, department_id = NULL WHERE tenant_id = $1`, [tenantId]);
+
+    // Clear any dangling references from users in other tenants
+    await db.query(
+      `UPDATE marslab_schema.users SET department_id = NULL 
+       WHERE department_id IN (SELECT id FROM marslab_schema.departments WHERE tenant_id = $1)`,
+      [tenantId]
+    );
+    await db.query(
+      `UPDATE marslab_schema.users SET category_id = NULL 
+       WHERE category_id IN (SELECT id FROM marslab_schema.categories WHERE tenant_id = $1)`,
+      [tenantId]
+    );
+
+    // Cascade delete from marslab_schema.tenants
     await db.query(`DELETE FROM marslab_schema.tenants WHERE id = $1`, [tenantId]);
+
+    // Invalidate plan cache
+    try {
+      invalidatePlanCache(tenantId);
+    } catch (_) {}
 
     return res.json({
       success: true,
@@ -562,7 +602,7 @@ router.delete('/:tenantId', async (req, res) => {
     });
   } catch (err) {
     console.error(`[platform/customers DELETE /${req.params.tenantId}]`, err);
-    return res.status(500).json({ error: 'Failed to delete client.' });
+    return res.status(500).json({ error: 'Failed to delete client: ' + (err.message || 'Server error') });
   }
 });
 

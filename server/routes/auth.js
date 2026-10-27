@@ -89,7 +89,7 @@ export async function issueRefreshToken(userId, tenantId = null, req = null) {
 // The separate demo instance uses its own cookie name so signing in there never clobbers a real session on another port.
 const REFRESH_COOKIE = process.env.REFRESH_COOKIE_NAME || 'rmt_refresh_token';
 
-function setRefreshCookie(res, refreshToken, req = null) {
+export function setRefreshCookie(res, refreshToken, req = null) {
   const isHttps = req?.secure || req?.headers?.['x-forwarded-proto'] === 'https' || process.env.NODE_ENV === 'production';
   res.cookie(REFRESH_COOKIE, refreshToken, {
     httpOnly: true,
@@ -111,6 +111,7 @@ async function fetchScopeNames(departmentId, categoryId) {
   };
 }
 
+export const REFRESH_COOKIE_NAME = REFRESH_COOKIE;
 export function issueSession(user) {
   return jwt.sign(
     {

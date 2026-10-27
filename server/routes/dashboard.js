@@ -453,6 +453,7 @@ router.put('/notifications/:id/read', authenticateToken, async (req, res) => {
       'UPDATE notifications SET read = 1 WHERE id = $1 AND (user_id = $2 OR role = ANY($3) OR role IS NULL OR user_id IS NULL)',
       [req.params.id, req.user.id, buckets]
     );
+    await db.query("UPDATE notification_log SET read_at = COALESCE(read_at, NOW()) WHERE notification_id = $1 AND user_id = $2", [req.params.id, req.user.id]).catch(() => {});
     res.json({ success: true });
   } catch(err) {
     res.status(500).json({ error: 'Server error' });
@@ -464,6 +465,7 @@ router.put('/notifications/read-all', authenticateToken, async (req, res) => {
   try {
     const buckets = notificationRoleBuckets(req.user.role);
     await db.query('UPDATE notifications SET read = 1 WHERE (user_id = $1 OR role = ANY($2) OR role IS NULL OR user_id IS NULL)', [req.user.id, buckets]);
+    await db.query("UPDATE notification_log SET read_at = COALESCE(read_at, NOW()) WHERE user_id = $1 AND channel = 'inapp'", [req.user.id]).catch(() => {});
     res.json({ success: true });
   } catch(err) {
     res.status(500).json({ error: 'Server error' });

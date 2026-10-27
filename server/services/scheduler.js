@@ -1070,11 +1070,21 @@ export function startScheduler() {
     runFinanceSync();
     const runCeoBriefs = () => import('./ceoCompare.js').then((m) => m.sendMonthlyBriefs()).catch((e) => console.error('[ceo brief]', e.message));
     runCeoBriefs();
+    const runIntel = () => import('./renewalIntel/service.js').then((m) => m.recomputeAllTenants()).catch((e) => console.error('[renewal intel]', e.message));
+    runIntel();
+    const runHub = () => import('./integrations/hub.js').then((m) => m.runDueConnectors()).catch((e) => console.error('[integration hub]', e.message));
+    runHub();
+    const runWeekly = () => import('./renewalIntel/weekly.js').then((m) => m.runWeeklySummaries()).catch((e) => console.error('[weekly summary]', e.message));
+    const runDigest = () => import('./notify/engine.js').then((m) => m.runDigestsAllTenants()).catch((e) => console.error('[digests]', e.message));
     setInterval(() => {
       processRenewals();
       sendDailyCliqSummary();
       runFinanceSync();
       runCeoBriefs();
+      runIntel();
+      runHub();
+      runDigest();
+      runWeekly();
       applyScheduledPlanChanges();
     }, FIFTEEN_MIN_MS);
 

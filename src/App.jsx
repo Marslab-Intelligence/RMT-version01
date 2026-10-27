@@ -23,6 +23,16 @@ const safeLazy = (importFn) => {
 const Login = safeLazy(() => import('./pages/Login'));
 const Dashboard = safeLazy(() => import('./pages/Dashboard'));
 const RenewalsList = safeLazy(() => import('./pages/RenewalsList'));
+const Intelligence = safeLazy(() => import('./pages/Intelligence'));
+const BusinessSetup = safeLazy(() => import('./pages/BusinessSetup'));
+const Onboarding = safeLazy(() => import('./pages/Onboarding'));
+const IntegrationHub = safeLazy(() => import('./pages/IntegrationHub'));
+const Clients = safeLazy(() => import('./pages/Clients'));
+const NotificationSettings = safeLazy(() => import('./pages/NotificationSettings'));
+const FinanceIntel = safeLazy(() => import('./pages/FinanceIntel'));
+const CeoBrief = safeLazy(() => import('./pages/ceo/CeoBrief'));
+const Ask = safeLazy(() => import('./pages/Ask'));
+const SsoSettings = safeLazy(() => import('./pages/SsoSettings'));
 const Reports = safeLazy(() => import('./pages/Reports'));
 const Settings = safeLazy(() => import('./pages/Settings'));
 const CeoQuarterReview = safeLazy(() => import('./pages/ceo/CeoQuarterReview'));
@@ -142,6 +152,7 @@ function App() {
           
           {/* CEO Executive Intelligence Cockpit Routes */}
           <Route path="/ceo" element={<Navigate to="/ceo/dashboard" replace />} />
+          <Route path="/ceo/brief" element={<CeoRoute><CeoBrief /></CeoRoute>} />
           <Route path="/ceo/compare" element={<CeoRoute><CeoQuarterReview /></CeoRoute>} />
           <Route path="/ceo/dashboard" element={<CeoRoute><CeoDashboard /></CeoRoute>} />
           <Route path="/ceo/performance" element={<CeoRoute><CeoCompanyPerformance /></CeoRoute>} />
@@ -161,6 +172,15 @@ function App() {
           {/* Operational Protected Routes */}
           <Route path="/" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
           <Route path="/renewals" element={<ProtectedRoute><RenewalsList /></ProtectedRoute>} />
+          <Route path="/integrations" element={<AdminRoute><IntegrationHub /></AdminRoute>} />
+          <Route path="/clients" element={<ProtectedRoute><Clients /></ProtectedRoute>} />
+          <Route path="/notification-settings" element={<ProtectedRoute><NotificationSettings /></ProtectedRoute>} />
+          <Route path="/finance-intel" element={<AdminRoute><FinanceIntel /></AdminRoute>} />
+          <Route path="/ask" element={<ProtectedRoute><Ask /></ProtectedRoute>} />
+          <Route path="/sso" element={<AdminRoute><SsoSettings /></AdminRoute>} />
+          <Route path="/onboarding" element={<AdminRoute><Onboarding /></AdminRoute>} />
+          <Route path="/setup" element={<AdminRoute><BusinessSetup /></AdminRoute>} />
+          <Route path="/intelligence" element={<ProtectedRoute><Intelligence /></ProtectedRoute>} />
           <Route path="/renewals/:id" element={<ProtectedRoute><ClientDetails /></ProtectedRoute>} />
           <Route path="/reports" element={<ProtectedRoute><Reports /></ProtectedRoute>} />
           <Route path="/settings" element={<ProtectedRoute><Settings /></ProtectedRoute>} />

@@ -355,6 +355,38 @@ async function seedUsers(departmentId, categoryIdsByService) {
     idsByEmail[u.email] = inserted[0].id;
     console.log(`  + Seeded user ${u.full_name} <${u.email}> (${u.role})`);
   }
+
+  // Seed curated custom dashboard configurations for demo users
+  for (const u of DEMO_USERS) {
+    const userId = idsByEmail[u.email];
+    if (!userId) continue;
+    const tmpl = u.role === 'dept_admin' ? 'risk_guardian' : u.role === 'user' ? 'sales_closer' : 'executive_velocity';
+    const widgets = u.role === 'dept_admin'
+      ? ['kpi_priority_pulse', 'table_overdue_contracts', 'table_pending_approvals', 'chart_status_breakdown', 'chart_monthly_trend']
+      : u.role === 'user'
+      ? ['kpi_pipeline_health', 'kpi_priority_pulse', 'table_action_queue', 'table_due_this_week', 'chart_status_breakdown']
+      : ['kpi_revenue_velocity', 'kpi_priority_pulse', 'chart_monthly_trend', 'chart_service_distribution', 'table_action_queue'];
+
+    const dashboardConfig = {
+      templateName: tmpl === 'risk_guardian' ? 'Operations & Risk Guardian' : tmpl === 'sales_closer' ? 'Sales Quota & Pipeline Closer' : 'Executive Velocity',
+      themeAccent: u.role === 'dept_admin' ? 'amber' : u.role === 'user' ? 'indigo' : 'brand',
+      density: u.role === 'dept_admin' ? 'compact' : 'comfortable',
+      widgets,
+      customTitle: `${u.full_name}'s Custom Workspace`,
+      quickFilters: { dateRange: 'all', status: 'all' },
+    };
+
+    await db.query(`
+      INSERT INTO user_dashboard_configs (user_id, is_enabled, active_template, layout_config, updated_at)
+      VALUES ($1, TRUE, $2, $3, CURRENT_TIMESTAMP)
+      ON CONFLICT (user_id) DO UPDATE SET
+        is_enabled = EXCLUDED.is_enabled,
+        active_template = EXCLUDED.active_template,
+        layout_config = EXCLUDED.layout_config,
+        updated_at = CURRENT_TIMESTAMP
+    `, [userId, tmpl, JSON.stringify(dashboardConfig)]).catch(() => {});
+  }
+
   return idsByEmail;
 }
 

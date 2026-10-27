@@ -895,9 +895,9 @@ export default function Reports() {
             <ResponsiveContainer width="100%" height="100%">
               <ComposedChart data={effectiveMonthlyData} margin={{ top: 15, right: 10, left: 10, bottom: 5 }}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} strokeOpacity={0.4} />
-                <XAxis dataKey="month" interval={0} tick={{ fontSize: 10, fontWeight: 700 }} />
-                <YAxis yAxisId="left" width={60} tick={{ fontSize: 10, fontWeight: 600 }} tickFormatter={(val) => formatCompactCurrency(val)} />
-                <YAxis yAxisId="right" orientation="right" width={35} tick={{ fontSize: 10, fontWeight: 600 }} />
+                <XAxis dataKey="month" interval={0} tick={{ fontSize: 10, fontWeight: 700, fill: '#94a3b8' }} />
+                <YAxis yAxisId="left" width={60} tick={{ fontSize: 10, fontWeight: 600, fill: '#94a3b8' }} tickFormatter={(val) => formatCompactCurrency(val)} />
+                <YAxis yAxisId="right" orientation="right" width={35} tick={{ fontSize: 10, fontWeight: 600, fill: '#94a3b8' }} />
                 <RechartsTooltip content={<CustomComposedTooltip />} />
                 <Bar yAxisId="left" dataKey="revenue" fill="#a559a5" radius={[8, 8, 0, 0]} barSize={34} />
                 <Line yAxisId="right" dataKey="count" stroke="#10b981" strokeWidth={3} />

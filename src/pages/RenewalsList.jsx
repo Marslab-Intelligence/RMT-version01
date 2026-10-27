@@ -21,6 +21,8 @@ import GlassDatePicker from '../components/GlassDatePicker';
 import QuotationSenderModal from '../components/QuotationSenderModal';
 import EmptyState from '../components/common/EmptyState';
 import PageHeader from '../components/common/PageHeader';
+import SmartImportWizard from '../components/import/SmartImportWizard';
+import { useDomain } from '../context/DomainContext';
 
 // Single-page fetch size. There is no Prev/Next pagination UI yet, so we pull
 // a large batch in one request; if filtered results exceed this, a warning is
@@ -758,6 +760,8 @@ export default function RenewalsList() {
   
   // Modals
   const [isFormOpen, setIsFormOpen] = useState(false);
+  const [showSmartImport, setShowSmartImport] = useState(() => new URLSearchParams(window.location.search).get('import') === '1');
+  const { terms } = useDomain();
 
   // Opened via the app shell's "+ Create" action (e.g. /renewals?create=1)
   useEffect(() => {
@@ -1002,23 +1006,45 @@ export default function RenewalsList() {
   // followed by renewed/completed, then expired, and ALL cancelled renewals at the very bottom
   const sortedRenewals = React.useMemo(() => {
     if (!renewals || renewals.length === 0) return [];
+
+    const parseDateValue = (val) => {
+      if (!val) return Infinity;
+      if (val instanceof Date) return val.getTime();
+      if (typeof val === 'number') return val;
+      const s = String(val).trim();
+      const dmy = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
+      if (dmy) {
+        const dt = new Date(Date.UTC(+dmy[3], +dmy[2] - 1, +dmy[1]));
+        return isNaN(dt.getTime()) ? Infinity : dt.getTime();
+      }
+      const dt = new Date(s);
+      const t = dt.getTime();
+      return isNaN(t) ? Infinity : t;
+    };
+
     return [...renewals].sort((a, b) => {
+      // If sorting by renewal_date (or default), sort strictly by due date chronologically
+      if (!sortCol || sortCol === 'renewal_date') {
+        const timeA = parseDateValue(a.renewal_date);
+        const timeB = parseDateValue(b.renewal_date);
+        if (timeA !== timeB) {
+          if (timeA === Infinity) return 1;
+          if (timeB === Infinity) return -1;
+          return sortDir === 'desc' ? timeB - timeA : timeA - timeB;
+        }
+        // Secondary tie-breaker for same date: active renewals on top, then unique_id
+        const tierA = getRenewalSortTier(a);
+        const tierB = getRenewalSortTier(b);
+        if (tierA !== tierB) return tierA - tierB;
+        return (a.unique_id || '').localeCompare(b.unique_id || '');
+      }
+
       const tierA = getRenewalSortTier(a);
       const tierB = getRenewalSortTier(b);
 
-      // Tier sorting: Tier 0 on top, Tier 3 (cancelled) at the very bottom
+      // Tier sorting for other columns: Tier 0 on top, Tier 3 (cancelled) at the very bottom
       if (tierA !== tierB) {
         return tierA - tierB;
-      }
-
-      // If sorting by renewal_date (or default), show nearest renewal dates (lowest days left) on top
-      if (!sortCol || sortCol === 'renewal_date') {
-        const timeA = a.renewal_date ? new Date(a.renewal_date).getTime() : Infinity;
-        const timeB = b.renewal_date ? new Date(b.renewal_date).getTime() : Infinity;
-        if (timeA !== timeB) {
-          return sortDir === 'desc' ? timeB - timeA : timeA - timeB;
-        }
-        return (a.unique_id || '').localeCompare(b.unique_id || '');
       }
 
       // Column-specific sorting within each tier
@@ -2006,7 +2032,7 @@ export default function RenewalsList() {
   return (
     <div className="space-y-4 sm:space-y-5 animate-fade-in pb-28 w-full">
       <PageHeader
-        title="Renewal Management"
+        title={`${terms.renewal} Management`}
         badge={user?.departmentName ? user.departmentName : user?.role ? user.role.toUpperCase() : null}
         badgeColor="indigo"
       />
@@ -2028,7 +2054,7 @@ export default function RenewalsList() {
         </div>
       )}
         
-      <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 w-full overflow-visible pb-1 sm:pb-0">
+      <div className="flex flex-wrap items-center justify-between gap-3 w-full overflow-visible pb-1 sm:pb-0">
         <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
           <span>Active filter results: <strong className="text-slate-800 dark:text-white">{totalRecords}</strong></span>
           {totalRecords > RENEWALS_FETCH_LIMIT && (
@@ -2037,8 +2063,8 @@ export default function RenewalsList() {
             </span>
           )}
         </div>
-        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 w-full sm:w-auto overflow-visible">
-          <div className="relative flex-1 min-w-[180px] sm:w-72 sm:flex-initial">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto overflow-visible">
+          <div className="relative flex-1 min-w-[160px] sm:w-60 sm:flex-initial">
             <input
               type="text"
               placeholder="Search client name or reference..."
@@ -2311,39 +2337,36 @@ export default function RenewalsList() {
 
 
 
-          <button onClick={handleExportCSV} className="btn-secondary flex-shrink-0 flex items-center gap-1.5 py-1.5 px-2.5 text-xs">
-            <Download className="w-3.5 h-3.5" /> Export All
+          <button 
+            onClick={selectedIds.length > 0 ? handleExportSelected : handleExportCSV} 
+            className="btn-secondary flex-shrink-0 flex items-center gap-1.5 py-1.5 px-2.5 text-xs whitespace-nowrap cursor-pointer"
+            title={selectedIds.length > 0 ? `Export ${selectedIds.length} selected record(s) to CSV` : 'Export all records to CSV'}
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>{selectedIds.length > 0 ? `Export (${selectedIds.length})` : 'Export'}</span>
           </button>
 
-          {isAdmin && (
-            <>
-              <input
-                type="file"
-                id="csv-import-input"
-                accept=".csv"
-                className="hidden"
-                onChange={handleImportCSV}
-              />
-              <button 
-                onClick={() => document.getElementById('csv-import-input').click()}
-                className="btn-secondary flex-shrink-0 flex items-center gap-1.5 py-1.5 px-2.5 text-xs whitespace-nowrap"
-              >
-                <Upload className="w-3.5 h-3.5" /> Import
-              </button>
-            </>
+          {(isAdmin || isSales) && (
+            <button
+              onClick={() => setShowSmartImport(true)}
+              className="btn-secondary flex-shrink-0 flex items-center gap-1.5 py-1.5 px-2.5 text-xs whitespace-nowrap"
+              title="Upload an Excel, CSV, Word or PDF file — RMT matches the columns automatically"
+            >
+              <Upload className="w-3.5 h-3.5" /> Import
+            </button>
           )}
 
           {/* Bulk Actions Bar */}
           {selectedIds.length > 0 && (
             <div className="flex items-center gap-1.5 flex-shrink-0 bg-brand-50 dark:bg-brand-950/40 border border-brand-200 dark:border-brand-800 rounded-md px-2 py-1">
-              <span className="text-[11px] font-semibold text-brand-700 dark:text-brand-300 mr-1">
+              <span className="text-[11px] font-semibold text-brand-700 dark:text-brand-300 mr-1 whitespace-nowrap">
                 {selectedIds.length} Selected
               </span>
 
               {(isAdmin || isSales) && (
                 <button 
                   onClick={() => setShowBulkStatusModal(true)}
-                  className="bg-brand-600 hover:bg-brand-700 text-white font-semibold flex items-center gap-1 py-1 px-2 text-[11px] rounded transition-colors shadow-sm cursor-pointer"
+                  className="bg-brand-600 hover:bg-brand-700 text-white font-semibold flex items-center gap-1 py-1 px-2 text-[11px] rounded transition-colors shadow-sm cursor-pointer whitespace-nowrap"
                   title="Bulk update status or confirmation"
                 >
                   <Edit3 className="w-3 h-3" /> Update Status
@@ -2353,33 +2376,25 @@ export default function RenewalsList() {
               {(isAdmin || isSales) && (
                 <button 
                   onClick={handleExecuteBulkReminder}
-                  className="bg-blue-600 hover:bg-blue-700 text-white font-semibold flex items-center gap-1 py-1 px-2 text-[11px] rounded transition-colors shadow-sm cursor-pointer"
+                  className="bg-blue-600 hover:bg-blue-700 text-white font-semibold flex items-center gap-1 py-1 px-2 text-[11px] rounded transition-colors shadow-sm cursor-pointer whitespace-nowrap"
                   title="Send reminder emails to selected clients"
                 >
                   <Send className="w-3 h-3" /> Send Reminder
                 </button>
               )}
 
-              <button 
-                onClick={handleExportSelected}
-                className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold flex items-center gap-1 py-1 px-2 text-[11px] rounded transition-colors shadow-sm cursor-pointer"
-                title="Export selected records to CSV"
-              >
-                <FileSpreadsheet className="w-3 h-3" /> Export Selected
-              </button>
-
               {(isAdmin || isSales) && (
                 <>
                   <button 
                     onClick={() => handleBatchStopEmail(true)}
-                    className="bg-amber-600 hover:bg-amber-700 text-white font-semibold flex items-center gap-1 py-1 px-2 text-[11px] rounded transition-colors shadow-sm cursor-pointer"
+                    className="bg-amber-600 hover:bg-amber-700 text-white font-semibold flex items-center gap-1 py-1 px-2 text-[11px] rounded transition-colors shadow-sm cursor-pointer whitespace-nowrap"
                     title="Stop automated reminder emails for selected clients"
                   >
                     <MailX className="w-3 h-3" /> Stop Emails
                   </button>
                   <button 
                     onClick={() => handleBatchStopEmail(false)}
-                    className="bg-teal-600 hover:bg-teal-700 text-white font-semibold flex items-center gap-1 py-1 px-2 text-[11px] rounded transition-colors shadow-sm cursor-pointer"
+                    className="bg-teal-600 hover:bg-teal-700 text-white font-semibold flex items-center gap-1 py-1 px-2 text-[11px] rounded transition-colors shadow-sm cursor-pointer whitespace-nowrap"
                     title="Resume automated reminder emails for selected clients"
                   >
                     <MailCheck className="w-3 h-3" /> Resume Emails
@@ -2390,7 +2405,7 @@ export default function RenewalsList() {
               {isAdmin && (
                 <button 
                   onClick={() => setShowBatchDeleteModal(true)}
-                  className="bg-red-600 hover:bg-red-700 text-white font-semibold flex items-center gap-1 py-1 px-2 text-[11px] rounded transition-colors shadow-sm cursor-pointer"
+                  className="bg-red-600 hover:bg-red-700 text-white font-semibold flex items-center gap-1 py-1 px-2 text-[11px] rounded transition-colors shadow-sm cursor-pointer whitespace-nowrap"
                   title="Delete selected records"
                 >
                   <Trash2 className="w-3 h-3" /> Delete
@@ -2402,9 +2417,9 @@ export default function RenewalsList() {
           {(isSales || isAdmin) && (
             <button 
               onClick={() => { setSelectedRenewalToEdit(null); setIsFormOpen(true); }}
-              className="btn-primary flex-shrink-0 flex items-center gap-1.5 py-1.5 px-2.5 text-xs whitespace-nowrap"
+              className="btn-primary flex-shrink-0 shrink-0 min-w-max flex items-center gap-1.5 py-1.5 px-3 text-xs font-semibold whitespace-nowrap shadow-sm cursor-pointer"
             >
-              <Plus className="w-3.5 h-3.5" /> Add Renewal
+              <Plus className="w-3.5 h-3.5" /> Add {terms.renewal}
             </button>
           )}
         </div>
@@ -3205,6 +3220,10 @@ export default function RenewalsList() {
           </div>
         </div>
       </div>
+
+      {showSmartImport && (
+        <SmartImportWizard onClose={() => setShowSmartImport(false)} onDone={() => fetchRenewals()} />
+      )}
 
       {isFormOpen && (
         <RenewalForm 
