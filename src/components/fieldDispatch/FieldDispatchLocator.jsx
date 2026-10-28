@@ -1,4 +1,6 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
 import { 
   Search, 
   MapPin, 
@@ -10,25 +12,50 @@ import {
   Minus, 
   Compass, 
   Send,
-  Building,
-  CheckCircle2
+  CheckCircle2,
+  Layers,
+  Crosshair,
+  Loader2
 } from 'lucide-react';
 import './fieldDispatch.css';
 
 /**
  * Domicilio · Moxen
- * FieldDispatchLocator: Kinetic vector map and client destination dispatch locator.
+ * FieldDispatchLocator: Real-world high-resolution interactive map with
+ * kinetic drop-pin squash physics, radar shockwaves, and intelligent address geocoding.
  */
 
 const PRESET_DESTINATIONS = [
-  { id: 'bkc', name: 'Bandra Kurla Complex (BKC)', axis: 'v', x: 1290, y: 810, city: 'Mumbai', cp: '400051', max: 120, state: 'Maharashtra' },
-  { id: 'koramangala', name: '100ft Road, Koramangala', axis: 'v', x: 960, y: 510, city: 'Bengaluru', cp: '560034', max: 180, state: 'Karnataka' },
-  { id: 'cybercity', name: 'DLF Cyber City, Sector 24', axis: 'h', x: 1620, y: 1110, city: 'Gurugram', cp: '122002', max: 95, state: 'Haryana' },
-  { id: 'hitec', name: 'HITEC City, Madhapur', axis: 'v', x: 630, y: 1400, city: 'Hyderabad', cp: '500081', max: 150, state: 'Telangana' },
-  { id: 'omr', name: 'Old Mahabalipuram Road (OMR)', axis: 'h', x: 1950, y: 810, city: 'Chennai', cp: '600096', max: 110, state: 'Tamil Nadu' },
-  { id: 'hinjewadi', name: 'Rajiv Gandhi Infotech Park', axis: 'h', x: 960, y: 1400, city: 'Pune', cp: '411057', max: 80, state: 'Maharashtra' },
-  { id: 'ecoworld', name: 'RMZ Ecoworld, Bellandur', axis: 'v', x: 1620, y: 510, city: 'Bengaluru', cp: '560103', max: 220, state: 'Karnataka' },
+  { id: 'bkc', name: 'Bandra Kurla Complex (BKC)', lat: 19.0657, lng: 72.8687, city: 'Mumbai', cp: '400051', state: 'Maharashtra', street: 'G Block, BKC' },
+  { id: 'koramangala', name: '100ft Road, Koramangala', lat: 12.9352, lng: 77.6245, city: 'Bengaluru', cp: '560034', state: 'Karnataka', street: '100 Feet Rd, 4th Block' },
+  { id: 'cybercity', name: 'DLF Cyber City, Sector 24', lat: 28.4950, lng: 77.0895, city: 'Gurugram', cp: '122002', state: 'Haryana', street: 'DLF Phase 2' },
+  { id: 'hitec', name: 'HITEC City, Madhapur', lat: 17.4474, lng: 78.3762, city: 'Hyderabad', cp: '500081', state: 'Telangana', street: 'Cyber Towers Road' },
+  { id: 'omr', name: 'Old Mahabalipuram Road (OMR)', lat: 12.9158, lng: 80.2290, city: 'Chennai', cp: '600096', state: 'Tamil Nadu', street: 'Rajiv Gandhi Salai' },
+  { id: 'hinjewadi', name: 'Rajiv Gandhi Infotech Park', lat: 18.5913, lng: 73.7389, city: 'Pune', cp: '411057', state: 'Maharashtra', street: 'Phase 1, Hinjewadi' },
+  { id: 'ecoworld', name: 'RMZ Ecoworld, Bellandur', lat: 12.9237, lng: 77.6835, city: 'Bengaluru', cp: '560103', state: 'Karnataka', street: 'Outer Ring Road, Bellandur' },
+  { id: 'cp_delhi', name: 'Connaught Place', lat: 28.6315, lng: 77.2167, city: 'New Delhi', cp: '110001', state: 'Delhi', street: 'Inner Circle' }
 ];
+
+const TILE_PROVIDERS = {
+  voyager: {
+    name: 'Street',
+    url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+    attribution: '&copy; CartoDB &copy; OpenStreetMap',
+    maxZoom: 20,
+  },
+  dark: {
+    name: 'Dark',
+    url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+    attribution: '&copy; CartoDB &copy; OpenStreetMap',
+    maxZoom: 20,
+  },
+  satellite: {
+    name: 'Satellite',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    attribution: '&copy; Esri World Imagery',
+    maxZoom: 19,
+  },
+};
 
 export function FieldDispatchLocator({
   initialClient = null,
@@ -37,9 +64,10 @@ export function FieldDispatchLocator({
   className = '',
 }) {
   const [query, setQuery] = useState('');
+  const [isSearching, setIsSearching] = useState(false);
   const [isManual, setIsManual] = useState(false);
   const [isListOpen, setIsListOpen] = useState(false);
-  const [activeSugIndex, setActiveSugIndex] = useState(0);
+  const [suggestions, setSuggestions] = useState([]);
 
   // Form Fields
   const [street, setStreet] = useState('');
@@ -47,85 +75,287 @@ export function FieldDispatchLocator({
   const [city, setCity] = useState('');
   const [pincode, setPincode] = useState('');
 
-  // Status: 'idle' | 'ready' | 'confirmed'
-  const [status, setStatus] = useState('idle');
+  // Status
+  const [status, setStatus] = useState('idle'); // 'idle' | 'confirmed'
+  const [currentCoords, setCurrentCoords] = useState({ lat: 12.9352, lng: 77.6245 });
+  const [activeLocationName, setActiveLocationName] = useState('Koramangala, Bengaluru');
 
-  // Map Camera State (center X, Y and zoom scale)
-  const [camera, setCamera] = useState({ x: 1290, y: 940, zoom: 0.9 });
-  const [pinState, setPinState] = useState('hidden'); // 'hidden' | 'dropped'
-  const [selectedDest, setSelectedDest] = useState(null);
+  // Map Tile Mode
+  const isDarkDefault = typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
+  const [mapStyle, setMapStyle] = useState(isDarkDefault ? 'dark' : 'voyager');
 
-  const searchInputRef = useRef(null);
+  const mapContainerRef = useRef(null);
+  const mapInstanceRef = useRef(null);
+  const tileLayerRef = useRef(null);
+  const markerRef = useRef(null);
+  const circleRef = useRef(null);
+  const searchTimeoutRef = useRef(null);
 
-  // Combine presets with any live renewals passed from Field Operations
-  const availableLocations = useMemo(() => {
-    const list = [...PRESET_DESTINATIONS];
-    if (renewals && renewals.length > 0) {
-      renewals.slice(0, 15).forEach((r, idx) => {
-        list.push({
-          id: `renewal-${r.id || idx}`,
-          name: `${r.client_name} HQ`,
-          axis: idx % 2 === 0 ? 'v' : 'h',
-          x: 600 + (idx * 140) % 1300,
-          y: 400 + (idx * 160) % 1100,
+  // Sync dark mode changes automatically if user hasn't explicitly chosen satellite
+  useEffect(() => {
+    const observer = new MutationObserver(() => {
+      const isDark = document.documentElement.classList.contains('dark');
+      if (mapStyle !== 'satellite') {
+        setMapStyle(isDark ? 'dark' : 'voyager');
+      }
+    });
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    return () => observer.disconnect();
+  }, [mapStyle]);
+
+  // Create Custom Moxen Pin HTML
+  const createPinIcon = useCallback(() => {
+    return L.divIcon({
+      className: 'fd-custom-pin-container',
+      html: `
+        <div class="fd-marker-wrapper">
+          <i class="fd-onda"></i>
+          <i class="fd-onda dos"></i>
+          <div class="fd-pin-icon">
+            <svg viewBox="0 0 24 30">
+              <path d="M12 28C12 28 4 18.6 4 12.2a8 8 0 0 1 16 0C20 18.6 12 28 12 28z"/>
+              <circle cx="12" cy="12" r="3.2"/>
+            </svg>
+          </div>
+          <div class="fd-marker-shadow"></div>
+        </div>
+      `,
+      iconSize: [44, 52],
+      iconAnchor: [22, 50],
+    });
+  }, []);
+
+  // Initialize Leaflet Map
+  useEffect(() => {
+    if (!mapContainerRef.current) return;
+    if (mapInstanceRef.current) return;
+
+    const map = L.map(mapContainerRef.current, {
+      center: [currentCoords.lat, currentCoords.lng],
+      zoom: 15,
+      zoomControl: false,
+      attributionControl: false,
+    });
+
+    const activeProvider = TILE_PROVIDERS[mapStyle] || TILE_PROVIDERS.voyager;
+    const tileLayer = L.tileLayer(activeProvider.url, {
+      maxZoom: activeProvider.maxZoom,
+      subdomains: 'abcd',
+    }).addTo(map);
+
+    tileLayerRef.current = tileLayer;
+
+    // Pin Marker
+    const marker = L.marker([currentCoords.lat, currentCoords.lng], {
+      icon: createPinIcon(),
+      draggable: true,
+    }).addTo(map);
+
+    // Geofence Circle (50m)
+    const circle = L.circle([currentCoords.lat, currentCoords.lng], {
+      radius: 50,
+      color: '#6366f1',
+      fillColor: '#818cf8',
+      fillOpacity: 0.16,
+      weight: 1.8,
+      dashArray: '4, 4',
+    }).addTo(map);
+
+    markerRef.current = marker;
+    circleRef.current = circle;
+    mapInstanceRef.current = map;
+
+    // Handle marker drag
+    marker.on('dragend', async (e) => {
+      const pos = e.target.getLatLng();
+      circle.setLatLng(pos);
+      setCurrentCoords({ lat: pos.lat, lng: pos.lng });
+      reverseGeocode(pos.lat, pos.lng);
+    });
+
+    // Handle map click to reposition pin
+    map.on('click', async (e) => {
+      const { lat, lng } = e.latlng;
+      marker.setLatLng([lat, lng]);
+      circle.setLatLng([lat, lng]);
+      setCurrentCoords({ lat, lng });
+      reverseGeocode(lat, lng);
+    });
+
+    // Invalidate size once DOM layout stabilizes
+    setTimeout(() => {
+      try {
+        map.invalidateSize();
+      } catch (err) {}
+    }, 250);
+
+    return () => {
+      map.remove();
+      mapInstanceRef.current = null;
+    };
+  }, []);
+
+  // Update Tile Layer when style changes
+  useEffect(() => {
+    if (!mapInstanceRef.current || !tileLayerRef.current) return;
+    const activeProvider = TILE_PROVIDERS[mapStyle] || TILE_PROVIDERS.voyager;
+    tileLayerRef.current.setUrl(activeProvider.url);
+  }, [mapStyle]);
+
+  // Reverse geocoding (Nominatim)
+  const reverseGeocode = async (lat, lng) => {
+    try {
+      const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`);
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.address) {
+          const addr = data.address;
+          const st = addr.road || addr.suburb || addr.neighbourhood || addr.amenity || 'Selected Point';
+          const ct = addr.city || addr.town || addr.county || addr.state_district || 'City';
+          const pin = addr.postcode || '';
+          const bld = addr.house_number || addr.building || '';
+
+          setStreet(st);
+          setCity(ct);
+          setPincode(pin);
+          if (bld) setNumber(bld);
+          setActiveLocationName(`${st}, ${ct}`);
+        }
+      }
+    } catch (e) {
+      // Offline fallback: keep coordinates intact
+    }
+  };
+
+  // Search Geocoding Query (with debounce)
+  useEffect(() => {
+    if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
+    const q = query.trim();
+
+    if (!q || q.length < 2) {
+      setSuggestions([]);
+      setIsSearching(false);
+      return;
+    }
+
+    setIsSearching(true);
+    searchTimeoutRef.current = setTimeout(async () => {
+      const localMatches = PRESET_DESTINATIONS.filter(
+        p => p.name.toLowerCase().includes(q.toLowerCase()) || p.city.toLowerCase().includes(q.toLowerCase())
+      );
+
+      // Search matching customer renewals if available
+      const renewalMatches = (renewals || [])
+        .filter(r => r.client_name?.toLowerCase().includes(q.toLowerCase()))
+        .slice(0, 3)
+        .map(r => ({
+          id: `renewal-${r.id}`,
+          name: `${r.client_name} Office`,
+          street: r.service || 'Corporate Office',
           city: r.city || 'Bengaluru',
           cp: r.pincode || '560001',
-          max: 200,
-          isClientRenewal: true,
-          clientData: r,
-        });
-      });
-    }
-    return list;
-  }, [renewals]);
+          lat: 12.9716 + (r.id % 5) * 0.015,
+          lng: 77.5946 + (r.id % 5) * 0.015,
+          isRenewal: true,
+        }));
 
-  // Suggestions filter
-  const suggestions = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return [];
-    return availableLocations
-      .filter((loc) => loc.name.toLowerCase().includes(q) || loc.city.toLowerCase().includes(q))
-      .slice(0, 5);
-  }, [query, availableLocations]);
+      try {
+        const res = await fetch(
+          `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=4&countrycodes=in&q=${encodeURIComponent(q)}`
+        );
+        if (res.ok) {
+          const onlineData = await res.json();
+          const onlineFormatted = onlineData.map(item => ({
+            id: `osm-${item.place_id}`,
+            name: item.display_name.split(',')[0],
+            street: item.address?.road || item.address?.suburb || item.display_name.split(',')[0],
+            city: item.address?.city || item.address?.town || item.address?.state_district || '',
+            cp: item.address?.postcode || '',
+            lat: parseFloat(item.lat),
+            lng: parseFloat(item.lon),
+            raw: item.display_name,
+          }));
 
-  // Handle Initial Client if provided
+          const combined = [...renewalMatches, ...localMatches, ...onlineFormatted];
+          // Deduplicate by name
+          const unique = [];
+          const seen = new Set();
+          combined.forEach(item => {
+            const key = `${item.name.toLowerCase()}-${item.city.toLowerCase()}`;
+            if (!seen.has(key)) {
+              seen.add(key);
+              unique.push(item);
+            }
+          });
+
+          setSuggestions(unique.slice(0, 5));
+        } else {
+          setSuggestions([...renewalMatches, ...localMatches].slice(0, 5));
+        }
+      } catch (err) {
+        setSuggestions([...renewalMatches, ...localMatches].slice(0, 5));
+      } finally {
+        setIsSearching(false);
+      }
+    }, 280);
+
+    return () => {
+      if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
+    };
+  }, [query, renewals]);
+
+  // Handle Initial Client Prop
   useEffect(() => {
     if (initialClient) {
-      const match = availableLocations.find(
+      const match = PRESET_DESTINATIONS.find(
         (l) => l.name.toLowerCase().includes(initialClient.client_name?.toLowerCase() || '')
-      ) || availableLocations[0];
+      ) || PRESET_DESTINATIONS[1];
 
-      if (match) {
-        selectLocation(match, '12');
-      }
+      selectLocation(match);
     }
   }, [initialClient]);
 
-  // Select Location from Auto-suggest
-  const selectLocation = (loc, defaultNum = '10') => {
-    setSelectedDest(loc);
+  // Select Location Action
+  const selectLocation = (loc) => {
+    const lat = loc.lat;
+    const lng = loc.lng;
+
+    setCurrentCoords({ lat, lng });
     setQuery(loc.name);
-    setStreet(loc.name);
-    setNumber(defaultNum);
+    setStreet(loc.street || loc.name);
+    setNumber(loc.number || '12');
     setCity(loc.city);
-    setPincode(loc.cp);
+    setPincode(loc.cp || '');
+    setActiveLocationName(`${loc.name}, ${loc.city}`);
     setIsListOpen(false);
     setIsManual(true);
 
-    // Pan map to location and trigger drop-pin
-    setCamera({ x: loc.x, y: loc.y, zoom: 1.25 });
-    setPinState('dropped');
+    if (mapInstanceRef.current && markerRef.current && circleRef.current) {
+      markerRef.current.setLatLng([lat, lng]);
+      circleRef.current.setLatLng([lat, lng]);
+      mapInstanceRef.current.flyTo([lat, lng], 16, {
+        duration: 1.4,
+        easeLinearity: 0.25,
+      });
+    }
   };
 
   // Zoom controls
   const handleZoom = (delta) => {
-    setCamera((prev) => ({
-      ...prev,
-      zoom: Math.max(0.6, Math.min(1.8, prev.zoom + delta * 0.25)),
-    }));
+    if (!mapInstanceRef.current) return;
+    if (delta > 0) mapInstanceRef.current.zoomIn();
+    else mapInstanceRef.current.zoomOut();
   };
 
-  // Reset to initial
+  // Recenter to current pin
+  const handleRecenter = () => {
+    if (!mapInstanceRef.current) return;
+    mapInstanceRef.current.flyTo([currentCoords.lat, currentCoords.lng], 16, {
+      duration: 1.0,
+    });
+  };
+
+  // Reset/Clear
   const handleClear = () => {
     setQuery('');
     setStreet('');
@@ -133,9 +363,7 @@ export function FieldDispatchLocator({
     setCity('');
     setPincode('');
     setStatus('idle');
-    setSelectedDest(null);
-    setPinState('hidden');
-    setCamera({ x: 1290, y: 940, zoom: 0.9 });
+    setSuggestions([]);
   };
 
   // Confirm Dispatch Destination
@@ -148,7 +376,9 @@ export function FieldDispatchLocator({
         number,
         city,
         pincode,
-        coordinates: selectedDest ? { x: selectedDest.x, y: selectedDest.y } : null,
+        lat: currentCoords.lat,
+        lng: currentCoords.lng,
+        formattedCoordinates: `${currentCoords.lat.toFixed(5)}, ${currentCoords.lng.toFixed(5)}`,
       });
     }
   };
@@ -166,24 +396,27 @@ export function FieldDispatchLocator({
             <h2>Client Site Locator</h2>
             <p className="fd-lede">
               {status === 'confirmed'
-                ? 'Destination coordinates confirmed and locked for field executive.'
-                : 'Search client address or enter coordinates to locate and dispatch.'}
+                ? 'Target site coordinates verified and locked for field deployment.'
+                : 'Search any Indian tech park, address, or click anywhere on the map.'}
             </p>
           </header>
 
           <div className="fd-form">
             {status !== 'confirmed' ? (
               <>
-                {/* Search Box */}
+                {/* Search Box with Autocomplete */}
                 <div className="fd-buscar">
                   <label className="fd-et" htmlFor="fd-search-input">
                     Client Location / Address Search
                   </label>
                   <div className="fd-caja">
-                    <Search className="fd-lupa" />
+                    {isSearching ? (
+                      <Loader2 className="fd-lupa animate-spin text-brand-500" />
+                    ) : (
+                      <Search className="fd-lupa" />
+                    )}
                     <input
                       id="fd-search-input"
-                      ref={searchInputRef}
                       type="text"
                       value={query}
                       onChange={(e) => {
@@ -191,7 +424,7 @@ export function FieldDispatchLocator({
                         setIsListOpen(true);
                       }}
                       onFocus={() => setIsListOpen(true)}
-                      placeholder="e.g. Koramangala, RMZ Ecoworld, Cyber City..."
+                      placeholder="e.g. Koramangala, RMZ Ecoworld, BKC, Manyata..."
                       autoComplete="off"
                     />
                     {query && (
@@ -209,10 +442,10 @@ export function FieldDispatchLocator({
                   {/* Suggestion Dropdown */}
                   {isListOpen && suggestions.length > 0 && (
                     <ul className="fd-lista">
-                      {suggestions.map((sug, idx) => (
+                      {suggestions.map((sug) => (
                         <li
                           key={sug.id}
-                          className={`fd-sug ${idx === activeSugIndex ? 'is-act' : ''}`}
+                          className="fd-sug"
                           onClick={() => selectLocation(sug)}
                         >
                           <span className="fd-sug-i">
@@ -221,7 +454,7 @@ export function FieldDispatchLocator({
                           <div className="fd-sug-t">
                             <span className="fd-sug-1">{sug.name}</span>
                             <span className="fd-sug-2">
-                              {sug.city} · {sug.cp}
+                              {sug.city ? `${sug.city} · ` : ''}{sug.cp || 'India'}
                             </span>
                           </div>
                         </li>
@@ -240,6 +473,9 @@ export function FieldDispatchLocator({
                     <Edit3 className="w-3.5 h-3.5" />
                     {isManual ? 'Lock auto-fill' : 'Enter address manually'}
                   </button>
+                  <span className="text-[11px] text-surface-400">
+                    💡 Click or drag pin on map
+                  </span>
                 </div>
 
                 {/* Structured Address Fields */}
@@ -254,7 +490,7 @@ export function FieldDispatchLocator({
                         placeholder="Street or Tech Park"
                         disabled={!isManual}
                       />
-                      <span className="fd-ok">
+                      <span className={`fd-ok ${street ? 'opacity-100' : ''}`}>
                         <Check />
                       </span>
                     </span>
@@ -270,7 +506,7 @@ export function FieldDispatchLocator({
                         placeholder="Suite # / Floor"
                         disabled={!isManual}
                       />
-                      <span className="fd-ok">
+                      <span className={`fd-ok ${number ? 'opacity-100' : ''}`}>
                         <Check />
                       </span>
                     </span>
@@ -286,7 +522,7 @@ export function FieldDispatchLocator({
                         placeholder="City"
                         disabled={!isManual}
                       />
-                      <span className="fd-ok">
+                      <span className={`fd-ok ${city ? 'opacity-100' : ''}`}>
                         <Check />
                       </span>
                     </span>
@@ -303,7 +539,7 @@ export function FieldDispatchLocator({
                         maxLength={6}
                         disabled={!isManual}
                       />
-                      <span className="fd-ok">
+                      <span className={`fd-ok ${pincode ? 'opacity-100' : ''}`}>
                         <Check />
                       </span>
                     </span>
@@ -329,11 +565,11 @@ export function FieldDispatchLocator({
                     <CheckCircle2 className="w-6 h-6 text-brand-500" />
                   </span>
                   <div className="fd-ficha-t">
-                    <b>{street} {number ? `, Unit ${number}` : ''}</b>
-                    <span>{city} - {pincode}</span>
+                    <b>{street} {number ? `, Suite ${number}` : ''}</b>
+                    <span>{city} {pincode ? ` - ${pincode}` : ''}</span>
                     <em className="fd-ficha-ubi">
                       <Check className="w-3.5 h-3.5" />
-                      Coordinates Verified & Dispatched
+                      Geofence Verified • Destination Locked
                     </em>
                   </div>
                   <div className="fd-ficha-ac">
@@ -355,16 +591,18 @@ export function FieldDispatchLocator({
                   </div>
                 </article>
 
-                <div className="p-4 rounded-xl bg-surface-100 dark:bg-surface-800 text-xs text-surface-600 dark:text-surface-300 space-y-2">
-                  <div className="flex justify-between">
+                <div className="p-4 rounded-xl bg-surface-100 dark:bg-surface-800 text-xs text-surface-600 dark:text-surface-300 space-y-2 border border-surface-200/50 dark:border-surface-700/50">
+                  <div className="flex justify-between items-center">
                     <span className="text-surface-400">GPS Coordinates:</span>
                     <span className="font-mono font-bold text-surface-900 dark:text-surface-100">
-                      {selectedDest ? `${(selectedDest.y / 100).toFixed(4)}° N, ${(selectedDest.x / 100).toFixed(4)}° E` : '12.9716° N, 77.5946° E'}
+                      {currentCoords.lat.toFixed(5)}° N, {currentCoords.lng.toFixed(5)}° E
                     </span>
                   </div>
-                  <div className="flex justify-between">
+                  <div className="flex justify-between items-center">
                     <span className="text-surface-400">Target Geofence:</span>
-                    <span className="font-semibold text-emerald-600 dark:text-emerald-400">50m Radius Active</span>
+                    <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                      50m Radius Geofence Active
+                    </span>
                   </div>
                 </div>
               </div>
@@ -372,170 +610,72 @@ export function FieldDispatchLocator({
           </div>
         </div>
 
-        {/* Right Column: Kinetic Vector Map */}
-        <div className="fd-mapa" role="img" aria-label="Interactive Field Dispatch Map">
+        {/* Right Column: High-Resolution Real Leaflet Map */}
+        <div className="fd-mapa relative" role="region" aria-label="Interactive Field Dispatch Map">
           
-          {/* Compass & Controls */}
-          <div className="fd-norte" aria-hidden="true">
-            <Compass className="w-8 h-8 text-surface-400 dark:text-surface-500" />
+          {/* Top Overlays: Compass & Layer Switcher */}
+          <div className="fd-norte-badge" aria-hidden="true">
+            <Compass className="w-4 h-4 text-brand-500" />
+            <span>N</span>
           </div>
 
-          <div className="fd-ctl" aria-label="Map Zoom">
-            <button
-              type="button"
-              onClick={() => handleZoom(1)}
-              title="Zoom In"
-              aria-label="Zoom in"
-            >
-              <Plus className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => handleZoom(-1)}
-              title="Zoom Out"
-              aria-label="Zoom out"
-            >
-              <Minus className="w-4 h-4" />
-            </button>
+          <div className="fd-map-controls-top">
+            {/* Tile Layer Pills */}
+            <div className="fd-layer-pills" role="radiogroup" aria-label="Map Style">
+              {Object.entries(TILE_PROVIDERS).map(([key, provider]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setMapStyle(key)}
+                  className={`fd-layer-btn ${mapStyle === key ? 'is-active' : ''}`}
+                >
+                  {provider.name}
+                </button>
+              ))}
+            </div>
+
+            {/* Zoom Controls */}
+            <div className="fd-ctl-zoom" aria-label="Map Zoom">
+              <button
+                type="button"
+                onClick={() => handleZoom(1)}
+                title="Zoom In"
+                aria-label="Zoom in"
+              >
+                <Plus className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleZoom(-1)}
+                title="Zoom Out"
+                aria-label="Zoom out"
+              >
+                <Minus className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={handleRecenter}
+                title="Recenter to Pin"
+                aria-label="Recenter to pin"
+              >
+                <Crosshair className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
 
           {/* Location Info Label */}
-          {selectedDest && (
-            <div className="fd-rotulo animate-fade-in" aria-hidden="true">
-              <b>{selectedDest.name}</b>
-              <span>{selectedDest.city} · Verified Site</span>
-            </div>
-          )}
-
-          {/* Central Pulsing Drop Pin & Radar */}
-          {pinState === 'dropped' && (
-            <div className="fd-pinc" aria-hidden="true">
-              <i className="fd-onda" />
-              <i className="fd-onda dos" />
-              <i className="fd-sombra" />
-              <svg className="fd-pin" viewBox="0 0 40 52">
-                <path d="M20 50C20 50 4 31 4 19.5a16 16 0 0 1 32 0C36 31 20 50 20 50z" />
-                <circle cx="20" cy="19" r="6.2" />
-              </svg>
-            </div>
-          )}
-
-          {/* Vector Map World Canvas */}
-          <div
-            className="fd-mundo"
-            style={{
-              transform: `translate(calc(50% - ${camera.x * camera.zoom}px), calc(50% - ${camera.y * camera.zoom}px)) scale(${camera.zoom})`,
-            }}
-          >
-            <svg
-              viewBox="0 0 2580 1920"
-              width="2580"
-              height="1920"
-              xmlns="http://www.w3.org/2000/svg"
-            >
-              {/* Ground Canvas */}
-              <rect width="2580" height="1920" fill="var(--fd-suelo)" />
-
-              {/* Park Zone */}
-              <rect x="960" y="510" width="330" height="300" rx="16" fill="var(--fd-parque)" opacity="0.8" />
-              <circle cx="1120" cy="660" r="50" fill="var(--fd-agua)" stroke="var(--fd-agua-borde)" stroke-width="4" />
-
-              {/* Water River Corridor */}
-              <path
-                d="M -60 1850 C 400 1780, 800 1920, 1300 1840 S 2100 1770, 2640 1850"
-                fill="none"
-                stroke="var(--fd-agua-borde)"
-                strokeWidth="140"
-              />
-              <path
-                d="M -60 1850 C 400 1780, 800 1920, 1300 1840 S 2100 1770, 2640 1850"
-                fill="none"
-                stroke="var(--fd-agua)"
-                strokeWidth="120"
-              />
-
-              {/* Tech Park Buildings Blocks */}
-              {[
-                { x: 330, y: 230, w: 260, h: 240 },
-                { x: 630, y: 230, w: 290, h: 240 },
-                { x: 1330, y: 230, w: 250, h: 240 },
-                { x: 1620, y: 230, w: 290, h: 240 },
-
-                { x: 330, y: 510, w: 260, h: 260 },
-                { x: 630, y: 510, w: 290, h: 260 },
-                { x: 1330, y: 510, w: 250, h: 260 },
-                { x: 1620, y: 510, w: 290, h: 260 },
-
-                { x: 330, y: 810, w: 260, h: 260 },
-                { x: 630, y: 810, w: 290, h: 260 },
-                { x: 960, y: 810, w: 290, h: 260 },
-                { x: 1330, y: 810, w: 250, h: 260 },
-                { x: 1620, y: 810, w: 290, h: 260 },
-
-                { x: 330, y: 1110, w: 260, h: 250 },
-                { x: 630, y: 1110, w: 290, h: 250 },
-                { x: 960, y: 1110, w: 290, h: 250 },
-                { x: 1330, y: 1110, w: 250, h: 250 },
-                { x: 1620, y: 1110, w: 290, h: 250 },
-              ].map((b, i) => (
-                <g key={`block-${i}`}>
-                  <rect
-                    x={b.x}
-                    y={b.y + 4}
-                    width={b.w}
-                    height={b.h}
-                    rx="12"
-                    className="fd-bsh"
-                  />
-                  <rect
-                    x={b.x}
-                    y={b.y}
-                    width={b.w}
-                    height={b.h}
-                    rx="12"
-                    fill={i % 3 === 0 ? 'var(--fd-m1)' : i % 3 === 1 ? 'var(--fd-m2)' : 'var(--fd-m3)'}
-                    stroke="var(--fd-linea)"
-                    strokeWidth="1.5"
-                  />
-                </g>
-              ))}
-
-              {/* Major Avenues (Central dashed line) */}
-              <line x1="1290" y1="0" x2="1290" y2="1920" stroke="var(--fd-piedra)" strokeWidth="3" strokeDasharray="14 16" />
-              <line x1="0" y1="810" x2="2580" y2="810" stroke="var(--fd-piedra)" strokeWidth="3" strokeDasharray="14 16" />
-
-              {/* Selected Street Corridor Highlight */}
-              {selectedDest && (
-                <g>
-                  <line
-                    x1={selectedDest.axis === 'v' ? selectedDest.x : 200}
-                    y1={selectedDest.axis === 'v' ? 200 : selectedDest.y}
-                    x2={selectedDest.axis === 'v' ? selectedDest.x : 2300}
-                    y2={selectedDest.axis === 'v' ? 1700 : selectedDest.y}
-                    className="fd-sel-halo"
-                  />
-                  <line
-                    x1={selectedDest.axis === 'v' ? selectedDest.x : 200}
-                    y1={selectedDest.axis === 'v' ? 200 : selectedDest.y}
-                    x2={selectedDest.axis === 'v' ? selectedDest.x : 2300}
-                    y2={selectedDest.axis === 'v' ? 1700 : selectedDest.y}
-                    className="fd-sel"
-                  />
-                </g>
-              )}
-
-              {/* Street Names */}
-              <text x="1290" y="450" className="fd-calle-t" textAnchor="middle">
-                CENTRAL BUSINESS ARTERY
-              </text>
-              <text x="750" y="805" className="fd-calle-t" textAnchor="middle">
-                TECH CORRIDOR BOULEVARD
-              </text>
-              <text x="1800" y="805" className="fd-calle-t" textAnchor="middle">
-                OUTER RING CONNECT
-              </text>
-            </svg>
+          <div className="fd-rotulo-overlay animate-fade-in" aria-hidden="true">
+            <b>{activeLocationName}</b>
+            <span className="font-mono">
+              {currentCoords.lat.toFixed(4)}° N, {currentCoords.lng.toFixed(4)}° E
+            </span>
           </div>
+
+          {/* Real Leaflet Map Container */}
+          <div
+            ref={mapContainerRef}
+            className="fd-leaflet-container"
+          />
         </div>
       </div>
     </div>
