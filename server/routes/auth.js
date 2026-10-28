@@ -988,7 +988,7 @@ router.post('/recovery/admin-assist', authenticateToken, async (req, res) => {
     await db.query('UPDATE user_sessions SET is_revoked = TRUE WHERE user_id = $1', [targetUser.id]);
     await db.query('UPDATE refresh_tokens SET revoked = 1 WHERE user_id = $1', [targetUser.id]);
 
-    const recoveryLink = `${process.env.FRONTEND_URL || 'http://localhost:5173'}/set-password?token=${resetToken}&recovery=1`;
+    const recoveryLink = `${process.env.FRONTEND_URL || 'http://localhost:3001'}/set-password?token=${resetToken}&recovery=1`;
     await sendEmail({
       to: targetUser.email,
       subject: 'Security Alert: Administrator-Initiated Account Recovery – RMT',

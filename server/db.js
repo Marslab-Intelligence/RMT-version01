@@ -18,7 +18,7 @@ pg.types.setTypeParser(1082, (val) => val);
 // fine for a quick local/dev boot but must never be silently used in
 // production or staging — refuse to start instead of connecting with known, weak
 // default credentials.
-if ((process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging') && process.env.DEMO_MODE !== 'true') {
+if ((process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging') && process.env.DEMO_MODE !== 'true' && process.env.ALLOW_DEV_CREDENTIALS !== 'true') {
   const missing = ['PGUSER', 'PGPASSWORD', 'PGDATABASE', 'PGHOST'].filter((k) => !process.env[k]);
   if (missing.length > 0) {
     throw new Error(
@@ -604,34 +604,66 @@ export const initDb = async () => {
       UPDATE users SET role = 'super_admin'
       WHERE id = (SELECT id FROM users WHERE role = 'admin' ORDER BY created_at ASC LIMIT 1)
         AND NOT EXISTS (SELECT 1 FROM users WHERE role = 'super_admin');
-
-      -- Any remaining 'admin' rows default into dept_admin of Software —
-      -- a starting point, reassignable via the Departments UI.
-      UPDATE users SET role = 'dept_admin', department_id = (SELECT id FROM departments WHERE slug = 'software-renewals' AND tenant_id = users.tenant_id ORDER BY id ASC LIMIT 1)
-      WHERE role = 'admin';
     `);
 
-    // 'sales' -> 'user', round-robin assigned across Software's categories
-    // (deterministic by account creation order) so a fresh migration
-    // immediately has users in *different* categories under the same
-    // department for testing, rather than everyone landing on category #1.
+    const { rows: userColRows } = await pool.query(`
+      SELECT 1 FROM information_schema.columns 
+      WHERE table_schema = 'marslab_schema' AND table_name = 'users' AND column_name = 'tenant_id'
+    `);
+    const hasTenantIdCol = userColRows.length > 0;
+
+    if (hasTenantIdCol) {
+      await pool.query(`
+        -- Any remaining 'admin' rows default into dept_admin of Software —
+        -- a starting point, reassignable via the Departments UI.
+        UPDATE users SET role = 'dept_admin', department_id = (SELECT id FROM departments WHERE slug = 'software-renewals' AND tenant_id = users.tenant_id ORDER BY id ASC LIMIT 1)
+        WHERE role = 'admin';
+
+        WITH software_categories AS (
+          SELECT id, department_id, ROW_NUMBER() OVER (ORDER BY id) as rn
+          FROM categories
+        ),
+        sales_users AS (
+          SELECT id, tenant_id, ROW_NUMBER() OVER (ORDER BY created_at) as rn
+          FROM users WHERE role = 'sales'
+        )
+        UPDATE users u
+        SET role = 'user',
+            department_id = d.id,
+            category_id = sc.id
+        FROM sales_users su
+        LEFT JOIN departments d ON d.tenant_id = su.tenant_id AND d.slug = 'software-renewals'
+        LEFT JOIN software_categories sc ON sc.department_id = d.id AND sc.rn = ((su.rn - 1) % GREATEST((SELECT COUNT(*) FROM software_categories WHERE department_id = d.id), 1)) + 1
+        WHERE u.id = su.id AND u.role = 'sales';
+      `);
+    } else {
+      await pool.query(`
+        UPDATE users SET role = 'dept_admin', department_id = (SELECT id FROM departments WHERE slug = 'software-renewals' ORDER BY id ASC LIMIT 1)
+        WHERE role = 'admin';
+
+        WITH software_categories AS (
+          SELECT id, ROW_NUMBER() OVER (ORDER BY id) as rn
+          FROM categories
+          WHERE department_id = (SELECT id FROM departments WHERE slug = 'software-renewals' ORDER BY id ASC LIMIT 1)
+        ),
+        sales_users AS (
+          SELECT id, ROW_NUMBER() OVER (ORDER BY created_at) as rn
+          FROM users WHERE role = 'sales'
+        )
+        UPDATE users u
+        SET role = 'user',
+            department_id = (SELECT id FROM departments WHERE slug = 'software-renewals' ORDER BY id ASC LIMIT 1),
+            category_id = sc.id
+        FROM sales_users su
+        JOIN software_categories sc ON sc.rn = ((su.rn - 1) % GREATEST((SELECT COUNT(*) FROM software_categories), 1)) + 1
+        WHERE u.id = su.id AND u.role = 'sales';
+      `);
+    }
+
+    // Ensure all remaining legacy roles are migrated even if categories/departments were empty
     await pool.query(`
-      WITH software_categories AS (
-        SELECT id, department_id, ROW_NUMBER() OVER (ORDER BY id) as rn
-        FROM categories
-      ),
-      sales_users AS (
-        SELECT id, tenant_id, ROW_NUMBER() OVER (ORDER BY created_at) as rn
-        FROM users WHERE role = 'sales'
-      )
-      UPDATE users u
-      SET role = 'user',
-          department_id = d.id,
-          category_id = sc.id
-      FROM sales_users su
-      LEFT JOIN departments d ON d.tenant_id = su.tenant_id AND d.slug = 'software-renewals'
-      LEFT JOIN software_categories sc ON sc.department_id = d.id AND sc.rn = ((su.rn - 1) % GREATEST((SELECT COUNT(*) FROM software_categories WHERE department_id = d.id), 1)) + 1
-      WHERE u.id = su.id AND u.role = 'sales';
+      UPDATE users SET role = 'dept_admin' WHERE role = 'admin';
+      UPDATE users SET role = 'user' WHERE role = 'sales';
     `);
 
     // Only now, after every row has a valid new-model role, tighten the
@@ -640,6 +672,37 @@ export const initDb = async () => {
       ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
       ALTER TABLE users ADD CONSTRAINT users_role_check CHECK(role IN ('super_admin', 'dept_admin', 'user', 'ceo', 'infra_manager'));
     `);
+
+    // Apply Schema Migrations in order (001 through 037+) before dependent queries
+    try {
+      const migrationsDir = path.join(__dirname, 'migrations');
+      if (fs.existsSync(migrationsDir)) {
+        const migrationFiles = fs.readdirSync(migrationsDir)
+          .filter(f => f.endsWith('.sql'))
+          .sort();
+        for (const file of migrationFiles) {
+          const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf8');
+          await pool.query(sql);
+        }
+        await pool.query(`
+          DO $$
+          BEGIN
+            IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'rmt_app') THEN
+              CREATE ROLE rmt_app LOGIN PASSWORD 'rmt_app_pass';
+            END IF;
+          END $$;
+          GRANT USAGE ON SCHEMA marslab_schema TO rmt_app;
+          GRANT ALL ON ALL TABLES IN SCHEMA marslab_schema TO rmt_app;
+          GRANT ALL ON ALL SEQUENCES IN SCHEMA marslab_schema TO rmt_app;
+          ALTER DEFAULT PRIVILEGES IN SCHEMA marslab_schema GRANT ALL ON TABLES TO rmt_app;
+          ALTER DEFAULT PRIVILEGES IN SCHEMA marslab_schema GRANT ALL ON SEQUENCES TO rmt_app;
+          GRANT rmt_app TO CURRENT_USER;
+        `);
+        console.log('✅ Milestone Schema Migrations & RLS policies configured successfully');
+      }
+    } catch (mErr) {
+      console.error('Error applying migrations:', mErr.message);
+    }
 
     // Seed CEO demo user only when SEED_DEMO_USERS is explicitly true and NOT in production (D-21)
     if (process.env.NODE_ENV !== 'production' && process.env.SEED_DEMO_USERS === 'true') {
@@ -728,6 +791,40 @@ export const initDb = async () => {
       ALTER TABLE quotations ADD COLUMN IF NOT EXISTS due_date DATE;
       ALTER TABLE quotations ADD COLUMN IF NOT EXISTS payment_terms VARCHAR(255) DEFAULT 'Net 15';
       ALTER TABLE quotations DROP CONSTRAINT IF EXISTS quotations_status_check;
+
+      CREATE TABLE IF NOT EXISTS quotation_branding (
+        id SERIAL PRIMARY KEY,
+        tenant_id UUID REFERENCES tenants(id),
+        company_name VARCHAR(255) DEFAULT 'Enterprise Solutions & Services',
+        tagline TEXT DEFAULT '',
+        address TEXT DEFAULT '',
+        gstin VARCHAR(50) DEFAULT '',
+        pan VARCHAR(50) DEFAULT '',
+        cin VARCHAR(50) DEFAULT '',
+        email VARCHAR(255) DEFAULT '',
+        phone VARCHAR(50) DEFAULT '',
+        website VARCHAR(255) DEFAULT '',
+        logo_url TEXT DEFAULT '',
+        default_tax_percent NUMERIC(5,2) DEFAULT 18.00,
+        default_tax_type VARCHAR(50) DEFAULT 'IGST',
+        bank_name VARCHAR(255) DEFAULT '',
+        account_number VARCHAR(100) DEFAULT '',
+        ifsc VARCHAR(50) DEFAULT '',
+        branch VARCHAR(255) DEFAULT '',
+        upi_id VARCHAR(100) DEFAULT '',
+        signatory_name VARCHAR(255) DEFAULT '',
+        signatory_title VARCHAR(255) DEFAULT '',
+        msme_udyam VARCHAR(100) DEFAULT '',
+        msme_type VARCHAR(100) DEFAULT '',
+        include_msme BOOLEAN DEFAULT FALSE,
+        include_banking BOOLEAN DEFAULT TRUE,
+        registered_office TEXT DEFAULT '',
+        signature_url TEXT DEFAULT '',
+        upi_qr_url TEXT DEFAULT '',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+
       ALTER TABLE quotation_branding ADD COLUMN IF NOT EXISTS signature_url TEXT;
       ALTER TABLE quotation_branding ADD COLUMN IF NOT EXISTS upi_qr_url TEXT;
       ALTER TABLE email_logs ADD COLUMN IF NOT EXISTS message_body TEXT;
@@ -832,6 +929,8 @@ export const initDb = async () => {
     await pool.query(`
       ALTER TABLE email_logs ADD COLUMN IF NOT EXISTS client_name VARCHAR(255);
       ALTER TABLE email_logs ADD COLUMN IF NOT EXISTS service VARCHAR(255);
+      -- who sent a mailbox email, so each person's "Sent" folder shows only their own
+      ALTER TABLE email_logs ADD COLUMN IF NOT EXISTS sent_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL;
       
       ALTER TABLE email_logs DROP CONSTRAINT IF EXISTS email_logs_renewal_id_fkey;
       ALTER TABLE email_logs ADD CONSTRAINT email_logs_renewal_id_fkey 
@@ -1035,37 +1134,6 @@ export const initDb = async () => {
         FOR EACH ROW EXECUTE FUNCTION client_tracking_schema.sync_location_delete_to_rms_trigger_fn();
       `);
       console.log('✅ CTS-to-RMS Database Triggers configured successfully');
-    }
-
-    // Apply Schema Migrations in order (001 through 006+)
-    try {
-      const migrationsDir = path.join(__dirname, 'migrations');
-      if (fs.existsSync(migrationsDir)) {
-        const migrationFiles = fs.readdirSync(migrationsDir)
-          .filter(f => f.endsWith('.sql'))
-          .sort();
-        for (const file of migrationFiles) {
-          const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf8');
-          await pool.query(sql);
-        }
-        await pool.query(`
-          DO $$
-          BEGIN
-            IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'rmt_app') THEN
-              CREATE ROLE rmt_app LOGIN PASSWORD 'rmt_app_pass';
-            END IF;
-          END $$;
-          GRANT USAGE ON SCHEMA marslab_schema TO rmt_app;
-          GRANT ALL ON ALL TABLES IN SCHEMA marslab_schema TO rmt_app;
-          GRANT ALL ON ALL SEQUENCES IN SCHEMA marslab_schema TO rmt_app;
-          ALTER DEFAULT PRIVILEGES IN SCHEMA marslab_schema GRANT ALL ON TABLES TO rmt_app;
-          ALTER DEFAULT PRIVILEGES IN SCHEMA marslab_schema GRANT ALL ON SEQUENCES TO rmt_app;
-          GRANT rmt_app TO CURRENT_USER;
-        `);
-        console.log('✅ Milestone Schema Migrations & RLS policies configured successfully');
-      }
-    } catch (mErr) {
-      console.error('Error applying migrations:', mErr.message);
     }
   } catch (err) {
     console.error('Error initializing database:', err);

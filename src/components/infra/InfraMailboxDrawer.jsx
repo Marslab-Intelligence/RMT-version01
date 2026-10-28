@@ -1,12 +1,94 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  Mail, Send, Inbox, SendHorizontal, Star, Trash2, Edit3, X,
-  Maximize2, Minimize2, Search, RefreshCw, Paperclip, Check,
-  AlertCircle, Clock, User, Building2, ChevronRight, Reply,
-  ExternalLink, Sparkles, Plus, FileText, ArrowLeft, CheckCircle2
+  Mail, Send, Inbox, Star, Edit3, X, Archive, Clock,
+  Search, RefreshCw, Paperclip, Check,
+  Sun, Sunrise, CalendarDays, Reply, ArrowLeft, ArrowUp, ExternalLink, Plus
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { springEasing } from '../../lib/useTableMotion';
+
+/*
+ * The client mailbox: the Infra Operations Mailbox in the Infra profile, and the same drawer (on /api/mailbox)
+ * for every other profile except the CEO.
+ *
+ *  · Folders have a thumb that slides between them on a spring, and their counters roll up or down.
+ *  · Rows are grouped Today / Yesterday / Earlier and rise in one after another when a folder opens.
+ *    Hovering (or focusing) a row shows quick actions: archive, snooze, star.
+ *  · The mailbox is one full-page window, the same size wherever it opens. Opening a row slides the reading
+ *    pane in on the right while the list makes room on a spring;
+ *    the pane has a quick-reply bar that sends through the system SMTP.
+ *  · Archiving sends the row off to the side and the rows below slide up into its place (FLIP).
+ *    Snoozing opens a popover with three times; the email flies in an arc to "Snoozed", whose
+ *    counter pings. Snoozed emails come back to the inbox when their time arrives.
+ *  · Shortcuts: J / K move, Enter opens, E archives, P snoozes (then 1, 2 or 3), S stars, Esc closes.
+ *  · An empty inbox shows a paper plane landing on a cloud: "All caught up".
+ *  · Every action is announced in an aria-live region; with reduced motion nothing travels.
+ * Archive and snooze live in this browser session: the inbox itself is not stored on the server yet.
+ */
+
+const SPRING = springEasing(190, 21);       // rows sliding into place, counters rolling
+const PANE = springEasing(170, 19);         // the reading pane, the drawer width, the folder thumb
+const FOLDERS = [
+  { key: 'inbox', label: 'Inbox', icon: Inbox },
+  { key: 'sent', label: 'Sent', icon: Send },
+  { key: 'starred', label: 'Starred', icon: Star },
+  { key: 'snoozed', label: 'Snoozed', icon: Clock },
+];
+const EMPTY_TEXT = {
+  sent: 'Emails you send to clients will appear here.',
+  starred: 'Star an email with S to keep it here.',
+  snoozed: 'Snoozed emails wait here until it’s time.',
+};
+const reduced = () => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+const fmtTime = (d) => d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+
+function dayGroup(iso) {
+  const d = new Date(iso), today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const diff = Math.round((today - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
+  return diff <= 0 ? 'Today' : diff === 1 ? 'Yesterday' : 'Earlier';
+}
+function rowTime(email) {
+  if (email.snoozeLabel) return email.snoozeLabel;
+  const d = new Date(email.date);
+  return dayGroup(email.date) === 'Today' ? fmtTime(d) : d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+}
+function snoozeOptions(now = new Date()) {
+  const later = new Date(now);
+  if (now.getHours() < 16) later.setHours(16, 0, 0, 0); else later.setTime(now.getTime() + 3 * 3600 * 1000);
+  const tomorrow = new Date(now); tomorrow.setDate(now.getDate() + 1); tomorrow.setHours(9, 0, 0, 0);
+  const monday = new Date(now); monday.setDate(now.getDate() + (((8 - now.getDay()) % 7) || 7)); monday.setHours(9, 0, 0, 0);
+  return [
+    { key: 'later', label: now.getHours() < 16 ? 'This afternoon' : 'Later today', hint: fmtTime(later), at: later, icon: Sun },
+    { key: 'tomorrow', label: 'Tomorrow', hint: fmtTime(tomorrow), at: tomorrow, icon: Sunrise },
+    { key: 'week', label: 'Next week', hint: `Mon ${fmtTime(monday)}`, at: monday, icon: CalendarDays },
+  ];
+}
+const replyAddress = (email) => (email.from?.includes('<') ? email.from.match(/<([^>]+)>/)?.[1] || email.from : email.from || email.to);
+const initial = (email, folder) => ((folder === 'sent' ? email.to : email.fromName || email.from) || 'C').charAt(0).toUpperCase();
+
+/* A count that rolls up or down out of its slot when it changes */
+function RollingCount({ value }) {
+  const [items, setItems] = useState([{ v: value, k: 0 }]);
+  const prev = useRef(value);
+  useEffect(() => {
+    if (prev.current === value) return undefined;
+    const dir = Number(value) >= Number(prev.current) ? 'up' : 'down';
+    prev.current = value;
+    setItems(list => {
+      const last = list[list.length - 1];
+      return [{ ...last, out: dir }, { v: value, k: last.k + 1, in: dir }];
+    });
+    const t = setTimeout(() => setItems(list => list.filter(i => !i.out)), 320);
+    return () => clearTimeout(t);
+  }, [value]);
+  return (
+    <span className="mbx-n">
+      {items.map(i => <i key={i.k} data-in={i.in} data-out={i.out}>{i.v}</i>)}
+    </span>
+  );
+}
 
 export default function InfraMailboxDrawer({
   isOpen,
@@ -15,12 +97,14 @@ export default function InfraMailboxDrawer({
   user,
   initialRecipient = null,
   initialSubject = '',
-  initialMessage = ''
+  initialMessage = '',
+  apiBase = '/api/infra',               // '/api/mailbox' for everyone outside the Infra profile
+  title = 'Infra Operations Mailbox',
 }) {
-  const [folder, setFolder] = useState('inbox'); // 'inbox' | 'sent' | 'starred'
-  const [selectedEmail, setSelectedEmail] = useState(null);
+  const [folder, setFolder] = useState('inbox'); // 'inbox' | 'sent' | 'starred' | 'snoozed'
+  const [openId, setOpenId] = useState(null);     // the email in the reading pane
+  const [selId, setSelId] = useState(null);       // the highlighted row (J / K)
   const [isComposing, setIsComposing] = useState(false);
-  const [isWide, setIsWide] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -36,6 +120,23 @@ export default function InfraMailboxDrawer({
   const [composeClientName, setComposeClientName] = useState('');
   const [sending, setSending] = useState(false);
   const [showClientSuggestions, setShowClientSuggestions] = useState(false);
+
+  // Motion and quick actions
+  const [arriving, setArriving] = useState(true);
+  const [inFlight, setInFlight] = useState(() => new Set());
+  const [starPop, setStarPop] = useState(null);
+  const [snoozePop, setSnoozePop] = useState(null);   // { id, x, y, ox, options }
+  const [reply, setReply] = useState('');
+  const [replyState, setReplyState] = useState('idle'); // 'idle' | 'sending' | 'sent'
+  const [announcement, setAnnouncement] = useState('');
+
+  const asideRef = useRef(null), listRef = useRef(null), popRef = useRef(null), popAnchor = useRef(null);
+  const folderRefs = useRef({});
+  const flipBefore = useRef(null);
+  const timers = useRef([]);
+  const later = (fn, ms) => { const id = setTimeout(fn, ms); timers.current.push(id); return id; };
+  useEffect(() => () => timers.current.forEach(clearTimeout), []);
+  const say = (text) => { setAnnouncement(''); setTimeout(() => setAnnouncement(text), 30); };
 
   // Pre-seed realistic inbox messages based on clients
   const generateMockInbox = (clients) => {
@@ -77,7 +178,7 @@ export default function InfraMailboxDrawer({
         to: user?.email || 'infra-ops@rmt.local',
         subject: 'Weekly Infrastructure & Service Contract SLA Summary',
         snippet: 'Here is your weekly summary of services expiring within 30 days across your assigned departments...',
-        body: `Hello Infra Manager,\n\nHere is your automated status digest:\n- 12 service contracts due within 30 days\n- 2 contracts pending client confirmation\n- All department provisioning SLAs are on track (99.9% compliance).\n\nPlease check the Renewals table to follow up with clients directly.\n\nRegards,\nRMT Automation Hub`,
+        body: `Hello ${user?.fullName || 'there'},\n\nHere is your automated status digest:\n- 12 service contracts due within 30 days\n- 2 contracts pending client confirmation\n- All department provisioning SLAs are on track (99.9% compliance).\n\nPlease check the Renewals table to follow up with clients directly.\n\nRegards,\nRMT Automation Hub`,
         date: new Date(Date.now() - 3600 * 1000 * 42).toISOString(),
         read: true,
         starred: false,
@@ -90,7 +191,7 @@ export default function InfraMailboxDrawer({
     if (!token) return;
     setLoading(true);
     try {
-      const res = await fetch('/api/infra/emails', {
+      const res = await fetch(`${apiBase}/emails`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       const data = await res.json();
@@ -111,6 +212,8 @@ export default function InfraMailboxDrawer({
   useEffect(() => {
     if (isOpen) {
       fetchMailbox();
+      setArriving(true);
+      later(() => setArriving(false), 1400);
     }
   }, [isOpen]);
 
@@ -124,27 +227,35 @@ export default function InfraMailboxDrawer({
     }
   }, [initialRecipient, initialSubject, initialMessage]);
 
+  // Snoozed emails come back to the inbox when their time arrives
   useEffect(() => {
-    const handleEsc = (e) => {
-      if (e.key === 'Escape') {
-        if (isComposing) setIsComposing(false);
-        else if (selectedEmail) setSelectedEmail(null);
-        else onClose();
-      }
+    if (!isOpen) return undefined;
+    const wake = () => {
+      const now = Date.now();
+      setInboxEmails(prev => prev.some(m => m.snoozedUntil && new Date(m.snoozedUntil) <= now)
+        ? prev.map(m => (m.snoozedUntil && new Date(m.snoozedUntil) <= now ? { ...m, snoozedUntil: null, snoozeLabel: null, read: false } : m))
+        : prev);
     };
-    if (isOpen) {
-      document.addEventListener('keydown', handleEsc);
-    }
-    return () => document.removeEventListener('keydown', handleEsc);
-  }, [isOpen, isComposing, selectedEmail, onClose]);
+    wake();
+    const id = setInterval(wake, 60 * 1000);
+    return () => clearInterval(id);
+  }, [isOpen]);
 
-  // Current folder email list
+  /* ── what each folder shows ── */
+  const emailById = useCallback((id) => inboxEmails.find(m => m.id === id) || sentEmails.find(m => m.id === id), [inboxEmails, sentEmails]);
+  const isInbox = (email) => inboxEmails.some(m => m.id === email?.id);
+  const folderLists = useMemo(() => {
+    const live = inboxEmails.filter(m => !m.archived);
+    return {
+      inbox: live.filter(m => !m.snoozedUntil),
+      sent: sentEmails,
+      starred: [...live, ...sentEmails].filter(m => m.starred && !inFlight.has(m.id)),
+      snoozed: live.filter(m => m.snoozedUntil && !inFlight.has(m.id)),
+    };
+  }, [inboxEmails, sentEmails, inFlight]);
+
   const currentEmails = useMemo(() => {
-    let list = [];
-    if (folder === 'inbox') list = inboxEmails;
-    else if (folder === 'sent') list = sentEmails;
-    else if (folder === 'starred') list = [...inboxEmails, ...sentEmails].filter(e => e.starred);
-
+    const list = folderLists[folder] || [];
     if (!searchQuery.trim()) return list;
     const q = searchQuery.toLowerCase();
     return list.filter(e =>
@@ -155,11 +266,224 @@ export default function InfraMailboxDrawer({
       e.body?.toLowerCase().includes(q) ||
       e.client_name?.toLowerCase().includes(q)
     );
-  }, [folder, inboxEmails, sentEmails, searchQuery]);
+  }, [folder, folderLists, searchQuery]);
 
-  const unreadInboxCount = useMemo(() => {
-    return inboxEmails.filter(e => !e.read).length;
-  }, [inboxEmails]);
+  const groups = useMemo(() => {
+    if (folder === 'snoozed') return currentEmails.length ? [['Back in your inbox', currentEmails]] : [];
+    const by = { Today: [], Yesterday: [], Earlier: [] };
+    currentEmails.forEach(e => by[dayGroup(e.date)].push(e));
+    return Object.entries(by).filter(([, list]) => list.length);
+  }, [currentEmails, folder]);
+  const orderedIds = useMemo(() => groups.flatMap(([, list]) => list.map(e => e.id)), [groups]);
+
+  const unreadInboxCount = useMemo(() => folderLists.inbox.filter(e => !e.read).length, [folderLists]);
+  const openEmail = openId ? emailById(openId) : null;
+
+  /* ── FLIP: rows below a departed row slide up into its place ── */
+  const captureFlip = () => {
+    const list = listRef.current;
+    if (!list || reduced()) return;
+    flipBefore.current = new Map(Array.from(list.querySelectorAll('[data-flip]')).map(el => [el.dataset.flip, el.getBoundingClientRect().top]));
+  };
+  useLayoutEffect(() => {
+    const before = flipBefore.current;
+    if (!before || !listRef.current) return;
+    flipBefore.current = null;
+    listRef.current.querySelectorAll('[data-flip]').forEach(el => {
+      const top = before.get(el.dataset.flip);
+      if (top == null) return;
+      const dy = top - el.getBoundingClientRect().top;
+      if (Math.abs(dy) < 0.5) return;
+      el.animate([{ transform: `translateY(${dy.toFixed(1)}px)` }, { transform: 'none' }], { duration: 760, easing: SPRING });
+    });
+  });
+
+  const rowEl = (id) => listRef.current?.querySelector(`[data-row="${CSS.escape(id)}"]`);
+  const focusRow = (id) => { const b = rowEl(id)?.querySelector('.mbx-row-btn'); if (b) { b.focus({ preventScroll: true }); b.scrollIntoView({ block: 'nearest' }); } };
+  const neighbour = (id) => { const i = orderedIds.indexOf(id); return orderedIds[i + 1] || orderedIds[i - 1] || null; };
+
+  const markRead = (id) => setInboxEmails(prev => prev.map(m => (m.id === id && m.read === false ? { ...m, read: true } : m)));
+  const updateEmail = (id, patch) => {
+    setInboxEmails(prev => prev.map(m => (m.id === id ? { ...m, ...patch } : m)));
+    setSentEmails(prev => prev.map(m => (m.id === id ? { ...m, ...patch } : m)));
+  };
+
+  const open = (id) => {
+    if (!id) return;
+    setSelId(id);
+    if (openId !== id) { setReply(''); setReplyState('idle'); }
+    setOpenId(id);
+    markRead(id);
+  };
+  const closeReading = (returnFocus) => {
+    setOpenId(null);
+    if (returnFocus && selId) setTimeout(() => focusRow(selId), 30);
+  };
+
+  // the row leaves to the side, then the rows below close the gap; the selection (and the pane) move on
+  const leave = (id, kind, change) => {
+    const next = neighbour(id);
+    const hadFocus = listRef.current?.contains(document.activeElement) || !!openId || !!snoozePop;
+    const done = () => {
+      captureFlip();
+      change();
+      if (selId === id || !selId) setSelId(next);
+      if (openId === id) { if (next) open(next); else setOpenId(null); }
+      if (hadFocus && next) setTimeout(() => focusRow(next), 30);
+    };
+    const row = rowEl(id);
+    if (!row || reduced()) { done(); return; }
+    row.style.pointerEvents = 'none';
+    const out = kind === 'snooze' ? 'translateX(-40px) scale(.94)' : 'translateX(80px) scale(.96)';
+    row.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: out }], { duration: 260, easing: 'cubic-bezier(.5, 0, .9, .5)', fill: 'forwards' }).onfinish = done;
+  };
+
+  const ping = (key) => {
+    const el = folderRefs.current[key];
+    if (!el || reduced()) return;
+    el.classList.remove('is-ping'); void el.offsetWidth; el.classList.add('is-ping');
+    later(() => el.classList.remove('is-ping'), 900);
+  };
+
+  /* ── archive, star, snooze ── */
+  const archive = (id) => {
+    const email = emailById(id);
+    if (!email || !isInbox(email) || email.archived) return;
+    leave(id, 'archive', () => updateEmail(id, { archived: true }));
+    say(`Archived: ${email.subject}.`);
+  };
+
+  const toggleStar = (id) => {
+    const email = emailById(id);
+    if (!email) return;
+    const on = !email.starred;
+    if (!on && folder === 'starred') leave(id, 'archive', () => updateEmail(id, { starred: false }));
+    else {
+      updateEmail(id, { starred: on });
+      if (on) { setStarPop(id); later(() => setStarPop(p => (p === id ? null : p)), 650); }
+    }
+    say(`${on ? 'Starred' : 'No longer starred'}: ${email.subject}.`);
+  };
+
+  const openSnooze = (id, anchor) => {
+    const email = emailById(id);
+    if (!email || !isInbox(email) || !asideRef.current) return;
+    popAnchor.current = anchor || rowEl(id)?.querySelector('.mbx-row-btn');
+    const a = popAnchor.current.getBoundingClientRect(), box = asideRef.current.getBoundingClientRect();
+    const w = 248, h = 214, fromRow = popAnchor.current.classList.contains('mbx-row-btn');
+    let x = a.right - box.left - w + (fromRow ? -24 : 6), y = fromRow ? a.top - box.top + 44 : a.bottom - box.top + 8;
+    x = Math.max(10, Math.min(box.width - w - 10, x)); y = Math.max(10, Math.min(box.height - h - 10, y));
+    const ox = Math.max(0, Math.min(100, ((a.right - box.left - x - 16) / w) * 100));
+    setSelId(id);
+    setSnoozePop({ id, x, y, ox, options: snoozeOptions() });
+  };
+  const closeSnooze = (returnFocus) => {
+    setSnoozePop(null);
+    if (returnFocus && popAnchor.current?.isConnected) popAnchor.current.focus({ preventScroll: true });
+  };
+  useEffect(() => { if (snoozePop) popRef.current?.querySelector('.mbx-pop-opt')?.focus({ preventScroll: true }); }, [snoozePop]);
+
+  const snooze = (id, option) => {
+    const email = emailById(id);
+    if (!email) return;
+    const from = rowEl(id)?.querySelector('.mbx-av')?.getBoundingClientRect() || null;
+    const label = `${option.label === 'Next week' ? option.hint : `${option.label} ${option.hint}`}`;
+    setSnoozePop(null);
+    setInFlight(prev => new Set(prev).add(id));
+    leave(id, 'snooze', () => updateEmail(id, { snoozedUntil: option.at.toISOString(), snoozeLabel: label }));
+    fly(email, from, label, () => {
+      setInFlight(prev => { const n = new Set(prev); n.delete(id); return n; });
+      ping('snoozed');
+    });
+    say(`Snoozed until ${label.toLowerCase()}: ${email.subject}.`);
+  };
+
+  // the email flies in an arc to "Snoozed"
+  const fly = (email, from, label, landed) => {
+    const target = folderRefs.current.snoozed?.querySelector('svg')?.getBoundingClientRect();
+    if (reduced() || !from || !target) { landed(); return; }
+    const el = document.createElement('div');
+    el.className = 'mbx-flight';
+    el.setAttribute('aria-hidden', 'true');
+    const av = document.createElement('span');
+    av.className = 'mbx-av';
+    av.textContent = initial(email, 'inbox');
+    el.append(av, document.createTextNode(label));
+    document.body.appendChild(el);
+    const x0 = from.left + from.width / 2 - 20, y0 = from.top + from.height / 2 - 20;
+    const x1 = target.left + target.width / 2 - 20, y1 = target.top + target.height / 2 - 20;
+    const mx = (x0 + x1) / 2 + 40, my = Math.min(y0, y1) - 70;
+    const anim = el.animate([
+      { transform: `translate(${x0}px, ${y0}px) scale(1)`, opacity: 1, easing: 'cubic-bezier(.3, .6, .4, 1)' },
+      { transform: `translate(${mx}px, ${my}px) scale(1.06)`, opacity: 1, offset: 0.42, easing: 'cubic-bezier(.6, 0, .8, .6)' },
+      { transform: `translate(${x1}px, ${y1}px) scale(.3)`, opacity: 0.95, offset: 0.94 },
+      { transform: `translate(${x1}px, ${y1}px) scale(.2)`, opacity: 0 },
+    ], { duration: 900, fill: 'forwards' });
+    let finished = false;
+    anim.onfinish = anim.oncancel = () => { if (finished) return; finished = true; el.remove(); landed(); };
+  };
+
+  /* ── folders ── */
+  const changeFolder = (key) => {
+    setSnoozePop(null);
+    setOpenId(null);
+    setSelId(null);
+    if (key === folder) return;
+    setFolder(key);
+    if (listRef.current) listRef.current.scrollTop = 0;
+    if (!reduced()) { setArriving(true); later(() => setArriving(false), 1400); }
+  };
+
+  /* ── keyboard: J / K, Enter, E, P (1–3), S, Esc ── */
+  const moveSel = (step) => {
+    if (!orderedIds.length) return;
+    const i = orderedIds.indexOf(selId);
+    const id = orderedIds[i < 0 ? (step > 0 ? 0 : orderedIds.length - 1) : Math.max(0, Math.min(orderedIds.length - 1, i + step))];
+    setSelId(id);
+    focusRow(id);
+    if (openId) open(id);
+  };
+  const onKey = useRef(null);
+  onKey.current = (e) => {
+    const typing = e.target.closest?.('input, textarea, select');
+    if (e.key === 'Escape') {
+      if (snoozePop) { closeSnooze(true); return; }
+      if (isComposing) { setIsComposing(false); return; }
+      if (typing && e.target.value) { if (e.target.classList.contains('mbx-reply-field')) setReply(''); e.target.blur(); return; }
+      if (openId) { closeReading(true); return; }
+      onClose();
+      return;
+    }
+    if (isComposing || snoozePop || typing || e.metaKey || e.ctrlKey || e.altKey) return;
+    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    if (k === 'j') moveSel(1);
+    else if (k === 'k') moveSel(-1);
+    else if (k === 'e' && selId) archive(selId);
+    else if (k === 's' && selId) toggleStar(selId);
+    else if (k === 'p' && selId) { e.preventDefault(); openSnooze(selId, openId === selId ? asideRef.current?.querySelector('.mbx-reading [data-act="snooze"]') : null); }
+    else if (k === 'Enter' && selId && !openId && !e.target.closest?.('button, a')) open(selId);
+    else return;
+  };
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const handler = (e) => onKey.current(e);
+    document.addEventListener('keydown', handler);
+    return () => document.removeEventListener('keydown', handler);
+  }, [isOpen]);
+
+  const onPopKey = (e) => {
+    const opts = Array.from(popRef.current?.querySelectorAll('.mbx-pop-opt') || []);
+    const i = opts.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown' || (e.key === 'Tab' && !e.shiftKey)) { e.preventDefault(); opts[(i + 1) % opts.length]?.focus(); }
+    else if (e.key === 'ArrowUp' || (e.key === 'Tab' && e.shiftKey)) { e.preventDefault(); opts[(i - 1 + opts.length) % opts.length]?.focus(); }
+    else if (['1', '2', '3'].includes(e.key)) { e.preventDefault(); snooze(snoozePop.id, snoozePop.options[Number(e.key) - 1]); }
+  };
+  useEffect(() => {
+    if (!snoozePop) return undefined;
+    const outside = (e) => { if (!popRef.current?.contains(e.target)) setSnoozePop(null); };
+    document.addEventListener('pointerdown', outside);
+    return () => document.removeEventListener('pointerdown', outside);
+  }, [snoozePop]);
 
   // Send Email Handler
   const handleSendEmail = async (e) => {
@@ -179,7 +503,7 @@ export default function InfraMailboxDrawer({
 
     setSending(true);
     try {
-      const res = await fetch('/api/infra/send-email', {
+      const res = await fetch(`${apiBase}/send-email`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -217,11 +541,42 @@ export default function InfraMailboxDrawer({
       setComposeBody('');
       setComposeClientName('');
       setIsComposing(false);
-      setFolder('sent');
+      changeFolder('sent');
     } catch (err) {
       toast.error(err.message || 'Error sending email');
     } finally {
       setSending(false);
+    }
+  };
+
+  // Quick reply from the reading pane: sends through the same SMTP endpoint and lands in Sent
+  const sendReply = async (e) => {
+    e.preventDefault();
+    const text = reply.trim(), email = openEmail;
+    if (!text || !email || replyState === 'sending') return;
+    const to = replyAddress(email), subject = email.subject?.startsWith('Re:') ? email.subject : `Re: ${email.subject}`;
+    setReplyState('sending');
+    try {
+      const res = await fetch(`${apiBase}/send-email`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ to, subject, message: text })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to dispatch email');
+      setSentEmails(prev => [{
+        id: data.email?.id || `sent_${Date.now()}`, to, subject, body: text, snippet: text,
+        from: `${user?.fullName || 'Infra Ops'} <${user?.email || 'infra-ops@rmt.local'}>`,
+        date: new Date().toISOString(), status: 'sent', folder: 'sent', client_name: email.company || ''
+      }, ...prev]);
+      setReply('');
+      setReplyState('sent');
+      later(() => setReplyState(s => (s === 'sent' ? 'idle' : s)), 1600);
+      ping('sent');
+      say(`Reply sent to ${email.fromName || to}.`);
+    } catch (err) {
+      setReplyState('idle');
+      toast.error(err.message || 'Error sending email');
     }
   };
 
@@ -257,29 +612,38 @@ export default function InfraMailboxDrawer({
 
   if (!isOpen) return null;
 
+  const folderIndex = FOLDERS.findIndex(f => f.key === folder);
+  const counts = { inbox: unreadInboxCount, sent: sentEmails.length, starred: folderLists.starred.length, snoozed: folderLists.snoozed.length };
+  const listSummary = folder === 'sent'
+    ? `${currentEmails.length} email${currentEmails.length === 1 ? '' : 's'}`
+    : currentEmails.length === 0 ? 'All caught up'
+    : `${currentEmails.length} email${currentEmails.length === 1 ? '' : 's'}${currentEmails.some(e => e.read === false) ? ` · ${currentEmails.filter(e => e.read === false).length} unread` : ''}`;
+  const inboxZero = folder === 'inbox' && !searchQuery.trim() && currentEmails.length === 0 && !loading && inboxEmails.length > 0;
+  let rowIndex = 0;
+
   return createPortal(
     <div
-      className="fixed inset-0 z-[230] flex justify-end bg-black/50 backdrop-blur-xs animate-in fade-in"
+      className="mbx-overlay fixed inset-0 z-[230] flex items-center justify-center bg-black/50 backdrop-blur-xs animate-in fade-in"
       onClick={onClose}
     >
       <aside
-        className={`h-full bg-white dark:bg-surface-900 shadow-2xl flex flex-col border-l border-surface-200 dark:border-surface-700 animate-in slide-in-from-right duration-200 transition-all ${
-          isWide ? 'w-full max-w-4xl' : 'w-full max-w-2xl'
-        }`}
+        ref={asideRef}
+        className="mbx-drawer mbx-window relative bg-white dark:bg-surface-900 flex flex-col border border-surface-200 dark:border-surface-700"
+        style={{ '--mbx-spring': SPRING, '--mbx-pane': PANE }}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-label="Email Inbox"
       >
         {/* Top Header */}
-        <div className="p-4 border-b border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-850 flex items-center justify-between">
+        <div className="p-4 border-b border-surface-200 dark:border-surface-700/80 bg-surface-50 dark:bg-surface-850 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-brand-500 to-purple-600 text-white flex items-center justify-center shadow-xs">
               <Mail className="w-5 h-5" />
             </div>
             <div>
               <h2 className="text-sm font-black text-surface-900 dark:text-white flex items-center gap-2">
-                <span>Infra Operations Mailbox</span>
-                <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-brand-100 dark:bg-brand-900/60 text-brand-700 dark:text-purple-300">
+                <span>{title}</span>
+                <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-brand-100 dark:bg-brand-900/60 text-brand-700 dark:text-purple-300 border border-brand-200/50 dark:border-brand-700/50">
                   Real Webmail
                 </span>
               </h2>
@@ -292,39 +656,32 @@ export default function InfraMailboxDrawer({
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setIsWide(!isWide)}
-              title={isWide ? 'Compress sidebar' : 'Expand sidebar'}
-              className="p-1.5 rounded-lg text-surface-500 hover:text-surface-900 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer hidden sm:block"
-            >
-              {isWide ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
-            </button>
-            <button
-              type="button"
               onClick={fetchMailbox}
               title="Refresh mailbox"
-              className="p-1.5 rounded-lg text-surface-500 hover:text-surface-900 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+              className="p-1.5 rounded-lg text-surface-500 hover:text-surface-900 dark:text-surface-400 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer transition-colors"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
             </button>
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 rounded-lg text-surface-500 hover:text-surface-900 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+              aria-label="Close mailbox"
+              className="p-1.5 rounded-lg text-surface-500 hover:text-surface-900 dark:text-surface-400 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer transition-colors"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
         </div>
 
-        {/* 2-Column Real Email Client Body */}
-        <div className="flex-1 flex overflow-hidden">
+        {/* Folders · list · reading pane */}
+        <div className={`mbx-body flex-1 min-h-0 ${openId ? 'is-reading' : ''}`}>
           {/* Left Folder Rail */}
-          <div className="w-44 border-r border-surface-200 dark:border-surface-750 p-3 flex flex-col gap-1 shrink-0 bg-surface-50/50 dark:bg-surface-900">
+          <div className="border-r border-surface-200 dark:border-surface-750 p-3 flex flex-col gap-1 min-w-0 bg-surface-50/50 dark:bg-surface-900">
             {/* Big Compose Button */}
             <button
               type="button"
               onClick={() => {
-                setSelectedEmail(null);
+                setOpenId(null);
                 setIsComposing(true);
               }}
               className="btn-primary w-full !justify-center flex items-center gap-2 text-xs py-2.5 font-bold shadow-md rounded-xl mb-3 cursor-pointer"
@@ -333,68 +690,28 @@ export default function InfraMailboxDrawer({
               <span>Compose</span>
             </button>
 
-            {/* Folder Links */}
-            <button
-              type="button"
-              onClick={() => {
-                setFolder('inbox');
-                setSelectedEmail(null);
-              }}
-              className={`flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-                folder === 'inbox'
-                  ? 'bg-brand-500/10 text-brand-700 dark:text-purple-300 font-bold'
-                  : 'text-surface-600 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800'
-              }`}
-            >
-              <span className="flex items-center gap-2">
-                <Inbox className="w-4 h-4" />
-                <span>Inbox</span>
-              </span>
-              {unreadInboxCount > 0 && (
-                <span className="text-[10px] font-black px-1.5 py-0.5 rounded-full bg-brand-600 text-white">
-                  {unreadInboxCount}
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setFolder('sent');
-                setSelectedEmail(null);
-              }}
-              className={`flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-                folder === 'sent'
-                  ? 'bg-brand-500/10 text-brand-700 dark:text-purple-300 font-bold'
-                  : 'text-surface-600 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800'
-              }`}
-            >
-              <span className="flex items-center gap-2">
-                <Send className="w-4 h-4" />
-                <span>Sent</span>
-              </span>
-              <span className="text-[10px] text-surface-400">
-                {sentEmails.length}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setFolder('starred');
-                setSelectedEmail(null);
-              }}
-              className={`flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-                folder === 'starred'
-                  ? 'bg-brand-500/10 text-brand-700 dark:text-purple-300 font-bold'
-                  : 'text-surface-600 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800'
-              }`}
-            >
-              <span className="flex items-center gap-2">
-                <Star className="w-4 h-4 text-amber-500" />
-                <span>Starred</span>
-              </span>
-            </button>
+            {/* Folder Links, with a thumb that slides to the current one */}
+            <nav className="mbx-folders" aria-label="Folders" style={{ '--mbx-i': folderIndex }}>
+              <i className="mbx-thumb" aria-hidden="true" />
+              {FOLDERS.map(({ key, label, icon: Icon }) => (
+                <button
+                  key={key}
+                  ref={el => { folderRefs.current[key] = el; }}
+                  type="button"
+                  onClick={() => changeFolder(key)}
+                  aria-current={folder === key ? 'page' : undefined}
+                  className="mbx-folder"
+                >
+                  <span className="flex items-center gap-2">
+                    <Icon className={`w-4 h-4 ${key === 'starred' ? 'text-amber-500' : ''}`} />
+                    <span>{label}</span>
+                  </span>
+                  {key === 'inbox'
+                    ? counts.inbox > 0 && <span className="mbx-badge"><RollingCount value={counts.inbox} /></span>
+                    : counts[key] > 0 && <span className="mbx-count"><RollingCount value={counts[key]} /></span>}
+                </button>
+              ))}
+            </nav>
 
             {/* Client Directory Quick Picker */}
             <div className="mt-4 pt-3 border-t border-surface-200 dark:border-surface-750 flex-1 overflow-y-auto">
@@ -406,7 +723,7 @@ export default function InfraMailboxDrawer({
                   <button
                     key={idx}
                     type="button"
-                    onClick={() => handleSelectClientSuggestion(c)}
+                    onClick={() => { handleSelectClientSuggestion(c); setIsComposing(true); }}
                     className="w-full text-left px-2 py-1.5 rounded-lg text-[11px] text-surface-600 dark:text-surface-400 hover:bg-brand-50 dark:hover:bg-brand-950/40 hover:text-brand-700 dark:hover:text-purple-300 truncate transition-colors cursor-pointer"
                     title={`Click to compose email to ${c.client_name}`}
                   >
@@ -417,143 +734,235 @@ export default function InfraMailboxDrawer({
             </div>
           </div>
 
-          {/* Right Area: Email List OR Reading Pane */}
-          <div className="flex-1 flex flex-col bg-white dark:bg-surface-900 overflow-hidden">
-            {selectedEmail ? (
-              /* Reading Pane */
-              <div className="flex-1 flex flex-col overflow-y-auto p-5 animate-in fade-in custom-scrollbar">
-                <div className="flex items-center justify-between pb-3 border-b border-surface-200 dark:border-surface-700">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedEmail(null)}
-                    className="text-xs font-bold text-brand-600 dark:text-brand-400 hover:underline flex items-center gap-1 cursor-pointer"
-                  >
-                    <ArrowLeft className="w-3.5 h-3.5" /> Back to list
-                  </button>
-
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setComposeTo(selectedEmail.from?.includes('<') ? selectedEmail.from.match(/<([^>]+)>/)?.[1] || selectedEmail.from : selectedEmail.to);
-                        setComposeSubject(`Re: ${selectedEmail.subject}`);
-                        setComposeBody(`\n\n--- Original Message ---\n${selectedEmail.body || selectedEmail.snippet || ''}`);
-                        setIsComposing(true);
-                      }}
-                      className="px-3 py-1.5 rounded-xl border border-surface-200 dark:border-surface-700 text-xs font-bold hover:bg-surface-100 dark:hover:bg-surface-800 flex items-center gap-1 cursor-pointer"
-                    >
-                      <Reply className="w-3.5 h-3.5" /> Reply
-                    </button>
-                  </div>
-                </div>
-
-                <div className="mt-4 space-y-3">
-                  <h3 className="text-base font-bold text-surface-900 dark:text-white">
-                    {selectedEmail.subject}
-                  </h3>
-
-                  <div className="p-3 rounded-xl bg-surface-50 dark:bg-surface-800/60 border border-surface-200 dark:border-surface-700 text-xs flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <p className="font-semibold text-surface-900 dark:text-white">
-                        From: <span className="font-normal text-surface-600 dark:text-surface-400">{selectedEmail.from || selectedEmail.fromName}</span>
-                      </p>
-                      <p className="font-semibold text-surface-900 dark:text-white">
-                        To: <span className="font-normal text-surface-600 dark:text-surface-400">{selectedEmail.to}</span>
-                      </p>
-                    </div>
-                    <span className="text-[11px] text-surface-400">
-                      {new Date(selectedEmail.date).toLocaleString('en-GB', {
-                        day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'
-                      })}
-                    </span>
-                  </div>
-
-                  <div className="pt-3 text-xs text-surface-800 dark:text-surface-200 whitespace-pre-line leading-relaxed font-sans min-h-[160px]">
-                    {selectedEmail.body || selectedEmail.snippet}
-                  </div>
-                </div>
+          {/* Email List */}
+          <div className="relative flex flex-col min-w-0 min-h-0 bg-white dark:bg-surface-900">
+            {/* Search Bar */}
+            <div className="p-3 border-b border-surface-200 dark:border-surface-700/80 bg-surface-50/50 dark:bg-surface-850 flex items-center gap-2">
+              <div className="relative flex-1">
+                <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-surface-400" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder={`Search ${folder}...`}
+                  aria-label={`Search ${folder}`}
+                  className="w-full pl-9 pr-3 py-1.5 rounded-xl bg-white dark:bg-surface-800 border border-surface-200 dark:border-surface-700 text-xs text-surface-900 dark:text-white placeholder:text-surface-400 dark:placeholder:text-surface-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
+                />
               </div>
-            ) : (
-              /* Email List View */
-              <div className="flex-1 flex flex-col overflow-hidden">
-                {/* Search Bar */}
-                <div className="p-3 border-b border-surface-200 dark:border-surface-700 bg-surface-50/50 dark:bg-surface-850 flex items-center gap-2">
-                  <div className="relative flex-1">
-                    <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-surface-400" />
-                    <input
-                      type="text"
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder={`Search ${folder}...`}
-                      className="w-full pl-9 pr-3 py-1.5 rounded-xl bg-white dark:bg-surface-800 border border-surface-200 dark:border-surface-700 text-xs text-surface-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-brand-500"
-                    />
-                  </div>
-                </div>
+              <span className="text-[11px] font-semibold text-surface-400 dark:text-surface-400 whitespace-nowrap hidden sm:inline">{listSummary}</span>
+            </div>
 
-                {/* List Items */}
-                <div className="flex-1 overflow-y-auto divide-y divide-surface-100 dark:divide-surface-800 custom-scrollbar">
-                  {currentEmails.length === 0 ? (
-                    <div className="py-20 text-center text-xs text-surface-400 space-y-2">
-                      <div className="w-10 h-10 rounded-2xl bg-surface-100 dark:bg-surface-800 flex items-center justify-center mx-auto text-surface-400">
-                        <Mail className="w-5 h-5" />
-                      </div>
-                      <p className="font-bold text-surface-700 dark:text-surface-300">
-                        No emails in {folder}
-                      </p>
-                      <p className="text-[11px]">Click "+ Compose" to send an email to a client.</p>
-                    </div>
-                  ) : (
-                    currentEmails.map((email) => {
+            {/* List Items */}
+            <div ref={listRef} className={`mbx-list flex-1 overflow-y-auto custom-scrollbar ${arriving ? 'is-arriving' : ''}`}>
+              {groups.map(([name, list]) => (
+                <section key={name}>
+                  <h3 className="mbx-group" data-flip={`g:${name}`} style={{ '--k': rowIndex++ }}>{name}</h3>
+                  <ul>
+                    {list.map((email) => {
                       const isUnread = email.read === false;
-
+                      const inbox = isInbox(email);
                       return (
-                        <div
+                        <li
                           key={email.id}
-                          onClick={() => {
-                            if (email.read === false) {
-                              setInboxEmails(prev => prev.map(m => m.id === email.id ? { ...m, read: true } : m));
-                            }
-                            setSelectedEmail(email);
-                          }}
-                          className={`p-3.5 hover:bg-surface-50 dark:hover:bg-surface-800/50 cursor-pointer transition-colors flex items-start gap-3 group relative ${
-                            isUnread ? 'bg-brand-50/30 dark:bg-brand-950/20' : ''
-                          }`}
+                          data-row={email.id}
+                          data-flip={email.id}
+                          style={{ '--k': rowIndex++ }}
+                          className={`mbx-row ${isUnread ? '' : 'is-read'} ${openId === email.id || selId === email.id ? 'is-active' : ''}`}
                         >
-                          {isUnread && (
-                            <span className="w-2 h-2 rounded-full bg-brand-600 mt-1.5 shrink-0" />
-                          )}
-
-                          <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-brand-500 to-purple-600 text-white text-xs font-bold flex items-center justify-center shrink-0 shadow-xs">
-                            {(email.fromName || email.to || 'C').charAt(0).toUpperCase()}
-                          </div>
-
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className={`text-xs truncate ${isUnread ? 'font-black text-surface-900 dark:text-white' : 'font-semibold text-surface-700 dark:text-surface-300'}`}>
-                                {folder === 'sent' ? `To: ${email.to}` : (email.fromName || email.from)}
+                          <button
+                            type="button"
+                            className="mbx-row-btn"
+                            onClick={() => open(email.id)}
+                            onFocus={() => setSelId(email.id)}
+                            aria-label={`${isUnread ? 'Unread. ' : ''}${folder === 'sent' ? `To ${email.to}` : email.fromName || email.from}: ${email.subject}. ${rowTime(email)}`}
+                          >
+                            <i className="mbx-unread" aria-hidden="true" />
+                            <span className="mbx-av" aria-hidden="true">{initial(email, folder)}</span>
+                            <span className="min-w-0 flex-1">
+                              <span className="flex items-center justify-between gap-2">
+                                <span className={`text-xs truncate ${isUnread ? 'font-black text-surface-900 dark:text-white' : 'font-semibold text-surface-700 dark:text-surface-300'}`}>
+                                  {folder === 'sent' || !inbox ? `To: ${email.to}` : (email.fromName || email.from)}
+                                </span>
+                                <time className={`mbx-time text-[10px] shrink-0 ${email.snoozeLabel ? 'text-brand-600 dark:text-purple-300 font-bold' : isUnread ? 'text-brand-600 dark:text-purple-300 font-bold' : 'text-surface-400'}`}>
+                                  {rowTime(email)}
+                                </time>
                               </span>
-                              <span className="text-[10px] text-surface-400 shrink-0">
-                                {new Date(email.date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })}
+                              <span className={`block text-xs mt-0.5 truncate ${isUnread ? 'font-bold text-surface-900 dark:text-surface-100' : 'text-surface-800 dark:text-surface-200'}`}>
+                                {email.subject}
                               </span>
-                            </div>
-
-                            <p className={`text-xs mt-0.5 truncate ${isUnread ? 'font-bold text-surface-900 dark:text-surface-100' : 'text-surface-800 dark:text-surface-200'}`}>
-                              {email.subject}
-                            </p>
-
-                            <p className="text-[11px] text-surface-500 dark:text-surface-400 truncate mt-0.5">
-                              {email.snippet || email.body}
-                            </p>
+                              <span className="flex items-center gap-2 mt-0.5 min-w-0">
+                                <span className="flex-1 min-w-0 text-[11px] text-surface-500 dark:text-surface-400 truncate">{email.snippet || email.body}</span>
+                                {email.starred && <Star className={`mbx-star w-3.5 h-3.5 shrink-0 ${starPop === email.id ? 'is-pop' : ''}`} aria-hidden="true" />}
+                                {(email.company || email.client_name) && <span className="mbx-chip">{email.company || email.client_name}</span>}
+                              </span>
+                            </span>
+                          </button>
+                          <div className="mbx-quick" role="group" aria-label="Quick actions">
+                            {inbox && (
+                              <>
+                                <button type="button" className="mbx-ib" onClick={() => { setSelId(email.id); archive(email.id); }} aria-label="Archive (E)" title="Archive · E"><Archive /></button>
+                                <button type="button" className="mbx-ib" onClick={(e) => openSnooze(email.id, e.currentTarget)} aria-label="Snooze (P)" title="Snooze · P"><Clock /></button>
+                              </>
+                            )}
+                            <button type="button" className="mbx-ib" onClick={() => { setSelId(email.id); toggleStar(email.id); }} aria-pressed={!!email.starred} aria-label="Star (S)" title="Star · S"><Star /></button>
                           </div>
-                        </div>
+                        </li>
                       );
-                    })
-                  )}
-                </div>
+                    })}
+                  </ul>
+                </section>
+              ))}
+            </div>
+
+            {/* Inbox zero: a paper plane lands on a cloud */}
+            {inboxZero && (
+              <div className="mbx-zero">
+                <svg className="mbx-zero-art" viewBox="0 0 320 220" role="img" aria-label="A paper plane landing on a cloud">
+                  <defs>
+                    <linearGradient id="mbx-g-ground" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#e7d1ea" /><stop offset="1" stopColor="#faf5fb" /></linearGradient>
+                    <linearGradient id="mbx-g-cloud" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#ffffff" /><stop offset="1" stopColor="#f3e8f4" /></linearGradient>
+                    <linearGradient id="mbx-g-plane" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#c07cc0" /><stop offset="1" stopColor="#611c69" /></linearGradient>
+                  </defs>
+                  <ellipse className="mbx-z-ground" cx="160" cy="200" rx="128" ry="14" fill="url(#mbx-g-ground)" />
+                  <path className="mbx-z-trail" d="M26 150C58 92 112 70 150 92s34 52 74 34 44-58 66-66" fill="none" stroke="#d4add9" strokeWidth="3" strokeLinecap="round" strokeDasharray="1 9" />
+                  <g className="mbx-z-cloud">
+                    <path d="M92 182a30 30 0 0 1 6-59 42 42 0 0 1 80-12 34 34 0 0 1 52 28 22 22 0 0 1-4 43z" fill="url(#mbx-g-cloud)" stroke="#e7d1ea" strokeWidth="2" />
+                    <g className="mbx-z-check">
+                      <circle cx="160" cy="150" r="20" fill="#10b981" />
+                      <path d="m151 150.5 6.5 6.5 12-13" fill="none" stroke="#fff" strokeWidth="3.6" strokeLinecap="round" strokeLinejoin="round" pathLength="1" />
+                    </g>
+                  </g>
+                  <g className="mbx-z-plane">
+                    <path d="M290 60 238 74l18 9z" fill="url(#mbx-g-plane)" />
+                    <path d="M290 60 256 83l3 16z" fill="#4b154c" />
+                    <path d="M290 60 256 83l22 7z" fill="#a559a5" />
+                  </g>
+                  <g className="mbx-z-sparks" fill="#c07cc0">
+                    <path d="M58 64l3 7 7 3-7 3-3 7-3-7-7-3 7-3z" />
+                    <path d="M252 132l2.5 6 6 2.5-6 2.5-2.5 6-2.5-6-6-2.5 6-2.5z" />
+                    <path d="M110 30l2 4.5 4.5 2-4.5 2-2 4.5-2-4.5-4.5-2 4.5-2z" />
+                    <path d="M214 30l2 4.5 4.5 2-4.5 2-2 4.5-2-4.5-4.5-2 4.5-2z" />
+                  </g>
+                </svg>
+                <h3 className="mbx-zero-title">All caught up</h3>
+                <p className="mbx-zero-text">No client emails are waiting for you.</p>
+                <button
+                  type="button"
+                  className="mbx-zero-btn btn-primary text-xs py-2 px-4 font-bold rounded-xl cursor-pointer"
+                  onClick={() => (counts.snoozed ? changeFolder('snoozed') : setIsComposing(true))}
+                >
+                  {counts.snoozed ? `View snoozed (${counts.snoozed})` : 'Compose an email'}
+                </button>
+              </div>
+            )}
+
+            {currentEmails.length === 0 && !inboxZero && (
+              <div className="mbx-empty">
+                <span className="mbx-empty-icon">
+                  {folder === 'snoozed' ? <Clock /> : folder === 'starred' ? <Star /> : <Mail />}
+                </span>
+                <p className="font-bold text-surface-700 dark:text-surface-200">
+                  {searchQuery.trim() ? `Nothing in ${folder} matches “${searchQuery.trim()}”` : `No emails in ${folder}`}
+                </p>
+                <p className="text-[11px] text-surface-500 dark:text-surface-400">
+                  {searchQuery.trim() ? 'Try another word.' : EMPTY_TEXT[folder] || 'Click "+ Compose" to send an email to a client.'}
+                </p>
               </div>
             )}
           </div>
+
+          {/* Reading Pane: slides in on the right while the drawer widens */}
+          <article className="mbx-reading" aria-label="Email" aria-hidden={!openEmail} inert={!openEmail ? '' : undefined}>
+            {openEmail && (
+              <div key={openEmail.id} className="mbx-reading-in custom-scrollbar">
+                <div className="flex items-center gap-1 -mx-1.5" style={{ '--k': 0 }}>
+                  <button type="button" className="mbx-ib" onClick={() => closeReading(true)} aria-label="Close the email (Esc)" title="Close · Esc"><ArrowLeft /></button>
+                  <span className="flex-1" />
+                  {isInbox(openEmail) && (
+                    <>
+                      <button type="button" className="mbx-ib mbx-ib-key" onClick={() => archive(openEmail.id)} aria-label="Archive (E)"><Archive /><kbd>E</kbd></button>
+                      <button type="button" className="mbx-ib mbx-ib-key" data-act="snooze" onClick={(e) => openSnooze(openEmail.id, e.currentTarget)} aria-label="Snooze (P)"><Clock /><kbd>P</kbd></button>
+                    </>
+                  )}
+                  <button type="button" className="mbx-ib mbx-ib-key" onClick={() => toggleStar(openEmail.id)} aria-pressed={!!openEmail.starred} aria-label="Star (S)"><Star /><kbd>S</kbd></button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setComposeTo(isInbox(openEmail) ? replyAddress(openEmail) : openEmail.to);
+                      setComposeSubject(`Re: ${openEmail.subject}`);
+                      setComposeBody(`\n\n--- Original Message ---\n${openEmail.body || openEmail.snippet || ''}`);
+                      setIsComposing(true);
+                    }}
+                    className="ml-1 px-3 py-1.5 rounded-xl border border-surface-200 dark:border-surface-700 text-xs font-bold hover:bg-surface-100 dark:hover:bg-surface-800 flex items-center gap-1 cursor-pointer"
+                  >
+                    <Reply className="w-3.5 h-3.5" /> Reply
+                  </button>
+                </div>
+
+                <h3 className="mbx-reading-subject" style={{ '--k': 1 }}>{openEmail.subject}</h3>
+
+                <div className="mbx-reading-from" style={{ '--k': 2 }}>
+                  <span className="mbx-av mbx-av-lg" aria-hidden="true">{initial(openEmail, isInbox(openEmail) ? 'inbox' : 'sent')}</span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-bold text-surface-900 dark:text-white truncate">{isInbox(openEmail) ? openEmail.fromName || openEmail.from : `To: ${openEmail.to}`}</p>
+                    <p className="text-[11px] text-surface-500 dark:text-surface-400 truncate">
+                      {isInbox(openEmail) ? replyAddress(openEmail) : 'Sent'} · {new Date(openEmail.date).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                    </p>
+                  </div>
+                  {(openEmail.company || openEmail.client_name) && <span className="mbx-chip">{openEmail.company || openEmail.client_name}</span>}
+                </div>
+
+                <div className="mbx-reading-body" style={{ '--k': 3 }}>
+                  {openEmail.body || openEmail.snippet}
+                </div>
+                {openEmail.attachment && (
+                  <div className="mbx-attachment" style={{ '--k': 4 }}><Paperclip className="w-4 h-4" />{openEmail.attachment}</div>
+                )}
+
+                {isInbox(openEmail) && (
+                  <form className={`mbx-reply ${replyState === 'sent' ? 'is-sent' : ''}`} style={{ '--k': 5 }} onSubmit={sendReply} noValidate>
+                    <input
+                      className="mbx-reply-field"
+                      type="text"
+                      value={reply}
+                      onChange={(e) => setReply(e.target.value)}
+                      placeholder={`Reply to ${openEmail.fromName || 'sender'}…`}
+                      aria-label={`Reply to ${openEmail.fromName || 'sender'}`}
+                      autoComplete="off"
+                      maxLength={500}
+                    />
+                    <button type="submit" className="mbx-reply-send" aria-label="Send the reply" disabled={!reply.trim() || replyState === 'sending'}>
+                      {replyState === 'sending' ? <RefreshCw className="animate-spin" /> : replyState === 'sent' ? <Check /> : <ArrowUp />}
+                    </button>
+                  </form>
+                )}
+              </div>
+            )}
+          </article>
         </div>
+
+        {/* Snooze popover */}
+        {snoozePop && (
+          <div
+            ref={popRef}
+            className="mbx-pop"
+            role="menu"
+            aria-label="Snooze until…"
+            style={{ '--x': `${snoozePop.x}px`, '--y': `${snoozePop.y}px`, '--ox': `${snoozePop.ox}%` }}
+            onKeyDown={onPopKey}
+          >
+            <p className="mbx-pop-title">Snooze until…</p>
+            {snoozePop.options.map((opt, i) => (
+              <button key={opt.key} type="button" role="menuitem" className="mbx-pop-opt" style={{ '--k': i }} onClick={() => snooze(snoozePop.id, opt)}>
+                <opt.icon />
+                <span>{opt.label}<small>{opt.hint}</small></span>
+                <kbd>{i + 1}</kbd>
+              </button>
+            ))}
+          </div>
+        )}
+
+        <p className="sr-only" aria-live="polite">{announcement}</p>
 
         {/* Real Email Composer Window (Modal / Overlay) */}
         {isComposing && (

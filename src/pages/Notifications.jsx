@@ -23,6 +23,7 @@ import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { formatDateTime, formatCurrency, formatDate } from '../utils/formatters';
 import EmptyState from '../components/common/EmptyState';
+import ViewState from '../components/common/ViewState';
 
 export default function Notifications() {
   const { token, user } = useAuth();
@@ -380,9 +381,7 @@ export default function Notifications() {
 
       {/* Main Content Body */}
       {loading ? (
-        <div className="flex h-48 items-center justify-center">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-600"></div>
-        </div>
+        <ViewState kind="loading" title="Loading notifications…" description="" />
       ) : activeTab === 'tasks' ? (
         /* Actionable Tasks List */
         <div className="glass-card border border-white/40 dark:border-white/10 rounded-2xl overflow-hidden shadow-xl">

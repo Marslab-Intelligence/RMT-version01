@@ -42,7 +42,7 @@ export default function CeoLayout({ children }) {
         {/* Executive Viewport - Dynamically adjusts space beside the sidebar */}
         <div
           className={`flex-1 flex flex-col min-w-0 overflow-x-hidden transform-gpu transition-[padding-left] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-            isPinned ? 'lg:pl-[260px]' : 'lg:pl-14'
+            isPinned ? 'lg:pl-[284px]' : 'lg:pl-[80px]'
           }`}
         >
           {/* Executive Header with Period Selector */}

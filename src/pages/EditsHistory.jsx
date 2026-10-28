@@ -6,6 +6,7 @@ import { History, User, Calendar, Edit, ArrowRight, Shield, RefreshCw, PlusCircl
 import toast from 'react-hot-toast';
 import { formatCurrency, formatDate, formatDateTime, getStatusColor } from '../utils/formatters';
 import EmptyState from '../components/common/EmptyState';
+import ViewState from '../components/common/ViewState';
 
 export default function EditsHistory() {
   const { token, user } = useAuth();
@@ -412,11 +413,8 @@ export default function EditsHistory() {
             <tbody className="divide-y divide-slate-200/40 dark:divide-white/5 text-slate-700 dark:text-slate-200">
               {loading ? (
                 <tr>
-                  <td colSpan="5" className="px-6 py-16 text-center text-slate-400">
-                    <div className="flex justify-center mb-2">
-                      <div className="animate-spin rounded-full h-7 w-7 border-b-2 border-brand-500"></div>
-                    </div>
-                    <span className="text-xs font-medium">Loading audit history...</span>
+                  <td colSpan="5" className="px-6 py-4 text-center">
+                    <ViewState kind="loading" compact title="Loading audit history…" description="" />
                   </td>
                 </tr>
               ) : logs.length === 0 ? (

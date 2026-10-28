@@ -68,7 +68,7 @@ export async function seed() {
 
         await db.query(`
           INSERT INTO user_dashboard_configs (user_id, tenant_id, is_enabled, active_template, layout_config, updated_at)
-          VALUES ($1, $2, TRUE, $3, $4, CURRENT_TIMESTAMP)
+          VALUES ($1, $2, FALSE, $3, $4, CURRENT_TIMESTAMP)
           ON CONFLICT (user_id) DO UPDATE SET
             is_enabled = EXCLUDED.is_enabled,
             active_template = EXCLUDED.active_template,

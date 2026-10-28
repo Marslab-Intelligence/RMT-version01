@@ -89,7 +89,7 @@ export default function ChatGptSidebar({
       {!isExpanded && hoveredTooltip && (
         <div
           style={{ top: `${hoveredTooltip.top}px` }}
-          className="fixed left-16 z-50 -translate-y-1/2 px-3 py-1.5 rounded-lg bg-[#1e1e1e] text-white border border-white/10 shadow-2xl backdrop-blur-md pointer-events-none whitespace-nowrap animate-in fade-in zoom-in-95 duration-150"
+          className="fixed left-[76px] z-50 -translate-y-1/2 px-3 py-1.5 rounded-lg bg-[#1e1e1e] text-white border border-white/10 shadow-2xl backdrop-blur-md pointer-events-none whitespace-nowrap animate-in fade-in zoom-in-95 duration-150"
         >
           <div className="text-xs font-semibold leading-tight">{hoveredTooltip.text}</div>
           {hoveredTooltip.subtext && (
@@ -105,10 +105,10 @@ export default function ChatGptSidebar({
           setIsLogoHovered(false);
           setHoveredTooltip(null);
         }}
-        className={`fixed top-0 bottom-0 left-0 z-40 flex flex-col sidebar-glass text-[var(--text-primary)] border-r border-[var(--glass-border)] transition-[width] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] select-none ${
+        className={`fixed top-3 bottom-3 left-3 z-40 flex flex-col sidebar-glass text-[var(--text-primary)] border border-[var(--glass-border)] rounded-2xl sm:rounded-3xl shadow-2xl shadow-black/10 dark:shadow-black/50 overflow-hidden transition-[width,transform] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] select-none ${
           isExpanded ? 'w-[260px]' : 'w-14'
         } ${
-          isMobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
+          isMobileOpen ? 'translate-x-0' : '-translate-x-[calc(100%+1.5rem)] lg:translate-x-0'
         }`}
       >
         <div className="h-14 flex items-center justify-between px-3 border-b border-[var(--glass-border)] flex-shrink-0">
@@ -145,14 +145,14 @@ export default function ChatGptSidebar({
                 <img src="/Marslab_RLogo_Alpha_BG.svg" alt="MarsLab" className="w-6 h-6 object-contain" />
                 <span className="font-bold text-base text-[var(--text-primary)]">{appTitle}</span>
               </div>
-              <button type="button" onClick={handleCloseSidebar} aria-label="Close sidebar" className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-black/5 dark:hover:bg-white/10">
+              <button type="button" onClick={handleCloseSidebar} aria-label="Close sidebar" className="p-1.5 rounded-xl text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-black/5 dark:hover:bg-white/10">
                 <PanelLeft className="w-4 h-4" />
               </button>
             </>
           )}
         </div>
 
-        <div className="flex-1 overflow-y-auto overflow-x-hidden py-3 px-2 space-y-4">
+        <div className="flex-1 overflow-y-auto overflow-x-hidden py-3 px-2 space-y-4 custom-scrollbar">
           {normalizedSections.map((section, sIdx) => (
             <div key={sIdx} className="space-y-1">
               {isExpanded && section.label && (

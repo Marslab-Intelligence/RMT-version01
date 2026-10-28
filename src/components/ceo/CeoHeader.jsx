@@ -28,7 +28,7 @@ export default function CeoHeader({ onOpenMobile }) {
   };
 
   return (
-    <header className="h-16 px-5 flex items-center justify-between border-b border-surface-200/80 dark:border-surface-800/80 bg-white/70 dark:bg-[#0a0f1c]/70 backdrop-blur-xl sticky top-0 z-30 transition-colors">
+    <header className="h-16 px-5 flex items-center justify-between mt-3 mb-2 mx-3 sm:mx-4 lg:ml-0 lg:mr-4 rounded-2xl border border-surface-200/80 dark:border-surface-800/80 bg-white/70 dark:bg-[#0a0f1c]/70 backdrop-blur-xl shadow-lg shadow-black/5 dark:shadow-black/25 sticky top-3 z-30 transition-colors">
       {/* Left: Mobile Toggle & Page Title */}
       <div className="flex items-center gap-3">
         <button

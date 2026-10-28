@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import AppSelect from '../components/AppSelect';
 import { useAuth } from '../context/AuthContext';
+import { PaymentCardModal } from '../components/paymentCard';
+import { SubscriptionPlansGrid } from '../components/subscriptionPlans';
 import toast from 'react-hot-toast';
 import {
   CreditCard,
@@ -549,15 +551,26 @@ export default function Billing() {
             </button>
           </div>
 
-          <div className="flex items-center gap-3 mt-1">
-            <div className="w-12 h-8 rounded-lg bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 flex items-center justify-center font-bold text-xs text-surface-700 dark:text-surface-300">
-              {subscription?.payment_network || 'Card'}
-            </div>
-            <div>
-              <div className="text-sm font-semibold text-surface-800 dark:text-surface-200 font-mono">
-                •••• •••• •••• {subscription?.last_four || '4242'}
+          <div
+            onClick={() => setShowCardModal(true)}
+            className="group flex items-center justify-between p-3 rounded-xl bg-surface-50 dark:bg-surface-800/60 border border-surface-200/80 dark:border-surface-700/80 hover:border-brand-500/50 hover:bg-brand-50/20 dark:hover:bg-brand-950/20 transition-all cursor-pointer shadow-2xs mt-1"
+            title="Click to interact with 3D Payment Card"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-8 rounded-lg bg-gradient-to-tr from-surface-800 to-surface-950 border border-surface-700 flex items-center justify-center font-bold text-xs text-white shadow-xs group-hover:scale-105 transition-transform">
+                {subscription?.payment_network || 'Card'}
               </div>
-              <div className="text-[11px] text-surface-400">Razorpay Subscriptions (Zero-CVV Stored)</div>
+              <div>
+                <div className="text-sm font-semibold text-surface-800 dark:text-surface-200 font-mono tracking-wider">
+                  •••• •••• •••• {subscription?.last_four || '4242'}
+                </div>
+                <div className="text-[11px] text-surface-400">Razorpay Subscriptions (Zero-CVV Stored)</div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-brand-600 dark:text-brand-400 group-hover:translate-x-0.5 transition-transform">
+              <span className="hidden sm:inline">Interactive 3D</span>
+              <Sparkles className="w-3.5 h-3.5 text-brand-500" />
             </div>
           </div>
 
@@ -733,166 +746,17 @@ export default function Billing() {
         </div>
       )}
 
-      {/* ── Plans Selection Grid ────────────────────────────────── */}
-      <div className="space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h2 className="text-xl font-bold text-surface-900 dark:text-surface-50">Subscription Plans</h2>
-            <p className="text-xs text-surface-500 dark:text-surface-400 mt-0.5">
-              Upgrade immediately with prorated credit or schedule a downgrade for your next renewal cycle.
-            </p>
-          </div>
-
-          {/* Billing Cycle Toggle */}
-          <div className="flex items-center gap-2 bg-surface-100 dark:bg-surface-800 p-1 rounded-xl border border-surface-200 dark:border-surface-700 self-start sm:self-auto">
-            <button
-              onClick={() => setBillingCycle('monthly')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                billingCycle === 'monthly'
-                  ? 'bg-white dark:bg-surface-700 text-surface-900 dark:text-surface-50 shadow-sm'
-                  : 'text-surface-500 hover:text-surface-800 dark:hover:text-surface-200'
-              }`}
-            >
-              Monthly
-            </button>
-            <button
-              onClick={() => setBillingCycle('yearly')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all ${
-                billingCycle === 'yearly'
-                  ? 'bg-white dark:bg-surface-700 text-surface-900 dark:text-surface-50 shadow-sm'
-                  : 'text-surface-500 hover:text-surface-800 dark:hover:text-surface-200'
-              }`}
-            >
-              Yearly
-              <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-                Save 17% (10× mo)
-              </span>
-            </button>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-          {plans
-            .filter(p => p.name !== 'trial')
-            .map(plan => {
-              const isCurrent = plan.name === currentPlanName;
-              const isScheduled = subscription?.scheduled_plan_name === plan.name;
-              const price = billingCycle === 'yearly' ? plan.price_yearly : plan.price_monthly;
-
-              return (
-                <div
-                  key={plan.id}
-                  className={`bg-white/70 dark:bg-surface-900/70 backdrop-blur-md rounded-2xl p-6 border flex flex-col justify-between transition-all duration-200 ${
-                    isCurrent
-                      ? 'border-brand-500 shadow-md ring-1 ring-brand-500/20'
-                      : 'border-surface-200/80 dark:border-surface-800/80 hover:border-surface-300 dark:hover:border-surface-700'
-                  }`}
-                >
-                  <div>
-                    <div className="flex items-center justify-between mb-2">
-                      <h3 className="text-lg font-bold text-surface-900 dark:text-surface-50">{plan.display_name}</h3>
-                      {isCurrent && (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-brand-500 text-white">
-                          Current
-                        </span>
-                      )}
-                      {isScheduled && (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-500 text-white">
-                          Scheduled
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="my-4">
-                      {plan.name === 'enterprise' ? (
-                        <div className="text-2xl font-extrabold text-surface-900 dark:text-surface-50">Custom</div>
-                      ) : (
-                        <div className="flex items-baseline gap-1">
-                          <span className="text-2xl font-extrabold text-surface-900 dark:text-surface-50">
-                            ₹{Number(price).toLocaleString('en-IN')}
-                          </span>
-                          <span className="text-xs text-surface-400">/{billingCycle === 'yearly' ? 'yr' : 'mo'}</span>
-                        </div>
-                      )}
-                      <div className="text-[11px] text-surface-400 mt-0.5">+ 18% GST (Compliant Invoice)</div>
-                    </div>
-
-                    <ul className="space-y-2.5 text-xs text-surface-600 dark:text-surface-300 border-t border-surface-100 dark:border-surface-800 pt-4">
-                      <li className="flex items-center gap-2">
-                        <Check className="w-3.5 h-3.5 text-emerald-500 flex-shrink-0" />
-                        <span>
-                          <strong>{plan.max_renewals ? `${plan.max_renewals.toLocaleString()} active` : 'Unlimited'}</strong> renewals
-                        </span>
-                      </li>
-                      <li className="flex items-center gap-2">
-                        <Check className="w-3.5 h-3.5 text-emerald-500 flex-shrink-0" />
-                        <span>
-                          <strong>{plan.max_users ? `${plan.max_users}` : 'Unlimited'}</strong> users
-                        </span>
-                      </li>
-                      <li className="flex items-center gap-2">
-                        <Check className="w-3.5 h-3.5 text-emerald-500 flex-shrink-0" />
-                        <span>
-                          <strong>{plan.max_departments ? `${plan.max_departments}` : 'Unlimited'}</strong> department(s)
-                        </span>
-                      </li>
-                      {plan.features?.whatsapp && (
-                        <li className="flex items-center gap-2">
-                          <Check className="w-3.5 h-3.5 text-emerald-500 flex-shrink-0" />
-                          <span>WhatsApp client notifications</span>
-                        </li>
-                      )}
-                      {plan.features?.margin_guard && (
-                        <li className="flex items-center gap-2">
-                          <Check className="w-3.5 h-3.5 text-emerald-500 flex-shrink-0" />
-                          <span>Margin Guard & Cost visibility</span>
-                        </li>
-                      )}
-                      {plan.features?.ip_allowlist && (
-                        <li className="flex items-center gap-2">
-                          <Check className="w-3.5 h-3.5 text-emerald-500 flex-shrink-0" />
-                          <span>IP Allowlisting & SSO sign-in</span>
-                        </li>
-                      )}
-                    </ul>
-                  </div>
-
-                  <div className="mt-6 pt-4">
-                    {isCurrent ? (
-                      <div className="w-full py-2.5 rounded-xl text-center text-xs font-semibold bg-surface-100 dark:bg-surface-800 text-surface-500">
-                        Active Plan
-                      </div>
-                    ) : planChangeRequest?.target_plan_name === plan.name && planChangeRequest?.status === 'pending' ? (
-                      <div className="w-full py-2.5 rounded-xl text-center text-xs font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 flex items-center justify-center gap-1.5">
-                        <Clock className="w-3.5 h-3.5 animate-pulse" /> Request Pending Review
-                      </div>
-                    ) : isScheduled ? (
-                      <div className="w-full py-2.5 rounded-xl text-center text-xs font-semibold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 flex items-center justify-center gap-1.5">
-                        <CheckCircle2 className="w-3.5 h-3.5" /> Scheduled for Next Cycle
-                      </div>
-                    ) : (
-                      <div className="flex gap-2">
-                        <button
-                          onClick={() => handleOpenUpgrade(plan)}
-                          className="flex-1 py-2.5 rounded-xl text-xs font-semibold bg-brand-500 hover:bg-brand-600 text-white transition-all shadow-sm flex items-center justify-center gap-1"
-                        >
-                          <ArrowUpRight className="w-3.5 h-3.5" /> Upgrade
-                        </button>
-                        <button
-                          onClick={() => handleOpenDowngrade(plan)}
-                          className="px-3 py-2.5 rounded-xl text-xs font-semibold bg-surface-100 hover:bg-surface-200 dark:bg-surface-800 dark:hover:bg-surface-700 text-surface-700 dark:text-surface-300 transition-all flex items-center justify-center"
-                          title="Schedule downgrade for end of billing cycle"
-                        >
-                          <ArrowDownRight className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-        </div>
-      </div>
+      {/* ── Plans Selection Grid (Matiz · Moxen) ──────────────────── */}
+      <SubscriptionPlansGrid
+        plans={plans}
+        currentPlanName={currentPlanName}
+        subscription={subscription}
+        billingCycle={billingCycle}
+        onBillingCycleChange={setBillingCycle}
+        planChangeRequest={planChangeRequest}
+        onUpgrade={handleOpenUpgrade}
+        onDowngrade={handleOpenDowngrade}
+      />
 
       {/* ── GST Tax Invoices History ─────────────────────────────── */}
       <div className="bg-white/70 dark:bg-surface-900/70 backdrop-blur-md rounded-2xl p-6 border border-surface-200/80 dark:border-surface-800/80 shadow-sm space-y-4">
@@ -1128,79 +992,38 @@ export default function Billing() {
         </div>
       )}
 
-      {/* ── Update Payment Method Modal ─────────────────────────── */}
-      {showCardModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-fade-in">
-          <form
-            onSubmit={handleSaveCard}
-            className="bg-white dark:bg-surface-900 rounded-3xl p-6 max-w-sm w-full border border-surface-200 dark:border-surface-800 shadow-2xl space-y-4"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-surface-900 dark:text-surface-50 flex items-center gap-2">
-                <CreditCard className="w-4 h-4 text-brand-500" />
-                Update Payment Method
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowCardModal(false)}
-                className="p-1 rounded-full hover:bg-surface-100 dark:hover:bg-surface-800 text-surface-400"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <p className="text-xs text-surface-400">
-              For security compliance (Section 6.4), card details are handled via Razorpay tokenization. We never store full card numbers or CVVs.
-            </p>
-
-            <div className="space-y-3 text-xs">
-              <div>
-                <label className="block text-surface-500 dark:text-surface-400 mb-1">Card Network</label>
-                <AppSelect
-                  value={cardForm.network}
-                  onChange={e => setCardForm(prev => ({ ...prev, network: e.target.value }))}
-                  className="w-full px-3 py-2 rounded-xl bg-surface-50 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 text-surface-800 dark:text-surface-200 text-xs"
-                >
-                  <option value="Visa">Visa</option>
-                  <option value="MasterCard">MasterCard</option>
-                  <option value="RuPay">RuPay</option>
-                  <option value="Amex">American Express</option>
-                </AppSelect>
-              </div>
-
-              <div>
-                <label className="block text-surface-500 dark:text-surface-400 mb-1">Last 4 Digits</label>
-                <input
-                  type="text"
-                  maxLength={4}
-                  value={cardForm.last_four}
-                  onChange={e => setCardForm(prev => ({ ...prev, last_four: e.target.value.replace(/\D/g, '') }))}
-                  placeholder="e.g. 4242"
-                  className="w-full px-3 py-2 rounded-xl bg-surface-50 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 text-surface-800 dark:text-surface-200 text-xs font-mono"
-                  required
-                />
-              </div>
-            </div>
-
-            <div className="flex gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowCardModal(false)}
-                className="flex-1 py-2 rounded-xl text-xs font-semibold bg-surface-100 hover:bg-surface-200 dark:bg-surface-800 dark:hover:bg-surface-700 text-surface-700 dark:text-surface-300"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={savingCard}
-                className="flex-1 py-2 rounded-xl text-xs font-semibold bg-brand-500 hover:bg-brand-600 text-white"
-              >
-                {savingCard ? 'Saving...' : 'Save Method'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+      {/* ── 3D Interactive Payment Card Modal (Moxen Reverso) ── */}
+      <PaymentCardModal
+        isOpen={showCardModal}
+        onClose={() => setShowCardModal(false)}
+        initialNetwork={subscription?.payment_network || 'Visa'}
+        initialLastFour={subscription?.last_four || '4242'}
+        onSave={async ({ network, last_four, card_holder, expiry }) => {
+          try {
+            const res = await fetch('/api/billing/payment-method', {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${token}`,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({
+                payment_network: network,
+                last_four: last_four,
+                card_holder: card_holder,
+                expiry: expiry,
+              }),
+            });
+            if (res.ok) {
+              toast.success('Payment method updated.');
+              fetchData();
+            } else {
+              toast.error('Failed to update payment method.');
+            }
+          } catch (err) {
+            toast.error('Network error updating payment card.');
+          }
+        }}
+      />
 
       {/* ── GST Invoice Detail Modal ────────────────────────────── */}
       {selectedInvoice && (

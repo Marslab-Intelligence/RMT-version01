@@ -107,8 +107,14 @@ BEGIN
 END $$;
 
 -- 7. Grant access on new tables to rmt_app
-GRANT SELECT, INSERT, UPDATE, DELETE ON marslab_schema.user_mfa_factors TO rmt_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON marslab_schema.user_sessions TO rmt_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON marslab_schema.audit_logs TO rmt_app;
-GRANT USAGE, SELECT ON SEQUENCE marslab_schema.audit_logs_id_seq TO rmt_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON marslab_schema.password_reset_tokens TO rmt_app;
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'rmt_app') THEN
+    GRANT SELECT, INSERT, UPDATE, DELETE ON marslab_schema.user_mfa_factors TO rmt_app;
+    GRANT SELECT, INSERT, UPDATE, DELETE ON marslab_schema.user_sessions TO rmt_app;
+    GRANT SELECT, INSERT, UPDATE, DELETE ON marslab_schema.audit_logs TO rmt_app;
+    GRANT USAGE, SELECT ON SEQUENCE marslab_schema.audit_logs_id_seq TO rmt_app;
+    GRANT SELECT, INSERT, UPDATE, DELETE ON marslab_schema.password_reset_tokens TO rmt_app;
+  END IF;
+END $$;
+

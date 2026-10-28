@@ -340,7 +340,7 @@ export async function saveUserDashboardConfig(user, tenant, configPayload) {
   const rawWidgets = Array.isArray(configPayload.widgets) ? configPayload.widgets : [];
   const safeWidgets = rawWidgets.filter((wId) => allowedWidgets.includes(wId));
 
-  const isEnabled = typeof configPayload.isEnabled === 'boolean' ? configPayload.isEnabled : true;
+  const isEnabled = typeof configPayload.isEnabled === 'boolean' ? configPayload.isEnabled : false;
   const activeTemplate = configPayload.activeTemplate || 'custom';
 
   const layoutConfig = {

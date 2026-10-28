@@ -1,5 +1,6 @@
 import React from 'react';
 import { Maximize2 } from 'lucide-react';
+import RollingFigure from '../orbit/RollingFigure';
 
 const COLOR_VARIANTS = {
   emerald: {
@@ -77,7 +78,8 @@ export default function MetricCard({
   color = 'blue',
   onClick,
   onExpand,
-  className = ''
+  className = '',
+  rolling = false,          // digits roll like an odometer when the value changes
 }) {
   const theme = COLOR_VARIANTS[color] || COLOR_VARIANTS.blue;
 
@@ -107,7 +109,7 @@ export default function MetricCard({
           )}
         </div>
         <p className="text-lg sm:text-xl font-black text-slate-950 dark:text-white mt-1 leading-none tracking-tight">
-          {value}
+          {rolling ? <RollingFigure value={value} /> : value}
         </p>
         {subtext && (
           <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium mt-1 truncate">

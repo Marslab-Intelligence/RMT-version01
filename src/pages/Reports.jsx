@@ -15,7 +15,8 @@ import {
 import { formatCurrency, formatCompactCurrency, formatDateTime } from '../utils/formatters';
 import MetricCard from '../components/common/MetricCard';
 import AreaGraphVisualizer from '../components/AreaGraphVisualizer';
-import ServiceDistributionPieChart from '../components/ServiceDistributionPieChart';
+import ServiceRings from '../components/orbit/ServiceRings';
+import VolumeRevenueChart from '../components/orbit/VolumeRevenueChart';
 import ClientDetailsModal from '../components/ClientDetailsModal';
 import GlassSelect from '../components/GlassSelect';
 import GlassDatePicker from '../components/GlassDatePicker';
@@ -816,6 +817,7 @@ export default function Reports() {
 
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
         <MetricCard
+          rolling
           title="Active Portfolio"
           value={`${effectiveStats?.active || 0} Services`}
           icon={Users}
@@ -823,6 +825,7 @@ export default function Reports() {
           onClick={() => openModal('active_kpi')}
         />
         <MetricCard
+          rolling
           title="Pending Reminders"
           value={`${effectiveStats?.upcoming || 0} Upcoming`}
           icon={Clock}
@@ -830,6 +833,7 @@ export default function Reports() {
           onClick={() => openModal('pending_kpi')}
         />
         <MetricCard
+          rolling
           title="Email Deliverability"
           value={`${deliverabilityRate}%`}
           subtext="Success"
@@ -838,6 +842,7 @@ export default function Reports() {
           onClick={() => openModal('deliverability_kpi')}
         />
         <MetricCard
+          rolling
           title="Total Contract Pipeline"
           value={formatCurrency(effectiveStats?.revenue || 0)}
           icon={TrendingUp}
@@ -845,6 +850,7 @@ export default function Reports() {
           onClick={() => openModal('pipeline_kpi')}
         />
         <MetricCard
+          rolling
           title="Total Profit"
           value={formatCurrency(effectiveStats?.profit || 0)}
           icon={TrendingUp}
@@ -852,6 +858,7 @@ export default function Reports() {
           onClick={() => openModal('profit')}
         />
         <MetricCard
+          rolling
           title="Total Loss (Expired)"
           value={formatCurrency(effectiveStats?.loss || 0)}
           icon={TrendingDown}
@@ -862,9 +869,9 @@ export default function Reports() {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div className="group/animated-card relative overflow-hidden rounded-2xl border border-white/80 dark:border-white/15 bg-white/70 dark:bg-slate-900/60 backdrop-blur-xl shadow-xl shadow-black/5 p-5 lg:col-span-5 h-[420px] flex flex-col justify-between transition-all duration-500 hover:shadow-2xl hover:border-brand-500/40">
-          <ServiceDistributionPieChart 
-            rawServiceData={serviceData} 
-            allRecords={filteredServiceRecords} 
+          <ServiceRings
+            rawServiceData={serviceData}
+            allRecords={filteredServiceRecords}
             onExpand={() => openModal('services')}
           />
         </div>
@@ -892,17 +899,7 @@ export default function Reports() {
             </div>
           </div>
           <div className="relative z-10 flex-1 min-h-0 mt-3">
-            <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart data={effectiveMonthlyData} margin={{ top: 15, right: 10, left: 10, bottom: 5 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} strokeOpacity={0.4} />
-                <XAxis dataKey="month" interval={0} tick={{ fontSize: 10, fontWeight: 700, fill: '#94a3b8' }} />
-                <YAxis yAxisId="left" width={60} tick={{ fontSize: 10, fontWeight: 600, fill: '#94a3b8' }} tickFormatter={(val) => formatCompactCurrency(val)} />
-                <YAxis yAxisId="right" orientation="right" width={35} tick={{ fontSize: 10, fontWeight: 600, fill: '#94a3b8' }} />
-                <RechartsTooltip content={<CustomComposedTooltip />} />
-                <Bar yAxisId="left" dataKey="revenue" fill="#a559a5" radius={[8, 8, 0, 0]} barSize={34} />
-                <Line yAxisId="right" dataKey="count" stroke="#10b981" strokeWidth={3} />
-              </ComposedChart>
-            </ResponsiveContainer>
+            <VolumeRevenueChart data={effectiveMonthlyData} formatMoney={formatCurrency} formatCompact={formatCompactCurrency} />
           </div>
         </div>
       </div>
@@ -1609,17 +1606,7 @@ export default function Reports() {
                         </div>
                       </div>
                       <div className="h-[320px] w-full">
-                        <ResponsiveContainer width="100%" height="100%">
-                          <ComposedChart data={effectiveMonthlyData} margin={{ top: 15, right: 10, left: 10, bottom: 5 }}>
-                            <CartesianGrid strokeDasharray="3 3" vertical={false} strokeOpacity={0.3} />
-                            <XAxis dataKey="month" interval={0} tick={{ fontSize: 11, fontWeight: 700, fill: '#94a3b8' }} />
-                            <YAxis yAxisId="left" width={70} tick={{ fontSize: 11, fontWeight: 600, fill: '#94a3b8' }} tickFormatter={(val) => formatCompactCurrency(val)} />
-                            <YAxis yAxisId="right" orientation="right" width={40} tick={{ fontSize: 11, fontWeight: 600, fill: '#94a3b8' }} />
-                            <RechartsTooltip content={<CustomComposedTooltip />} />
-                            <Bar yAxisId="left" dataKey="revenue" fill="#a559a5" radius={[8, 8, 0, 0]} barSize={40} />
-                            <Line yAxisId="right" dataKey="count" stroke="#10b981" strokeWidth={3.5} dot={{ r: 4, fill: '#10b981' }} />
-                          </ComposedChart>
-                        </ResponsiveContainer>
+                        <VolumeRevenueChart data={effectiveMonthlyData} formatMoney={formatCurrency} formatCompact={formatCompactCurrency} tone="dark" />
                       </div>
                     </div>
                   )}
@@ -1637,9 +1624,10 @@ export default function Reports() {
 
                   {activeModal === 'services' && (
                     <div className="h-[340px] flex items-center justify-center">
-                      <ServiceDistributionPieChart 
-                        rawServiceData={serviceData} 
-                        allRecords={filteredServiceRecords} 
+                      <ServiceRings
+                        rawServiceData={serviceData}
+                        allRecords={filteredServiceRecords}
+                        tone="dark"
                       />
                     </div>
                   )}

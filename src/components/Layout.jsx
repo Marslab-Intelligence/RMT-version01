@@ -10,6 +10,7 @@ import { NotificationContext } from '../context/NotificationContext';
 import NotificationBell from './common/NotificationBell';
 import VersionNotifier from './VersionNotifier';
 import AgentDrawer from './AgentDrawer';
+import InfraMailboxDrawer from './infra/InfraMailboxDrawer';
 import ChatGptSidebar from './common/ChatGptSidebar';
 import { APP_VERSION } from '../version';
 import {
@@ -70,6 +71,19 @@ export default function Layout({ children }) {
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [showNotifications, setShowNotifications] = useState(false);
+
+  // Client mailbox: every profile except the CEO (the Infra profile has its own in InfraLayout)
+  const hasMailbox = !!user?.role && user.role !== 'ceo';
+  const [mailbox, setMailbox] = useState({ open: false, recipient: null, subject: '', message: '' });
+  const openMailbox = useCallback((draft = {}) => {
+    setMailbox({ open: true, recipient: draft.recipient || null, subject: draft.subject || '', message: draft.message || '' });
+  }, []);
+  useEffect(() => {
+    if (!hasMailbox) return undefined;
+    const onOpen = (e) => openMailbox(e.detail || {});
+    window.addEventListener('open-mailbox', onOpen);
+    return () => window.removeEventListener('open-mailbox', onOpen);
+  }, [hasMailbox, openMailbox]);
   const sidebarRef = useRef(null);
   const notificationsRef = useRef(null);
   const leaveTimeoutRef = useRef(null);
@@ -427,7 +441,7 @@ export default function Layout({ children }) {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (res.ok) {
-        setNotifications(notifications.map(n => n.id === id ? { ...n, read: 1 } : n));
+        setNotifications(prev => prev.map(n => n.id === id ? { ...n, read: 1 } : n));
         setUnreadCount(prev => Math.max(0, prev - 1));
       }
     } catch (err) {
@@ -442,7 +456,7 @@ export default function Layout({ children }) {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (res.ok) {
-        setNotifications(notifications.map(n => ({ ...n, read: true })));
+        setNotifications(prev => prev.map(n => ({ ...n, read: true })));
         setUnreadCount(0);
       }
     } catch (err) {
@@ -644,9 +658,11 @@ export default function Layout({ children }) {
     showNotifications,
     setShowNotifications,
     handleMarkAsRead,
+    handleMarkAllAsRead,
     handleNotificationClick,
     registerPageBell,
-  }), [notifications, unreadCount, showNotifications, handleMarkAsRead, handleNotificationClick, registerPageBell]);
+    openMailbox: hasMailbox ? openMailbox : null,
+  }), [notifications, unreadCount, showNotifications, handleMarkAsRead, handleNotificationClick, registerPageBell, hasMailbox, openMailbox]);
 
   /* Hover detection zone on the left edge of the viewport (for desktop only) */
   return (
@@ -657,6 +673,19 @@ export default function Layout({ children }) {
         {/* Floating AI Agent Assistant (Hidden for standard 'user' / sales role) */}
         {user?.role && user.role !== 'user' && user.role !== 'sales' && (
           <AgentDrawer />
+        )}
+        {hasMailbox && (
+          <InfraMailboxDrawer
+            isOpen={mailbox.open}
+            onClose={() => setMailbox(m => ({ ...m, open: false, recipient: null }))}
+            token={token}
+            user={user}
+            apiBase="/api/mailbox"
+            title="Client Mailbox"
+            initialRecipient={mailbox.recipient}
+            initialSubject={mailbox.subject}
+            initialMessage={mailbox.message}
+          />
         )}
 
       {/* Seamless Single Background Layer — Elegant Dark / Minimal Light */}
@@ -706,7 +735,7 @@ export default function Layout({ children }) {
       {/* ── Main Layout Column ── */}
       <div
         className={`flex-1 flex flex-col min-w-0 transition-[padding-left] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-          isSidebarPinned ? 'lg:pl-[260px]' : 'lg:pl-14'
+          isSidebarPinned ? 'lg:pl-[284px]' : 'lg:pl-[80px]'
         }`}
       >
         {/* Floating Top-Right Controls: Notification Bell */}
@@ -731,7 +760,9 @@ export default function Layout({ children }) {
       </div>
 
       {/* ── Watermark credit (fixed, every page) ── */}
-      <div className="fixed bottom-2 left-2 z-10 pointer-events-none select-none text-[11px] text-stone-400/70 dark:text-stone-500/50 tracking-wide">
+      <div className={`fixed bottom-2.5 z-10 pointer-events-none select-none text-[11px] text-stone-400/70 dark:text-stone-500/50 tracking-wide transition-[left] duration-300 ${
+        isSidebarPinned ? 'left-[284px]' : 'left-[80px]'
+      }`}>
         Built by @marslab
       </div>
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -19,10 +19,12 @@ import GlassSelect from '../components/GlassSelect';
 import RenewalTableRow from '../components/RenewalTableRow';
 import GlassDatePicker from '../components/GlassDatePicker';
 import QuotationSenderModal from '../components/QuotationSenderModal';
-import EmptyState from '../components/common/EmptyState';
+import ViewState from '../components/common/ViewState';
 import PageHeader from '../components/common/PageHeader';
 import SmartImportWizard from '../components/import/SmartImportWizard';
 import { useDomain } from '../context/DomainContext';
+import useTableMotion from '../lib/useTableMotion';
+import { runTask } from '../lib/backgroundTasks';
 
 // Single-page fetch size. There is no Prev/Next pagination UI yet, so we pull
 // a large batch in one request; if filtered results exceed this, a warning is
@@ -595,6 +597,7 @@ export default function RenewalsList() {
   const navigate = useNavigate();
   const [renewals, setRenewals] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);   // { kind: 'error' | 'offline' | 'no-access', message }
   
   const [searchParams, setSearchParams] = useSearchParams();
   const [page, setPage] = useState(1);
@@ -851,12 +854,12 @@ export default function RenewalsList() {
     return localStorage.getItem('rmt_table_compact') === 'true';
   });
 
-  const toggleCompact = () => {
-    setIsCompact(prev => {
-      const next = !prev;
-      localStorage.setItem('rmt_table_compact', String(next));
-      return next;
-    });
+  // Rows change height in a wave: the visible rows are stamped before the padding changes
+  const setDensity = (compact) => {
+    if (compact === isCompact) return;
+    tableMotion.wave('density');
+    setIsCompact(compact);
+    localStorage.setItem('rmt_table_compact', String(compact));
   };
 
   // Column Widths State (Resizable Columns)
@@ -901,12 +904,24 @@ export default function RenewalsList() {
   const [quotationClientName, setQuotationClientName] = useState('');
   const [quotationInitialRenewal, setQuotationInitialRenewal] = useState(null);
 
-  const toggleColumnVisibility = (colKey) => {
+  const commitColumnVisibility = (colKey, visible) => {
     setVisibleCols(prev => {
-      const next = { ...prev, [colKey]: !prev[colKey] };
+      const next = { ...prev, [colKey]: visible };
       localStorage.setItem('rmt_visible_cols', JSON.stringify(next));
       return next;
     });
+  };
+
+  // Hiding folds the column to 0 px before it leaves the table; showing unfolds it from 0 px
+  const toggleColumnVisibility = (colKey) => {
+    if (tableMotion.isCollapsing(colKey)) {
+      tableMotion.reopen(colKey);
+    } else if (visibleCols[colKey]) {
+      tableMotion.collapse(colKey, () => commitColumnVisibility(colKey, false));
+    } else {
+      tableMotion.expand(colKey);
+      commitColumnVisibility(colKey, true);
+    }
   };
 
   // Close column picker when clicking outside
@@ -922,30 +937,51 @@ export default function RenewalsList() {
     return () => document.removeEventListener('mousedown', handleColPickerClickOutside);
   }, [showColumnPicker]);
 
-  // Drag-to-resize Column Width Handler
+  const commitColWidth = (colKey, width) => {
+    setColWidths(prev => {
+      const next = { ...prev, [colKey]: Math.round(width) };
+      localStorage.setItem('rmt_col_widths', JSON.stringify(next));
+      return next;
+    });
+  };
+
+  // Drag-to-resize Column Width Handler: the spring follows the pointer and the guide shows the
+  // live width; state is only committed on release. Esc puts the column back.
   const handleResizeMouseDown = (colKey, e) => {
     e.preventDefault();
     e.stopPropagation();
     const startX = e.clientX;
     const startWidth = colWidths[colKey] || 90;
+    let width = startWidth;
+    let moved = false;
+    tableMotion.startResize(colKey, e.currentTarget.closest('th'), startWidth);
 
     const handleMouseMove = (moveEvent) => {
       const delta = moveEvent.clientX - startX;
-      const newW = Math.max(35, startWidth + delta);
-      setColWidths(prev => {
-        const next = { ...prev, [colKey]: newW };
-        localStorage.setItem('rmt_col_widths', JSON.stringify(next));
-        return next;
-      });
+      if (Math.abs(delta) > 1) moved = true;
+      width = tableMotion.resizeTo(colKey, startWidth + delta);
     };
 
-    const handleMouseUp = () => {
+    const finish = (cancel) => {
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('mouseup', handleMouseUp);
+      window.removeEventListener('keydown', handleKeyDown);
+      tableMotion.endResize(colKey, cancel ? startWidth : null);
+      if (!cancel && moved) commitColWidth(colKey, width);
     };
+    const handleMouseUp = () => finish(false);
+    const handleKeyDown = (keyEvent) => { if (keyEvent.key === 'Escape') finish(true); };
 
     window.addEventListener('mousemove', handleMouseMove);
     window.addEventListener('mouseup', handleMouseUp);
+    window.addEventListener('keydown', handleKeyDown);
+  };
+
+  // Double-click a column edge to spring it to the width of its widest cell
+  const handleResizeDoubleClick = (colKey, e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    commitColWidth(colKey, tableMotion.fitToContent(colKey, e.currentTarget.closest('th')));
   };
 
   // Sort handler
@@ -1126,6 +1162,44 @@ export default function RenewalsList() {
     }
   };
 
+  // Builds the CSV as a background task in the task tray: rows are written in chunks (so it can be paused and
+  // cancelled and its bar is real progress), and the finished row offers the file with a Download button.
+  const exportCsvInBackground = ({ title, filename, headers, records, toRow }) => {
+    runTask({
+      kind: 'export',
+      title,
+      meta: `CSV · ${records.length.toLocaleString()} rows`,
+      pausable: true,
+      run: async ({ progress, checkpoint }) => {
+        const lines = [headers.join(',')];
+        const CHUNK = 200;
+        for (let i = 0; i < records.length; i += CHUNK) {
+          await checkpoint();
+          records.slice(i, i + CHUNK).forEach(r => lines.push(toRow(r).join(',')));
+          progress((i + CHUNK) / Math.max(records.length, 1));
+        }
+        const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+        const kb = blob.size / 1024;
+        return {
+          summary: `Ready · ${records.length.toLocaleString()} rows · ${kb < 1024 ? `${Math.max(1, Math.round(kb))} KB` : `${(kb / 1024).toFixed(1)} MB`}`,
+          action: {
+            label: 'Download',
+            doneLabel: 'Downloaded',
+            onClick: () => {
+              const link = document.createElement('a');
+              link.href = URL.createObjectURL(blob);
+              link.setAttribute('download', filename);
+              document.body.appendChild(link);
+              link.click();
+              document.body.removeChild(link);
+              setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+            },
+          },
+        };
+      },
+    });
+  };
+
   const handleExportSelected = () => {
     const selectedRecords = renewals.filter(r => selectedIds.includes(r.id));
     if (selectedRecords.length === 0) {
@@ -1139,7 +1213,7 @@ export default function RenewalsList() {
       'Contact Person', 'Phone', 'Client Email', 'Secondary Email', 'Reference ID', 'Invoice No',
       'Confirmation', 'Invoice Status', 'Payment Status'
     ];
-    const rows = selectedRecords.map(r => [
+    const toRow = r => [
       r.unique_id,
       `"${sanitizeCsvField(r.client_name).replace(/"/g, '""')}"`,
       `"${sanitizeCsvField(r.service).replace(/"/g, '""')}"`,
@@ -1167,17 +1241,14 @@ export default function RenewalsList() {
       sanitizeCsvField(r.renewal_confirmation),
       sanitizeCsvField(r.invoice_status),
       sanitizeCsvField(r.payment_status)
-    ]);
-
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `selected_renewals_${new Date().toISOString().split('T')[0]}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    toast.success(`Exported ${selectedRecords.length} records to CSV.`);
+    ];
+    exportCsvInBackground({
+      title: `Export ${selectedRecords.length} selected renewal${selectedRecords.length === 1 ? '' : 's'}`,
+      filename: `selected_renewals_${new Date().toISOString().split('T')[0]}.csv`,
+      headers,
+      records: selectedRecords,
+      toRow,
+    });
   };
 
   const handleExecuteBulkDelete = async () => {
@@ -1275,6 +1346,7 @@ export default function RenewalsList() {
   const fetchRenewals = async (silent = false) => {
     if (!token) return;
     if (!silent) setLoading(true);
+    let failure = null;   // what the table shows instead of rows when the load fails
     setSelectedIds([]); // Clear selection when fetching new dataset
     try {
       const qSent = searchParams.get('quotesSent') || '';
@@ -1297,6 +1369,7 @@ export default function RenewalsList() {
         if (contentType && contentType.includes('application/json')) {
           const data = await res.json();
           setRenewals(data.data || []);
+          setLoadError(null);
           setTotalPages(data.pagination?.totalPages || 1);
           const total = data.pagination?.total || 0;
           setTotalRecords(total);
@@ -1305,6 +1378,7 @@ export default function RenewalsList() {
           }
         } else {
           toast.error('Server returned invalid response format.');
+          failure = { kind: 'error', message: 'The server sent a response we could not read.' };
         }
       } else {
         const contentType = res.headers.get('content-type');
@@ -1314,11 +1388,14 @@ export default function RenewalsList() {
           errMsg = errData.error || errMsg;
         }
         toast.error(errMsg);
+        failure = { kind: res.status === 401 || res.status === 403 ? 'no-access' : 'error', message: errMsg };
       }
     } catch (err) {
       console.error('Error fetching renewals:', err);
       toast.error('Network or server connection error');
+      failure = { kind: navigator.onLine === false ? 'offline' : 'error', message: 'We could not reach the server.' };
     } finally {
+      if (failure) setLoadError(failure);
       if (!silent) setLoading(false);
     }
   };
@@ -1387,7 +1464,7 @@ export default function RenewalsList() {
       'Contact Person', 'Phone', 'Client Email', 'Secondary Email', 'Reference ID', 'Invoice No',
       'Confirmation', 'Invoice Status', 'Payment Status'
     ];
-    const csvData = renewals.map(r => [
+    const toRow = r => [
       r.unique_id,
       `"${sanitizeCsvField(r.client_name).replace(/"/g, '""')}"`,
       `"${sanitizeCsvField(r.service).replace(/"/g, '""')}"`,
@@ -1416,15 +1493,14 @@ export default function RenewalsList() {
       sanitizeCsvField(r.renewal_confirmation),
       sanitizeCsvField(r.invoice_status),
       sanitizeCsvField(r.payment_status)
-    ]);
-    const csvContent = [headers.join(','), ...csvData.map(row => row.join(','))].join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.setAttribute('download', `renewals_export_${new Date().toISOString().split('T')[0]}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    ];
+    exportCsvInBackground({
+      title: 'Export renewals',
+      filename: `renewals_export_${new Date().toISOString().split('T')[0]}.csv`,
+      headers,
+      records: renewals,
+      toRow,
+    });
   };
 
   const handleApproveEdit = useCallback(async (id) => {
@@ -2018,6 +2094,7 @@ export default function RenewalsList() {
   // it was pure (no closures) and only ever used by the row markup that
   // moved there with it.
 
+  const hasActiveFilters = !!(search || statusFilter !== 'all' || clientFilter.length > 0 || serviceFilter.length > 0 || vendorFilter.length > 0 || dateRangeFilter.length > 0 || valueFilter.length > 0 || statusColFilter.length > 0 || renewedFilter.length > 0 || invoiceFilter.length > 0 || paymentFilter.length > 0 || searchParams.get('quotesSent') || searchParams.get('pendingFollowup'));
   const totalCols = 1 + Object.entries(visibleCols).filter(([k, v]) => v && (k !== 'approvals' || isAdmin)).length;
   const totalTableWidth = useMemo(() => {
     let width = 36;
@@ -2028,6 +2105,32 @@ export default function RenewalsList() {
     });
     return Math.max(1300, width);
   }, [allColumnDefs, visibleCols, colWidths]);
+
+  // Target width of each visible column; useTableMotion springs the displayed widths toward these
+  const columnTargets = useMemo(() => {
+    const targets = {};
+    allColumnDefs.forEach(col => {
+      if (visibleCols[col.key]) targets[col.key] = colWidths[col.key] || DEFAULT_COL_WIDTHS[col.key] || 100;
+    });
+    return targets;
+  }, [allColumnDefs, visibleCols, colWidths]);
+  const tableWrapRef = useRef(null);
+  const tableRef = useRef(null);
+  const tableMotion = useTableMotion({
+    wrapRef: tableWrapRef,
+    scrollRef: tableContainerRef,
+    tableRef,
+    widths: columnTargets,
+    fixedWidth: 36,
+    minTotal: 1300,
+  });
+
+  // Rows rise in one after another once a load finishes
+  const wasLoadingRef = useRef(loading);
+  useLayoutEffect(() => {
+    if (wasLoadingRef.current && !loading && sortedRenewals.length > 0) tableMotion.wave('enter');
+    wasLoadingRef.current = loading;
+  }, [loading, sortedRenewals.length, tableMotion]);
   const isAllEmailStopped = renewals.length > 0 && renewals.every(r => r.stop_email);
 
   return (
@@ -2107,6 +2210,24 @@ export default function RenewalsList() {
               icon={Filter}
               size="sm"
             />
+          </div>
+
+          {/* Row density: a sliding thumb, and the rows change height in a wave */}
+          <div
+            className="rmt-density"
+            role="radiogroup"
+            aria-label="Row density"
+            style={{ '--pos': isCompact ? 1 : 0 }}
+            onKeyDown={(e) => {
+              if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
+              e.preventDefault();
+              setDensity(!isCompact);
+              e.currentTarget.querySelectorAll('[role="radio"]')[isCompact ? 0 : 1].focus();
+            }}
+          >
+            <i className="rmt-density-thumb" aria-hidden="true" />
+            <button type="button" role="radio" aria-checked={!isCompact} tabIndex={isCompact ? -1 : 0} onClick={() => setDensity(false)}>Comfortable</button>
+            <button type="button" role="radio" aria-checked={isCompact} tabIndex={isCompact ? 0 : -1} onClick={() => setDensity(true)}>Compact</button>
           </div>
 
           {/* Column Visibility Popover */}
@@ -2441,7 +2562,7 @@ export default function RenewalsList() {
       </div>
 
       {/* Active Filter Chips Bar */}
-      {(search || statusFilter !== 'all' || clientFilter.length > 0 || serviceFilter.length > 0 || vendorFilter.length > 0 || dateRangeFilter.length > 0 || valueFilter.length > 0 || statusColFilter.length > 0 || renewedFilter.length > 0 || invoiceFilter.length > 0 || paymentFilter.length > 0) && (
+      {hasActiveFilters && (
         <div className="flex items-center justify-between gap-2 px-3.5 py-2 bg-brand-50/80 dark:bg-brand-950/40 border border-brand-200/80 dark:border-brand-800/50 rounded-xl mb-3 animate-in fade-in duration-150 shadow-sm">
           <div className="flex items-center gap-2 flex-wrap text-xs">
             <span className="font-bold text-brand-800 dark:text-brand-300 flex items-center gap-1">
@@ -2520,7 +2641,11 @@ export default function RenewalsList() {
 
       {/* Main Table Card */}
       <div className="card overflow-hidden mt-3 sm:mt-5">
-        <div 
+        <div ref={tableWrapRef} className="relative rmt-motion-wrap">
+        {/* Resize guide: a line across the table with the live width, and a dashed mark where the edge started */}
+        <div ref={tableMotion.ghostRef} className="rmt-guide-ghost" aria-hidden="true" />
+        <div ref={tableMotion.guideRef} className="rmt-guide" aria-hidden="true"><b ref={tableMotion.labelRef} /></div>
+        <div
           ref={tableContainerRef}
           onMouseDown={handleDragMouseDown}
           onMouseLeave={handleDragMouseLeave}
@@ -2528,40 +2653,40 @@ export default function RenewalsList() {
           onMouseMove={handleDragMouseMove}
           className={`overflow-auto max-h-[calc(100vh-210px)] relative select-none custom-scrollbar ${isDragDown ? 'cursor-grabbing' : 'cursor-grab'}`}
         >
-          <table style={{ minWidth: `${totalTableWidth}px` }} className="w-full text-left text-[11px] sm:text-xs table-fixed">
+          <table ref={tableRef} style={{ minWidth: `var(--rmt-total, ${totalTableWidth}px)` }} className="rmt-motion-table w-full text-left text-[11px] sm:text-xs table-fixed">
             <colgroup>
               <col style={{ width: '36px' }} />
-              {visibleCols.id && <col style={{ width: `${colWidths.id || 95}px` }} />}
-              {visibleCols.client && <col style={{ width: `${colWidths.client || 240}px` }} />}
-              {visibleCols.service && <col style={{ width: `${colWidths.service || 110}px` }} />}
-              {visibleCols.quotation && <col style={{ width: `${colWidths.quotation || 120}px` }} />}
-              {visibleCols.date && <col style={{ width: `${colWidths.date || 125}px` }} />}
-              {visibleCols.value && <col style={{ width: `${colWidths.value || 95}px` }} />}
-              {visibleCols.status && <col style={{ width: `${colWidths.status || 95}px` }} />}
-              {visibleCols.product && <col style={{ width: `${colWidths.product || 170}px` }} />}
-              {visibleCols.quantity && <col style={{ width: `${colWidths.quantity || 75}px` }} />}
-              {visibleCols.vendor && <col style={{ width: `${colWidths.vendor || 140}px` }} />}
-              {visibleCols.description && <col style={{ width: `${colWidths.description || 150}px` }} />}
-              {visibleCols.entity && <col style={{ width: `${colWidths.entity || 90}px` }} />}
-              {visibleCols.plan_period && <col style={{ width: `${colWidths.plan_period || 115}px` }} />}
-              {visibleCols.purchase_cost && <col style={{ width: `${colWidths.purchase_cost || 110}px` }} />}
-              {visibleCols.total_purchase_cost && <col style={{ width: `${colWidths.total_purchase_cost || 130}px` }} />}
-              {visibleCols.sales_cost && <col style={{ width: `${colWidths.sales_cost || 110}px` }} />}
-              {visibleCols.total_sales_cost && <col style={{ width: `${colWidths.total_sales_cost || 130}px` }} />}
-              {visibleCols.profit && <col style={{ width: `${colWidths.profit || 120}px` }} />}
-              {visibleCols.owner && <col style={{ width: `${colWidths.owner || 120}px` }} />}
-              {visibleCols.contact_number && <col style={{ width: `${colWidths.contact_number || 115}px` }} />}
-              {visibleCols.client_email && <col style={{ width: `${colWidths.client_email || 150}px` }} />}
-              {visibleCols.sales_email && <col style={{ width: `${colWidths.sales_email || 150}px` }} />}
-              {visibleCols.reference_id && <col style={{ width: `${colWidths.reference_id || 115}px` }} />}
-              {visibleCols.invoice_number && <col style={{ width: `${colWidths.invoice_number || 115}px` }} />}
-              {visibleCols.timeline && <col style={{ width: `${colWidths.timeline || 95}px` }} />}
-              {visibleCols.renewed && <col style={{ width: `${colWidths.renewed || 145}px` }} />}
-              {visibleCols.invoice && <col style={{ width: `${colWidths.invoice || 80}px` }} />}
-              {visibleCols.payment && <col style={{ width: `${colWidths.payment || 80}px` }} />}
-              {visibleCols.actions && <col style={{ width: `${colWidths.actions || 80}px` }} />}
-              {isAdmin && visibleCols.approvals && <col style={{ width: `${colWidths.approvals || 90}px` }} />}
-              {visibleCols.bal && <col style={{ width: `${colWidths.bal || 110}px` }} />}
+              {visibleCols.id && <col style={{ width: `var(--rmt-w-id, ${colWidths.id || 95}px)` }} />}
+              {visibleCols.client && <col style={{ width: `var(--rmt-w-client, ${colWidths.client || 240}px)` }} />}
+              {visibleCols.service && <col style={{ width: `var(--rmt-w-service, ${colWidths.service || 110}px)` }} />}
+              {visibleCols.quotation && <col style={{ width: `var(--rmt-w-quotation, ${colWidths.quotation || 120}px)` }} />}
+              {visibleCols.date && <col style={{ width: `var(--rmt-w-date, ${colWidths.date || 125}px)` }} />}
+              {visibleCols.value && <col style={{ width: `var(--rmt-w-value, ${colWidths.value || 95}px)` }} />}
+              {visibleCols.status && <col style={{ width: `var(--rmt-w-status, ${colWidths.status || 95}px)` }} />}
+              {visibleCols.product && <col style={{ width: `var(--rmt-w-product, ${colWidths.product || 170}px)` }} />}
+              {visibleCols.quantity && <col style={{ width: `var(--rmt-w-quantity, ${colWidths.quantity || 75}px)` }} />}
+              {visibleCols.vendor && <col style={{ width: `var(--rmt-w-vendor, ${colWidths.vendor || 140}px)` }} />}
+              {visibleCols.description && <col style={{ width: `var(--rmt-w-description, ${colWidths.description || 150}px)` }} />}
+              {visibleCols.entity && <col style={{ width: `var(--rmt-w-entity, ${colWidths.entity || 90}px)` }} />}
+              {visibleCols.plan_period && <col style={{ width: `var(--rmt-w-plan_period, ${colWidths.plan_period || 115}px)` }} />}
+              {visibleCols.purchase_cost && <col style={{ width: `var(--rmt-w-purchase_cost, ${colWidths.purchase_cost || 110}px)` }} />}
+              {visibleCols.total_purchase_cost && <col style={{ width: `var(--rmt-w-total_purchase_cost, ${colWidths.total_purchase_cost || 130}px)` }} />}
+              {visibleCols.sales_cost && <col style={{ width: `var(--rmt-w-sales_cost, ${colWidths.sales_cost || 110}px)` }} />}
+              {visibleCols.total_sales_cost && <col style={{ width: `var(--rmt-w-total_sales_cost, ${colWidths.total_sales_cost || 130}px)` }} />}
+              {visibleCols.profit && <col style={{ width: `var(--rmt-w-profit, ${colWidths.profit || 120}px)` }} />}
+              {visibleCols.owner && <col style={{ width: `var(--rmt-w-owner, ${colWidths.owner || 120}px)` }} />}
+              {visibleCols.contact_number && <col style={{ width: `var(--rmt-w-contact_number, ${colWidths.contact_number || 115}px)` }} />}
+              {visibleCols.client_email && <col style={{ width: `var(--rmt-w-client_email, ${colWidths.client_email || 150}px)` }} />}
+              {visibleCols.sales_email && <col style={{ width: `var(--rmt-w-sales_email, ${colWidths.sales_email || 150}px)` }} />}
+              {visibleCols.reference_id && <col style={{ width: `var(--rmt-w-reference_id, ${colWidths.reference_id || 115}px)` }} />}
+              {visibleCols.invoice_number && <col style={{ width: `var(--rmt-w-invoice_number, ${colWidths.invoice_number || 115}px)` }} />}
+              {visibleCols.timeline && <col style={{ width: `var(--rmt-w-timeline, ${colWidths.timeline || 95}px)` }} />}
+              {visibleCols.renewed && <col style={{ width: `var(--rmt-w-renewed, ${colWidths.renewed || 145}px)` }} />}
+              {visibleCols.invoice && <col style={{ width: `var(--rmt-w-invoice, ${colWidths.invoice || 80}px)` }} />}
+              {visibleCols.payment && <col style={{ width: `var(--rmt-w-payment, ${colWidths.payment || 80}px)` }} />}
+              {visibleCols.actions && <col style={{ width: `var(--rmt-w-actions, ${colWidths.actions || 80}px)` }} />}
+              {isAdmin && visibleCols.approvals && <col style={{ width: `var(--rmt-w-approvals, ${colWidths.approvals || 90}px)` }} />}
+              {visibleCols.bal && <col style={{ width: `var(--rmt-w-bal, ${colWidths.bal || 110}px)` }} />}
             </colgroup>
             <thead className="sticky top-0 z-20 backdrop-blur-md bg-slate-100/95 dark:bg-slate-950/95 text-slate-700 dark:text-slate-300 font-semibold border-b border-black/10 dark:border-white/10 shadow-sm">
               <tr>
@@ -2588,7 +2713,7 @@ export default function RenewalsList() {
                 {/* Unique ID */}
                 {visibleCols.id && (
                   <th 
-                    style={{ width: `${colWidths.id || 95}px`, minWidth: `${colWidths.id || 95}px` }} 
+                    style={{ width: `var(--rmt-w-id, ${colWidths.id || 95}px)`, minWidth: `var(--rmt-w-id, ${colWidths.id || 95}px)` }} 
                     className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold border-r border-surface-200/50 dark:border-surface-700/50 group select-none`}
                   >
                     <div className="flex items-center gap-1 h-5">
@@ -2597,14 +2722,14 @@ export default function RenewalsList() {
                         {sortCol === 'unique_id' ? (sortDir === 'asc' ? <ArrowUp className="w-3 h-3 text-brand-600" /> : <ArrowDown className="w-3 h-3 text-brand-600" />) : null}
                       </button>
                     </div>
-                    <div onMouseDown={(e) => handleResizeMouseDown('id', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                    <div onMouseDown={(e) => handleResizeMouseDown('id', e)} onDoubleClick={(e) => handleResizeDoubleClick('id', e)} className="rmt-col-grip" title="Drag to resize · double-click to fit" aria-hidden="true" />
                   </th>
                 )}
 
                 {/* Client Info */}
                 {visibleCols.client && (
                   <th 
-                    style={{ width: `${colWidths.client || 240}px`, minWidth: `${colWidths.client || 200}px` }} 
+                    style={{ width: `var(--rmt-w-client, ${colWidths.client || 240}px)`, minWidth: `var(--rmt-w-client, ${colWidths.client || 200}px)` }} 
                     className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold border-r border-surface-200/50 dark:border-surface-700/50 group select-none`}
                   >
                     <div className="flex items-center gap-1 h-5">
@@ -2624,14 +2749,14 @@ export default function RenewalsList() {
                         setPage={setPage} 
                       />
                     </div>
-                    <div onMouseDown={(e) => handleResizeMouseDown('client', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                    <div onMouseDown={(e) => handleResizeMouseDown('client', e)} onDoubleClick={(e) => handleResizeDoubleClick('client', e)} className="rmt-col-grip" title="Drag to resize · double-click to fit" aria-hidden="true" />
                   </th>
                 )}
 
                 {/* Service */}
                 {visibleCols.service && (
                   <th 
-                    style={{ width: `${colWidths.service || 120}px`, minWidth: `${colWidths.service || 120}px` }} 
+                    style={{ width: `var(--rmt-w-service, ${colWidths.service || 120}px)`, minWidth: `var(--rmt-w-service, ${colWidths.service || 120}px)` }} 
                     className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold border-r border-surface-200/50 dark:border-surface-700/50 group select-none`}
                   >
                     <div className="flex items-center gap-1 h-5">
@@ -2653,14 +2778,14 @@ export default function RenewalsList() {
                         title="Services"
                       />
                     </div>
-                    <div onMouseDown={(e) => handleResizeMouseDown('service', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                    <div onMouseDown={(e) => handleResizeMouseDown('service', e)} onDoubleClick={(e) => handleResizeDoubleClick('service', e)} className="rmt-col-grip" title="Drag to resize · double-click to fit" aria-hidden="true" />
                   </th>
                 )}
 
                 {/* Quotation Number */}
                 {visibleCols.quotation && (
                   <th 
-                    style={{ width: `${colWidths.quotation || 130}px`, minWidth: `${colWidths.quotation || 130}px` }} 
+                    style={{ width: `var(--rmt-w-quotation, ${colWidths.quotation || 130}px)`, minWidth: `var(--rmt-w-quotation, ${colWidths.quotation || 130}px)` }} 
                     className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold border-r border-surface-200/50 dark:border-surface-700/50 group select-none`}
                   >
                     <div className="flex items-center gap-1 h-5">
@@ -2669,14 +2794,14 @@ export default function RenewalsList() {
                         {sortCol === 'quotation_number' ? (sortDir === 'asc' ? <ArrowUp className="w-3 h-3 text-brand-600" /> : <ArrowDown className="w-3 h-3 text-brand-600" />) : null}
                       </button>
                     </div>
-                    <div onMouseDown={(e) => handleResizeMouseDown('quotation', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                    <div onMouseDown={(e) => handleResizeMouseDown('quotation', e)} onDoubleClick={(e) => handleResizeDoubleClick('quotation', e)} className="rmt-col-grip" title="Drag to resize · double-click to fit" aria-hidden="true" />
                   </th>
                 )}
 
                 {/* Renewal Date */}
                 {visibleCols.date && (
                   <th 
-                    style={{ width: `${colWidths.date || 130}px`, minWidth: `${colWidths.date || 130}px` }} 
+                    style={{ width: `var(--rmt-w-date, ${colWidths.date || 130}px)`, minWidth: `var(--rmt-w-date, ${colWidths.date || 130}px)` }} 
                     className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold border-r border-surface-200/50 dark:border-surface-700/50 group select-none`}
                   >
                     <div className="flex items-center gap-1 h-5">
@@ -2698,14 +2823,14 @@ export default function RenewalsList() {
                         title="Dates"
                       />
                     </div>
-                    <div onMouseDown={(e) => handleResizeMouseDown('date', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                    <div onMouseDown={(e) => handleResizeMouseDown('date', e)} onDoubleClick={(e) => handleResizeDoubleClick('date', e)} className="rmt-col-grip" title="Drag to resize · double-click to fit" aria-hidden="true" />
                   </th>
                 )}
 
                 {/* Value */}
                 {visibleCols.value && (
                   <th 
-                    style={{ width: `${colWidths.value || 100}px`, minWidth: `${colWidths.value || 100}px` }} 
+                    style={{ width: `var(--rmt-w-value, ${colWidths.value || 100}px)`, minWidth: `var(--rmt-w-value, ${colWidths.value || 100}px)` }} 
                     className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold border-r border-surface-200/50 dark:border-surface-700/50 group select-none`}
                   >
                     <div className="flex items-center gap-1 h-5">
@@ -2727,14 +2852,14 @@ export default function RenewalsList() {
                         title="Values"
                       />
                     </div>
-                    <div onMouseDown={(e) => handleResizeMouseDown('value', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                    <div onMouseDown={(e) => handleResizeMouseDown('value', e)} onDoubleClick={(e) => handleResizeDoubleClick('value', e)} className="rmt-col-grip" title="Drag to resize · double-click to fit" aria-hidden="true" />
                   </th>
                 )}
 
                 {/* Status */}
                 {visibleCols.status && (
                   <th 
-                    style={{ width: `${colWidths.status || 100}px`, minWidth: `${colWidths.status || 100}px` }} 
+                    style={{ width: `var(--rmt-w-status, ${colWidths.status || 100}px)`, minWidth: `var(--rmt-w-status, ${colWidths.status || 100}px)` }} 
                     className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold text-center border-r border-surface-200/50 dark:border-surface-700/50 group select-none`}
                   >
                     <div className="flex items-center justify-center gap-1 h-5">
@@ -2756,14 +2881,14 @@ export default function RenewalsList() {
                         title="Statuses"
                       />
                     </div>
-                    <div onMouseDown={(e) => handleResizeMouseDown('status', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                    <div onMouseDown={(e) => handleResizeMouseDown('status', e)} onDoubleClick={(e) => handleResizeDoubleClick('status', e)} className="rmt-col-grip" title="Drag to resize · double-click to fit" aria-hidden="true" />
                   </th>
                 )}
 
                 {/* Product */}
                 {visibleCols.product && (
                   <th 
-                    style={{ width: `${colWidths.product || 170}px`, minWidth: `${colWidths.product || 170}px` }} 
+                    style={{ width: `var(--rmt-w-product, ${colWidths.product || 170}px)`, minWidth: `var(--rmt-w-product, ${colWidths.product || 170}px)` }} 
                     className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold border-r border-surface-200/50 dark:border-surface-700/50 group select-none`}
                   >
                     <div className="flex items-center gap-1 h-5">
@@ -2772,14 +2897,14 @@ export default function RenewalsList() {
                         {sortCol === 'product' ? (sortDir === 'asc' ? <ArrowUp className="w-3 h-3 text-brand-600" /> : <ArrowDown className="w-3 h-3 text-brand-600" />) : null}
                       </button>
                     </div>
-                    <div onMouseDown={(e) => handleResizeMouseDown('product', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                    <div onMouseDown={(e) => handleResizeMouseDown('product', e)} onDoubleClick={(e) => handleResizeDoubleClick('product', e)} className="rmt-col-grip" title="Drag to resize · double-click to fit" aria-hidden="true" />
                   </th>
                 )}
 
                 {/* Quantity */}
                 {visibleCols.quantity && (
                   <th 
-                    style={{ width: `${colWidths.quantity || 75}px`, minWidth: `${colWidths.quantity || 75}px` }} 
+                    style={{ width: `var(--rmt-w-quantity, ${colWidths.quantity || 75}px)`, minWidth: `var(--rmt-w-quantity, ${colWidths.quantity || 75}px)` }} 
                     className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold text-center border-r border-surface-200/50 dark:border-surface-700/50 group select-none`}
                   >
                     <div className="flex items-center justify-center gap-1 h-5">
@@ -2788,14 +2913,14 @@ export default function RenewalsList() {
                         {sortCol === 'quantity' ? (sortDir === 'asc' ? <ArrowUp className="w-3 h-3 text-brand-600" /> : <ArrowDown className="w-3 h-3 text-brand-600" />) : null}
                       </button>
                     </div>
-                    <div onMouseDown={(e) => handleResizeMouseDown('quantity', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                    <div onMouseDown={(e) => handleResizeMouseDown('quantity', e)} onDoubleClick={(e) => handleResizeDoubleClick('quantity', e)} className="rmt-col-grip" title="Drag to resize · double-click to fit" aria-hidden="true" />
                   </th>
                 )}
 
                 {/* Vendor */}
                 {visibleCols.vendor && (
                   <th 
-                    style={{ width: `${colWidths.vendor || 140}px`, minWidth: `${colWidths.vendor || 140}px` }} 
+                    style={{ width: `var(--rmt-w-vendor, ${colWidths.vendor || 140}px)`, minWidth: `var(--rmt-w-vendor, ${colWidths.vendor || 140}px)` }} 
                     className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold border-r border-surface-200/50 dark:border-surface-700/50 group select-none`}
                   >
                     <div className="flex items-center gap-1 h-5">
@@ -2817,14 +2942,14 @@ export default function RenewalsList() {
                         title="Vendors"
                       />
                     </div>
-                    <div onMouseDown={(e) => handleResizeMouseDown('vendor', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                    <div onMouseDown={(e) => handleResizeMouseDown('vendor', e)} onDoubleClick={(e) => handleResizeDoubleClick('vendor', e)} className="rmt-col-grip" title="Drag to resize · double-click to fit" aria-hidden="true" />
                   </th>
                 )}
 
                 {/* Description */}
                 {visibleCols.description && (
                   <th 
-                    style={{ width: `${colWidths.description || 150}px`, minWidth: `${colWidths.description || 150}px` }} 
+                    style={{ width: `var(--rmt-w-description, ${colWidths.description || 150}px)`, minWidth: `var(--rmt-w-description, ${colWidths.description || 150}px)` }} 
                     className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold border-r border-surface-200/50 dark:border-surface-700/50 group select-none`}
                   >
                     <div className="flex items-center gap-1 h-5">
@@ -2833,14 +2958,14 @@ export default function RenewalsList() {
                         {sortCol === 'description' ? (sortDir === 'asc' ? <ArrowUp className="w-3 h-3 text-brand-600" /> : <ArrowDown className="w-3 h-3 text-brand-600" />) : null}
                       </button>
                     </div>
-                    <div onMouseDown={(e) => handleResizeMouseDown('description', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                    <div onMouseDown={(e) => handleResizeMouseDown('description', e)} onDoubleClick={(e) => handleResizeDoubleClick('description', e)} className="rmt-col-grip" title="Drag to resize · double-click to fit" aria-hidden="true" />
                   </th>
                 )}
 
                 {/* Entity */}
                 {visibleCols.entity && (
                   <th 
-                    style={{ width: `${colWidths.entity || 90}px`, minWidth: `${colWidths.entity || 90}px` }} 
+                    style={{ width: `var(--rmt-w-entity, ${colWidths.entity || 90}px)`, minWidth: `var(--rmt-w-entity, ${colWidths.entity || 90}px)` }} 
                     className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold text-center border-r border-surface-200/50 dark:border-surface-700/50 group select-none`}
                   >
                     <div className="flex items-center justify-center gap-1 h-5">
@@ -2849,14 +2974,14 @@ export default function RenewalsList() {
                         {sortCol === 'entity' ? (sortDir === 'asc' ? <ArrowUp className="w-3 h-3 text-brand-600" /> : <ArrowDown className="w-3 h-3 text-brand-600" />) : null}
                       </button>
                     </div>
-                    <div onMouseDown={(e) => handleResizeMouseDown('entity', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                    <div onMouseDown={(e) => handleResizeMouseDown('entity', e)} onDoubleClick={(e) => handleResizeDoubleClick('entity', e)} className="rmt-col-grip" title="Drag to resize · double-click to fit" aria-hidden="true" />
                   </th>
                 )}
 
                 {/* Plan Period */}
                 {visibleCols.plan_period && (
                   <th 
-                    style={{ width: `${colWidths.plan_period || 115}px`, minWidth: `${colWidths.plan_period || 115}px` }} 
+                    style={{ width: `var(--rmt-w-plan_period, ${colWidths.plan_period || 115}px)`, minWidth: `var(--rmt-w-plan_period, ${colWidths.plan_period || 115}px)` }} 
                     className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold border-r border-surface-200/50 dark:border-surface-700/50 group select-none`}
                   >
                     <div className="flex items-center gap-1 h-5">
@@ -2865,14 +2990,14 @@ export default function RenewalsList() {
                         {sortCol === 'plan_period' ? (sortDir === 'asc' ? <ArrowUp className="w-3 h-3 text-brand-600" /> : <ArrowDown className="w-3 h-3 text-brand-600" />) : null}
                       </button>
                     </div>
-                    <div onMouseDown={(e) => handleResizeMouseDown('plan_period', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                    <div onMouseDown={(e) => handleResizeMouseDown('plan_period', e)} onDoubleClick={(e) => handleResizeDoubleClick('plan_period', e)} className="rmt-col-grip" title="Drag to resize · double-click to fit" aria-hidden="true" />
                   </th>
                 )}
 
                 {/* Purchase Cost */}
                 {visibleCols.purchase_cost && (
                   <th 
-                    style={{ width: `${colWidths.purchase_cost || 110}px`, minWidth: `${colWidths.purchase_cost || 110}px` }} 
+                    style={{ width: `var(--rmt-w-purchase_cost, ${colWidths.purchase_cost || 110}px)`, minWidth: `var(--rmt-w-purchase_cost, ${colWidths.purchase_cost || 110}px)` }} 
                     className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold text-right border-r border-surface-200/50 dark:border-surface-700/50 group select-none`}
                   >
                     <div className="flex items-center justify-end gap-1 h-5">
@@ -2881,14 +3006,14 @@ export default function RenewalsList() {
                         {sortCol === 'purchase_cost' ? (sortDir === 'asc' ? <ArrowUp className="w-3 h-3 text-brand-600" /> : <ArrowDown className="w-3 h-3 text-brand-600" />) : null}
                       </button>
                     </div>
-                    <div onMouseDown={(e) => handleResizeMouseDown('purchase_cost', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                    <div onMouseDown={(e) => handleResizeMouseDown('purchase_cost', e)} onDoubleClick={(e) => handleResizeDoubleClick('purchase_cost', e)} className="rmt-col-grip" title="Drag to resize · double-click to fit" aria-hidden="true" />
                   </th>
                 )}
 
                 {/* Total Purchase Cost */}
                 {visibleCols.total_purchase_cost && (
                   <th 
-                    style={{ width: `${colWidths.total_purchase_cost || 130}px`, minWidth: `${colWidths.total_purchase_cost || 130}px` }} 
+                    style={{ width: `var(--rmt-w-total_purchase_cost, ${colWidths.total_purchase_cost || 130}px)`, minWidth: `var(--rmt-w-total_purchase_cost, ${colWidths.total_purchase_cost || 130}px)` }} 
                     className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold text-right border-r border-surface-200/50 dark:border-surface-700/50 group select-none`}
                   >
                     <div className="flex items-center justify-end gap-1 h-5">
@@ -2897,14 +3022,14 @@ export default function RenewalsList() {
                         {sortCol === 'total_purchase_cost' ? (sortDir === 'asc' ? <ArrowUp className="w-3 h-3 text-brand-600" /> : <ArrowDown className="w-3 h-3 text-brand-600" />) : null}
                       </button>
                     </div>
-                    <div onMouseDown={(e) => handleResizeMouseDown('total_purchase_cost', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                    <div onMouseDown={(e) => handleResizeMouseDown('total_purchase_cost', e)} onDoubleClick={(e) => handleResizeDoubleClick('total_purchase_cost', e)} className="rmt-col-grip" title="Drag to resize · double-click to fit" aria-hidden="true" />
                   </th>
                 )}
 
                 {/* Sales Cost */}
                 {visibleCols.sales_cost && (
                   <th 
-                    style={{ width: `${colWidths.sales_cost || 110}px`, minWidth: `${colWidths.sales_cost || 110}px` }} 
+                    style={{ width: `var(--rmt-w-sales_cost, ${colWidths.sales_cost || 110}px)`, minWidth: `var(--rmt-w-sales_cost, ${colWidths.sales_cost || 110}px)` }} 
                     className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold text-right border-r border-surface-200/50 dark:border-surface-700/50 group select-none`}
                   >
                     <div className="flex items-center justify-end gap-1 h-5">
@@ -2913,14 +3038,14 @@ export default function RenewalsList() {
                         {sortCol === 'sales_cost' ? (sortDir === 'asc' ? <ArrowUp className="w-3 h-3 text-brand-600" /> : <ArrowDown className="w-3 h-3 text-brand-600" />) : null}
                       </button>
                     </div>
-                    <div onMouseDown={(e) => handleResizeMouseDown('sales_cost', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                    <div onMouseDown={(e) => handleResizeMouseDown('sales_cost', e)} onDoubleClick={(e) => handleResizeDoubleClick('sales_cost', e)} className="rmt-col-grip" title="Drag to resize · double-click to fit" aria-hidden="true" />
                   </th>
                 )}
 
                 {/* Total Sales Cost */}
                 {visibleCols.total_sales_cost && (
                   <th 
-                    style={{ width: `${colWidths.total_sales_cost || 130}px`, minWidth: `${colWidths.total_sales_cost || 130}px` }} 
+                    style={{ width: `var(--rmt-w-total_sales_cost, ${colWidths.total_sales_cost || 130}px)`, minWidth: `var(--rmt-w-total_sales_cost, ${colWidths.total_sales_cost || 130}px)` }} 
                     className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold text-right border-r border-surface-200/50 dark:border-surface-700/50 group select-none`}
                   >
                     <div className="flex items-center justify-end gap-1 h-5">
@@ -2929,14 +3054,14 @@ export default function RenewalsList() {
                         {sortCol === 'total_sales_cost' ? (sortDir === 'asc' ? <ArrowUp className="w-3 h-3 text-brand-600" /> : <ArrowDown className="w-3 h-3 text-brand-600" />) : null}
                       </button>
                     </div>
-                    <div onMouseDown={(e) => handleResizeMouseDown('total_sales_cost', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                    <div onMouseDown={(e) => handleResizeMouseDown('total_sales_cost', e)} onDoubleClick={(e) => handleResizeDoubleClick('total_sales_cost', e)} className="rmt-col-grip" title="Drag to resize · double-click to fit" aria-hidden="true" />
                   </th>
                 )}
 
                 {/* Estimated Profit */}
                 {visibleCols.profit && (
                   <th 
-                    style={{ width: `${colWidths.profit || 120}px`, minWidth: `${colWidths.profit || 120}px` }} 
+                    style={{ width: `var(--rmt-w-profit, ${colWidths.profit || 120}px)`, minWidth: `var(--rmt-w-profit, ${colWidths.profit || 120}px)` }} 
                     className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold text-right border-r border-surface-200/50 dark:border-surface-700/50 group select-none`}
                   >
                     <div className="flex items-center justify-end gap-1 h-5">
@@ -2945,14 +3070,14 @@ export default function RenewalsList() {
                         {sortCol === 'profit' ? (sortDir === 'asc' ? <ArrowUp className="w-3 h-3 text-brand-600" /> : <ArrowDown className="w-3 h-3 text-brand-600" />) : null}
                       </button>
                     </div>
-                    <div onMouseDown={(e) => handleResizeMouseDown('profit', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                    <div onMouseDown={(e) => handleResizeMouseDown('profit', e)} onDoubleClick={(e) => handleResizeDoubleClick('profit', e)} className="rmt-col-grip" title="Drag to resize · double-click to fit" aria-hidden="true" />
                   </th>
                 )}
 
                 {/* Contact Person */}
                 {visibleCols.owner && (
                   <th 
-                    style={{ width: `${colWidths.owner || 120}px`, minWidth: `${colWidths.owner || 120}px` }} 
+                    style={{ width: `var(--rmt-w-owner, ${colWidths.owner || 120}px)`, minWidth: `var(--rmt-w-owner, ${colWidths.owner || 120}px)` }} 
                     className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold border-r border-surface-200/50 dark:border-surface-700/50 group select-none`}
                   >
                     <div className="flex items-center gap-1 h-5">
@@ -2961,14 +3086,14 @@ export default function RenewalsList() {
                         {sortCol === 'owner' ? (sortDir === 'asc' ? <ArrowUp className="w-3 h-3 text-brand-600" /> : <ArrowDown className="w-3 h-3 text-brand-600" />) : null}
                       </button>
                     </div>
-                    <div onMouseDown={(e) => handleResizeMouseDown('owner', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                    <div onMouseDown={(e) => handleResizeMouseDown('owner', e)} onDoubleClick={(e) => handleResizeDoubleClick('owner', e)} className="rmt-col-grip" title="Drag to resize · double-click to fit" aria-hidden="true" />
                   </th>
                 )}
 
                 {/* Phone */}
                 {visibleCols.contact_number && (
                   <th 
-                    style={{ width: `${colWidths.contact_number || 115}px`, minWidth: `${colWidths.contact_number || 115}px` }} 
+                    style={{ width: `var(--rmt-w-contact_number, ${colWidths.contact_number || 115}px)`, minWidth: `var(--rmt-w-contact_number, ${colWidths.contact_number || 115}px)` }} 
                     className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold border-r border-surface-200/50 dark:border-surface-700/50 group select-none`}
                   >
                     <div className="flex items-center gap-1 h-5">
@@ -2977,14 +3102,14 @@ export default function RenewalsList() {
                         {sortCol === 'contact_number' ? (sortDir === 'asc' ? <ArrowUp className="w-3 h-3 text-brand-600" /> : <ArrowDown className="w-3 h-3 text-brand-600" />) : null}
                       </button>
                     </div>
-                    <div onMouseDown={(e) => handleResizeMouseDown('contact_number', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                    <div onMouseDown={(e) => handleResizeMouseDown('contact_number', e)} onDoubleClick={(e) => handleResizeDoubleClick('contact_number', e)} className="rmt-col-grip" title="Drag to resize · double-click to fit" aria-hidden="true" />
                   </th>
                 )}
 
                 {/* Client Email */}
                 {visibleCols.client_email && (
                   <th 
-                    style={{ width: `${colWidths.client_email || 150}px`, minWidth: `${colWidths.client_email || 150}px` }} 
+                    style={{ width: `var(--rmt-w-client_email, ${colWidths.client_email || 150}px)`, minWidth: `var(--rmt-w-client_email, ${colWidths.client_email || 150}px)` }} 
                     className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold border-r border-surface-200/50 dark:border-surface-700/50 group select-none`}
                   >
                     <div className="flex items-center gap-1 h-5">
@@ -2993,14 +3118,14 @@ export default function RenewalsList() {
                         {sortCol === 'client_email' ? (sortDir === 'asc' ? <ArrowUp className="w-3 h-3 text-brand-600" /> : <ArrowDown className="w-3 h-3 text-brand-600" />) : null}
                       </button>
                     </div>
-                    <div onMouseDown={(e) => handleResizeMouseDown('client_email', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                    <div onMouseDown={(e) => handleResizeMouseDown('client_email', e)} onDoubleClick={(e) => handleResizeDoubleClick('client_email', e)} className="rmt-col-grip" title="Drag to resize · double-click to fit" aria-hidden="true" />
                   </th>
                 )}
 
                 {/* Secondary Email */}
                 {visibleCols.sales_email && (
                   <th 
-                    style={{ width: `${colWidths.sales_email || 150}px`, minWidth: `${colWidths.sales_email || 150}px` }} 
+                    style={{ width: `var(--rmt-w-sales_email, ${colWidths.sales_email || 150}px)`, minWidth: `var(--rmt-w-sales_email, ${colWidths.sales_email || 150}px)` }} 
                     className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold border-r border-surface-200/50 dark:border-surface-700/50 group select-none`}
                   >
                     <div className="flex items-center gap-1 h-5">
@@ -3009,14 +3134,14 @@ export default function RenewalsList() {
                         {sortCol === 'sales_email' ? (sortDir === 'asc' ? <ArrowUp className="w-3 h-3 text-brand-600" /> : <ArrowDown className="w-3 h-3 text-brand-600" />) : null}
                       </button>
                     </div>
-                    <div onMouseDown={(e) => handleResizeMouseDown('sales_email', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                    <div onMouseDown={(e) => handleResizeMouseDown('sales_email', e)} onDoubleClick={(e) => handleResizeDoubleClick('sales_email', e)} className="rmt-col-grip" title="Drag to resize · double-click to fit" aria-hidden="true" />
                   </th>
                 )}
 
                 {/* Reference ID */}
                 {visibleCols.reference_id && (
                   <th 
-                    style={{ width: `${colWidths.reference_id || 115}px`, minWidth: `${colWidths.reference_id || 115}px` }} 
+                    style={{ width: `var(--rmt-w-reference_id, ${colWidths.reference_id || 115}px)`, minWidth: `var(--rmt-w-reference_id, ${colWidths.reference_id || 115}px)` }} 
                     className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold border-r border-surface-200/50 dark:border-surface-700/50 group select-none`}
                   >
                     <div className="flex items-center gap-1 h-5">
@@ -3025,14 +3150,14 @@ export default function RenewalsList() {
                         {sortCol === 'reference_id' ? (sortDir === 'asc' ? <ArrowUp className="w-3 h-3 text-brand-600" /> : <ArrowDown className="w-3 h-3 text-brand-600" />) : null}
                       </button>
                     </div>
-                    <div onMouseDown={(e) => handleResizeMouseDown('reference_id', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                    <div onMouseDown={(e) => handleResizeMouseDown('reference_id', e)} onDoubleClick={(e) => handleResizeDoubleClick('reference_id', e)} className="rmt-col-grip" title="Drag to resize · double-click to fit" aria-hidden="true" />
                   </th>
                 )}
 
                 {/* Invoice No */}
                 {visibleCols.invoice_number && (
                   <th 
-                    style={{ width: `${colWidths.invoice_number || 115}px`, minWidth: `${colWidths.invoice_number || 115}px` }} 
+                    style={{ width: `var(--rmt-w-invoice_number, ${colWidths.invoice_number || 115}px)`, minWidth: `var(--rmt-w-invoice_number, ${colWidths.invoice_number || 115}px)` }} 
                     className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold border-r border-surface-200/50 dark:border-surface-700/50 group select-none`}
                   >
                     <div className="flex items-center gap-1 h-5">
@@ -3041,25 +3166,25 @@ export default function RenewalsList() {
                         {sortCol === 'invoice_number' ? (sortDir === 'asc' ? <ArrowUp className="w-3 h-3 text-brand-600" /> : <ArrowDown className="w-3 h-3 text-brand-600" />) : null}
                       </button>
                     </div>
-                    <div onMouseDown={(e) => handleResizeMouseDown('invoice_number', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                    <div onMouseDown={(e) => handleResizeMouseDown('invoice_number', e)} onDoubleClick={(e) => handleResizeDoubleClick('invoice_number', e)} className="rmt-col-grip" title="Drag to resize · double-click to fit" aria-hidden="true" />
                   </th>
                 )}
 
                 {/* Timeline */}
                 {visibleCols.timeline && (
                   <th 
-                    style={{ width: `${colWidths.timeline || 100}px`, minWidth: `${colWidths.timeline || 100}px` }} 
+                    style={{ width: `var(--rmt-w-timeline, ${colWidths.timeline || 100}px)`, minWidth: `var(--rmt-w-timeline, ${colWidths.timeline || 100}px)` }} 
                     className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold text-center border-r border-surface-200/50 dark:border-surface-700/50 select-none`}
                   >
                     <div className="flex items-center justify-center h-5 whitespace-nowrap">Timeline</div>
-                    <div onMouseDown={(e) => handleResizeMouseDown('timeline', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                    <div onMouseDown={(e) => handleResizeMouseDown('timeline', e)} onDoubleClick={(e) => handleResizeDoubleClick('timeline', e)} className="rmt-col-grip" title="Drag to resize · double-click to fit" aria-hidden="true" />
                   </th>
                 )}
 
                 {/* Confirmation / Renewed */}
                 {visibleCols.renewed && (
                   <th 
-                    style={{ width: `${colWidths.renewed || 155}px`, minWidth: `${colWidths.renewed || 155}px` }} 
+                    style={{ width: `var(--rmt-w-renewed, ${colWidths.renewed || 155}px)`, minWidth: `var(--rmt-w-renewed, ${colWidths.renewed || 155}px)` }} 
                     className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold text-center border-r border-surface-200/50 dark:border-surface-700/50 group select-none`}
                   >
                     <div className="flex items-center justify-center gap-1 h-5">
@@ -3081,14 +3206,14 @@ export default function RenewalsList() {
                         title="Confirmations"
                       />
                     </div>
-                    <div onMouseDown={(e) => handleResizeMouseDown('renewed', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                    <div onMouseDown={(e) => handleResizeMouseDown('renewed', e)} onDoubleClick={(e) => handleResizeDoubleClick('renewed', e)} className="rmt-col-grip" title="Drag to resize · double-click to fit" aria-hidden="true" />
                   </th>
                 )}
 
                 {/* Invoice */}
                 {visibleCols.invoice && (
                   <th 
-                    style={{ width: `${colWidths.invoice || 95}px`, minWidth: `${colWidths.invoice || 95}px` }} 
+                    style={{ width: `var(--rmt-w-invoice, ${colWidths.invoice || 95}px)`, minWidth: `var(--rmt-w-invoice, ${colWidths.invoice || 95}px)` }} 
                     className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold text-center border-r border-surface-200/50 dark:border-surface-700/50 group select-none`}
                   >
                     <div className="flex items-center justify-center gap-1 h-5">
@@ -3110,14 +3235,14 @@ export default function RenewalsList() {
                         title="Invoices"
                       />
                     </div>
-                    <div onMouseDown={(e) => handleResizeMouseDown('invoice', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                    <div onMouseDown={(e) => handleResizeMouseDown('invoice', e)} onDoubleClick={(e) => handleResizeDoubleClick('invoice', e)} className="rmt-col-grip" title="Drag to resize · double-click to fit" aria-hidden="true" />
                   </th>
                 )}
 
                 {/* Payment */}
                 {visibleCols.payment && (
                   <th 
-                    style={{ width: `${colWidths.payment || 95}px`, minWidth: `${colWidths.payment || 95}px` }} 
+                    style={{ width: `var(--rmt-w-payment, ${colWidths.payment || 95}px)`, minWidth: `var(--rmt-w-payment, ${colWidths.payment || 95}px)` }} 
                     className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold text-center border-r border-surface-200/50 dark:border-surface-700/50 group select-none`}
                   >
                     <div className="flex items-center justify-center gap-1 h-5">
@@ -3139,62 +3264,90 @@ export default function RenewalsList() {
                         title="Payments"
                       />
                     </div>
-                    <div onMouseDown={(e) => handleResizeMouseDown('payment', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                    <div onMouseDown={(e) => handleResizeMouseDown('payment', e)} onDoubleClick={(e) => handleResizeDoubleClick('payment', e)} className="rmt-col-grip" title="Drag to resize · double-click to fit" aria-hidden="true" />
                   </th>
                 )}
 
                 {/* Actions */}
                 {visibleCols.actions && (
                   <th 
-                    style={{ width: `${colWidths.actions || 85}px`, minWidth: `${colWidths.actions || 85}px` }} 
+                    style={{ width: `var(--rmt-w-actions, ${colWidths.actions || 85}px)`, minWidth: `var(--rmt-w-actions, ${colWidths.actions || 85}px)` }} 
                     className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold text-center border-r border-surface-200/50 dark:border-surface-700/50 select-none`}
                   >
                     <div className="flex items-center justify-center h-5 whitespace-nowrap">Actions</div>
-                    <div onMouseDown={(e) => handleResizeMouseDown('actions', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                    <div onMouseDown={(e) => handleResizeMouseDown('actions', e)} onDoubleClick={(e) => handleResizeDoubleClick('actions', e)} className="rmt-col-grip" title="Drag to resize · double-click to fit" aria-hidden="true" />
                   </th>
                 )}
 
                 {/* Approvals (Admin) */}
                 {isAdmin && visibleCols.approvals && (
                   <th 
-                    style={{ width: `${colWidths.approvals || 95}px`, minWidth: `${colWidths.approvals || 95}px` }} 
+                    style={{ width: `var(--rmt-w-approvals, ${colWidths.approvals || 95}px)`, minWidth: `var(--rmt-w-approvals, ${colWidths.approvals || 95}px)` }} 
                     className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold text-center border-r border-surface-200/50 dark:border-surface-700/50 select-none`}
                   >
                     <div className="flex items-center justify-center h-5 whitespace-nowrap">Approvals</div>
-                    <div onMouseDown={(e) => handleResizeMouseDown('approvals', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                    <div onMouseDown={(e) => handleResizeMouseDown('approvals', e)} onDoubleClick={(e) => handleResizeDoubleClick('approvals', e)} className="rmt-col-grip" title="Drag to resize · double-click to fit" aria-hidden="true" />
                   </th>
                 )}
 
                 {/* Invoice / Bal */}
                 {visibleCols.bal && (
                   <th 
-                    style={{ width: `${colWidths.bal || 115}px`, minWidth: `${colWidths.bal || 115}px` }} 
+                    style={{ width: `var(--rmt-w-bal, ${colWidths.bal || 115}px)`, minWidth: `var(--rmt-w-bal, ${colWidths.bal || 115}px)` }} 
                     className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold text-right select-none`}
                   >
                     <div className="flex items-center justify-end h-5 whitespace-nowrap">Invoice / Bal</div>
-                    <div onMouseDown={(e) => handleResizeMouseDown('bal', e)} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-brand-500/80 z-30" />
+                    <div onMouseDown={(e) => handleResizeMouseDown('bal', e)} onDoubleClick={(e) => handleResizeDoubleClick('bal', e)} className="rmt-col-grip" title="Drag to resize · double-click to fit" aria-hidden="true" />
                   </th>
                 )}
               </tr>
             </thead>
-            <tbody className="divide-y divide-surface-200 dark:divide-surface-700">
+            <tbody className="divide-y divide-surface-200 dark:divide-surface-700" aria-busy={loading || undefined}>
               {loading ? (
+                // Skeleton rows that shimmer in a staggered wave until the records arrive
+                Array.from({ length: 8 }, (_, r) => (
+                  <tr key={`skeleton-${r}`} className="rmt-skeleton-row" style={{ '--i': r }}>
+                    {Array.from({ length: totalCols }, (__, c) => (
+                      <td key={c} className={`px-2 ${isCompact ? 'py-2' : 'py-3'}`}>
+                        {r === 0 && c === 0 && <span className="sr-only" role="status">Loading records...</span>}
+                        <span className="rmt-skel" style={{ width: c === 0 ? '14px' : `${40 + ((r * 7 + c * 13) % 50)}%` }} />
+                      </td>
+                    ))}
+                  </tr>
+                ))
+              ) : loadError || sortedRenewals.length === 0 ? (
                 <tr>
-                  <td colSpan={totalCols} className="px-6 py-12 text-center text-surface-500">
-                    <div className="flex justify-center mb-2"><div className="animate-spin rounded-full h-6 w-6 border-b-2 border-brand-600"></div></div>
-                    Loading records...
-                  </td>
-                </tr>
-              ) : sortedRenewals.length === 0 ? (
-                <tr>
-                  <td colSpan={totalCols} className="px-6 py-12 text-center text-surface-500">
-                    <EmptyState
-                      icon={Search}
-                      title="No renewal records found"
-                      description="No renewals match your current filter and search criteria. Try adjusting or clearing your filters."
-                      actionText="Reset Filters"
-                      onAction={clearAllFilters}
-                    />
+                  <td colSpan={totalCols} className="px-6 py-6 text-center">
+                    {/* one block for every non-row state: failed load, offline, no access, no matches, or nothing yet */}
+                    <div className="sticky left-0 w-[min(100%,calc(100vw-4rem))]">
+                      {loadError ? (
+                        <ViewState
+                          kind={loadError.kind}
+                          title={loadError.kind === 'offline' ? 'You’re offline' : loadError.kind === 'no-access' ? 'You don’t have access to these renewals' : 'We couldn’t load the renewals'}
+                          description={loadError.kind === 'offline' ? 'Check your connection, then try again.' : loadError.message}
+                          actionText={loadError.kind === 'no-access' ? undefined : 'Try again'}
+                          onAction={() => fetchRenewals()}
+                        />
+                      ) : hasActiveFilters ? (
+                        <ViewState
+                          kind="no-results"
+                          title="No renewals match these filters"
+                          description="Try another word or remove one of the filters you have set."
+                          actionText="Clear filters"
+                          onAction={clearAllFilters}
+                        />
+                      ) : (
+                        <ViewState
+                          kind="empty"
+                          title="No renewals yet"
+                          description="Add your first renewal or import a file, and it will appear here with its status and timeline."
+                          actionText={(isAdmin || isSales) ? 'Add renewal' : undefined}
+                          onAction={() => { setSelectedRenewalToEdit(null); setIsFormOpen(true); }}
+                          secondaryText={(isAdmin || isSales) ? 'Import a file' : undefined}
+                          onSecondary={() => { setShowSmartImport(true); setSmartImportMinimized(false); }}
+                        />
+                      )}
+                    </div>
                   </td>
                 </tr>
               ) : (
@@ -3224,7 +3377,8 @@ export default function RenewalsList() {
             </tbody>
           </table>
         </div>
-        
+        </div>
+
         {/* Table Footer */}
         <div className="px-6 py-4 border-t border-surface-200 dark:border-surface-700 flex items-center justify-between bg-white dark:bg-surface-800">
           <div className="text-sm text-surface-500 dark:text-surface-400">

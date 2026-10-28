@@ -46,6 +46,15 @@ DECLARE
   t RECORD;
 BEGIN
   SELECT id INTO marslab_id FROM marslab_schema.tenants WHERE slug = 'marslab';
+  IF marslab_id IS NULL THEN
+    SELECT id INTO marslab_id FROM marslab_schema.tenants ORDER BY created_at ASC LIMIT 1;
+  END IF;
+  IF marslab_id IS NULL THEN
+    INSERT INTO marslab_schema.tenants (slug, company_name, legal_name, country, timezone, currency, id_prefix, status)
+    VALUES ('marslab', 'MarsLab Technologies', 'MarsLab Technologies Pvt Ltd', 'India', 'Asia/Kolkata', 'INR', 'RMT', 'active')
+    ON CONFLICT (slug) DO UPDATE SET updated_at = CURRENT_TIMESTAMP
+    RETURNING id INTO marslab_id;
+  END IF;
 
   FOR t IN
     SELECT unnest(ARRAY[

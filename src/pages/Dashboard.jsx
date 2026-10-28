@@ -18,7 +18,7 @@ export default function Dashboard() {
   const { user, token, getValidToken, loading: authLoading } = useAuth();
   const [customConfig, setCustomConfig] = useState(null);
   const [loadingConfig, setLoadingConfig] = useState(true);
-  const [viewMode, setViewMode] = useState('standard'); // 'standard' | 'custom'
+  const [viewMode, setViewMode] = useState('standard'); // 'standard' (Role Standard View) | 'custom'
 
   useEffect(() => {
     let isMounted = true;
@@ -36,7 +36,10 @@ export default function Dashboard() {
           const data = await r.json();
           if (isMounted && data?.config) {
             setCustomConfig(data.config);
-            if (data.config.isEnabled) {
+            // Role Standard View is always the default view.
+            // Only switch to custom view if explicitly requested in URL query (e.g. ?view=custom)
+            const params = new URLSearchParams(window.location.search);
+            if (params.get('view') === 'custom') {
               setViewMode('custom');
             }
           }
@@ -107,10 +110,10 @@ export default function Dashboard() {
         </div>
 
         <div className="flex items-center gap-2">
-          {customConfig?.isEnabled && (
+          {customConfig?.isEnabled && viewMode === 'custom' && (
             <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-              Custom Active as Default
+              Custom Active
             </span>
           )}
 

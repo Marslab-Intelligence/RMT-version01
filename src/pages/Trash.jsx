@@ -7,6 +7,7 @@ import { formatCurrency, formatDate } from '../utils/formatters';
 import { useNavigate } from 'react-router-dom';
 import EmptyState from '../components/common/EmptyState';
 import StatusBadge from '../components/common/StatusBadge';
+import ViewState from '../components/common/ViewState';
 
 export default function Trash() {
   const { token, user } = useAuth();
@@ -212,10 +213,7 @@ export default function Trash() {
       {/* Main content table card */}
       <div className="glass-card border border-white/40 dark:border-white/10 rounded-2xl overflow-hidden shadow-xl">
         {loading ? (
-          <div className="flex flex-col items-center justify-center py-20 gap-3">
-            <div className="animate-spin rounded-full h-9 w-9 border-2 border-brand-500 border-t-transparent"></div>
-            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Loading deleted records...</p>
-          </div>
+          <ViewState kind="loading" title="Loading deleted records…" description="" />
         ) : trashData.length === 0 ? (
           <EmptyState
             icon={Trash2}

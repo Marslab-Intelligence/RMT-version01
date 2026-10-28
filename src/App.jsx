@@ -54,6 +54,7 @@ const Billing = safeLazy(() => import('./pages/Billing'));
 const ClientPortal = safeLazy(() => import('./pages/ClientPortal'));
 const MasterDashboard = safeLazy(() => import('./pages/master/MasterDashboard'));
 const NotificationChannels = safeLazy(() => import('./pages/NotificationChannels'));
+const ThemeChangerStudio = safeLazy(() => import('./components/themeChanger/ThemeChangerStudio'));
 
 // CEO Executive Pages
 const CeoLayout = safeLazy(() => import('./components/ceo/CeoLayout'));
@@ -184,6 +185,8 @@ function App() {
           <Route path="/renewals/:id" element={<ProtectedRoute><ClientDetails /></ProtectedRoute>} />
           <Route path="/reports" element={<ProtectedRoute><Reports /></ProtectedRoute>} />
           <Route path="/settings" element={<ProtectedRoute><Settings /></ProtectedRoute>} />
+          <Route path="/theme-changer" element={<ProtectedRoute><ThemeChangerStudio /></ProtectedRoute>} />
+          <Route path="/sintonia" element={<Navigate to="/theme-changer" replace />} />
           <Route path="/support" element={<Navigate to="/settings?tab=support" replace />} />
           <Route path="/edits-history" element={<ProtectedRoute><EditsHistory /></ProtectedRoute>} />
           <Route path="/trash" element={<AdminRoute><Trash /></AdminRoute>} />

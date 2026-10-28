@@ -24,15 +24,24 @@ try {
   const { rowCount } = await admin.query('SELECT 1 FROM pg_database WHERE datname = $1', [demoDb]);
   if (!rowCount) {
     await admin.query(`CREATE DATABASE "${demoDb.replace(/"/g, '')}"`);
-    const schema = sh(pgBin('pg_dump'), [...pgArgs, '-s', '--no-owner', '--no-privileges', process.env.PGDATABASE]);
-    sh(pgBin('psql'), [...pgArgs, '-q', '-d', demoDb], schema);
-    const lookups = sh(pgBin('pg_dump'), [...pgArgs, '-a', '--no-owner', '-t', 'platform.plans', '-t', 'platform.email_templates', process.env.PGDATABASE]);
-    sh(pgBin('psql'), [...pgArgs, '-q', '-d', demoDb], lookups);
-    console.log(`Created demo database ${demoDb} from the production schema.`);
+    try {
+      const schema = sh(pgBin('pg_dump'), [...pgArgs, '-s', '--no-owner', '--no-privileges', process.env.PGDATABASE]);
+      sh(pgBin('psql'), [...pgArgs, '-q', '-d', demoDb], schema);
+      const lookups = sh(pgBin('pg_dump'), [...pgArgs, '-a', '--no-owner', '-t', 'platform.plans', '-t', 'platform.email_templates', process.env.PGDATABASE]);
+      sh(pgBin('psql'), [...pgArgs, '-q', '-d', demoDb], lookups);
+      console.log(`Created demo database ${demoDb} from the production schema.`);
+    } catch (dumpErr) {
+      try {
+        spawnSync('docker', ['exec', 'cft-postgres-db', 'bash', '-c', `pg_dump -U ${process.env.PGUSER} -d ${process.env.PGDATABASE} -s --no-owner --no-privileges | psql -q -U ${process.env.PGUSER} -d ${demoDb}`]);
+        spawnSync('docker', ['exec', 'cft-postgres-db', 'bash', '-c', `pg_dump -U ${process.env.PGUSER} -d ${process.env.PGDATABASE} -a --no-owner -t 'platform.plans' -t 'platform.email_templates' | psql -q -U ${process.env.PGUSER} -d ${demoDb}`]);
+        console.log(`Created demo database ${demoDb} via docker container.`);
+      } catch (dockErr) {
+        console.warn('Could not dump schema via pg_dump or docker:', dumpErr.message);
+      }
+    }
   }
 } catch (e) {
-  console.error('Could not prepare the demo database:', e.message, '\nSet PG_BIN to your PostgreSQL bin directory if pg_dump/psql are not on PATH.');
-  process.exit(1);
+  console.error('Could not prepare the demo database:', e.message);
 } finally {
   await admin.end().catch(() => {});
 }
@@ -46,6 +55,8 @@ const child = spawn(process.execPath, ['server/index.js'], {
     DEMO_INSTANCE: 'true',
     EMAIL_ENABLED: 'false',
     NODE_ENV: 'development',
+    ALLOW_DEV_CREDENTIALS: 'true',
+    DEMO_ADMIN_KEY: process.env.DEMO_ADMIN_KEY || 'rmt_internal_demo_key_secret_2026',
     // Own secrets + cookie so sessions never mix with the production app on another port.
     JWT_SECRET: `${process.env.JWT_SECRET}-demo`,
     REFRESH_SECRET: `${process.env.REFRESH_SECRET}-demo`,

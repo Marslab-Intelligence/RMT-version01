@@ -6,6 +6,7 @@ import { UploadCloud, FileSpreadsheet, X, Sparkles, ShieldCheck, Copy, AlertTria
 import { useAuth } from '../../context/AuthContext';
 import ScanAnimation from './ScanAnimation';
 import MissingDetailsPopup from './MissingDetailsPopup';
+import { runTask } from '../../lib/backgroundTasks';
 
 const flat = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '');
 const inputCls = 'text-xs rounded-lg border border-slate-300 dark:border-white/15 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-brand-400';
@@ -209,13 +210,29 @@ export default function SmartImportWizard({ onClose, onDone, minimized: propMini
     refresh({ ...options, defaults, categoryId: cat || options.categoryId });
   };
 
-  const commit = async () => {
-    setBusy(true); setStep(4); setResult(null);
-    try {
-      const r = await api(`/${session.importId}/commit`, { method: 'POST', json: { mapping, options } });
-      await new Promise(res => setTimeout(res, 900));
-      setResult(r); onDone?.();
-    } catch (e) { toast.error(e.message); setStep(3); } finally { setBusy(false); }
+  // The import runs in the background task tray: the wizard closes straight away and the tray row tracks it,
+  // ending in a summary (and the held-back rows to download) or a Retry if the request fails.
+  const commit = () => {
+    const importId = session.importId, payload = { mapping, options }, count = preview.totals.willImport;
+    runTask({
+      kind: 'import',
+      title: `Import ${file?.name || 'renewals'}`,
+      meta: `${count.toLocaleString()} row${count === 1 ? '' : 's'}`,
+      estimate: Math.max(2, count / 150),
+      cancellable: false,   // once sent, the server finishes the import whatever the browser does
+      run: async () => {
+        const r = await api(`/${importId}/commit`, { method: 'POST', json: payload });
+        onDone?.();
+        const parts = [`Added ${r.imported}`];
+        if (r.updated) parts.push(`updated ${r.updated}`);
+        if (r.heldBack) parts.push(`${r.heldBack} held back`);
+        return {
+          summary: parts.join(' · '),
+          action: r.heldBack ? { label: 'Held back', doneLabel: 'Downloaded', onClick: () => downloadHeld(r) } : undefined,
+        };
+      },
+    });
+    onClose();
   };
 
   const undo = async (id) => {
@@ -223,8 +240,8 @@ export default function SmartImportWizard({ onClose, onDone, minimized: propMini
     catch (e) { toast.error(e.message); }
   };
 
-  const downloadHeld = () => {
-    const rows = [['Row', 'Client', 'Why it was held back'], ...(result?.heldBackRows || []).map(r => [r.row, r.client || '', r.reasons.join('; ')])];
+  const downloadHeld = (from = result) => {
+    const rows = [['Row', 'Client', 'Why it was held back'], ...(from?.heldBackRows || []).map(r => [r.row, r.client || '', r.reasons.join('; ')])];
     const csv = rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'rows_needing_attention.csv'; a.click();
   };
@@ -583,7 +600,7 @@ export default function SmartImportWizard({ onClose, onDone, minimized: propMini
                 <div className="rounded-xl border border-rose-200 dark:border-rose-500/25 bg-rose-50/60 dark:bg-rose-500/10 p-3 text-left text-xs">
                   <p className="font-bold text-rose-700 dark:text-rose-300 mb-1">{result.heldBack} row{result.heldBack === 1 ? ' was' : 's were'} not imported because details are still missing</p>
                   <ul className="max-h-28 overflow-y-auto space-y-0.5 text-slate-600 dark:text-slate-300">{result.heldBackRows.slice(0, 20).map(r => <li key={r.row}>Row {r.row} · <b>{r.client || 'no name'}</b> — {r.reasons.join('; ')}</li>)}</ul>
-                  <button onClick={downloadHeld} className="mt-2 text-brand-600 dark:text-brand-300 font-semibold flex items-center gap-1 hover:underline"><Download className="w-3.5 h-3.5" /> Download this list</button>
+                  <button onClick={() => downloadHeld()} className="mt-2 text-brand-600 dark:text-brand-300 font-semibold flex items-center gap-1 hover:underline"><Download className="w-3.5 h-3.5" /> Download this list</button>
                 </div>
               )}
               <div className="flex justify-center gap-2 pt-1">

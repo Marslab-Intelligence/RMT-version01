@@ -60,6 +60,7 @@ import financeIntelRoutes from './routes/financeIntel.js';
 import nlqRoutes from './routes/nlq.js';
 import { ssoAdminRouter, ssoPublicRouter } from './routes/sso.js';
 import infraRoutes from './routes/infra.js';
+import mailboxRoutes from './routes/mailbox.js';
 import dashboardRoutes from './routes/dashboard.js';
 import webhookRoutes from './routes/webhooks.js';
 import visitRoutes from './routes/visits.js';
@@ -320,6 +321,7 @@ app.use('/api', licenseGate);
 // Routes
 // ============================================================
 app.use('/api/infra', infraRoutes);
+app.use('/api/mailbox', mailboxRoutes);
 app.use('/api', renewalIntelRoutes);
 app.use('/api/domain', domainRoutes);
 app.use('/api/onboarding', onboardingRoutes);

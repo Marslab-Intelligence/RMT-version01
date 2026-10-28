@@ -120,7 +120,7 @@ export default function InfraNotificationDrawer({
                     </span>
                   )}
                 </h2>
-                <p className="text-[11px] text-surface-500">Live operational &amp; renewal alerts</p>
+                <p className="text-[11px] text-surface-500 dark:text-surface-400">Live operational &amp; renewal alerts</p>
               </div>
             </div>
 
@@ -269,7 +269,7 @@ export default function InfraNotificationDrawer({
         </div>
 
         {/* Footer */}
-        <div className="p-3 border-t border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-850 text-center text-[11px] text-surface-400">
+        <div className="p-3 border-t border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-850 text-center text-[11px] text-surface-500 dark:text-surface-400">
           Showing notifications for your assigned departments
         </div>
       </aside>

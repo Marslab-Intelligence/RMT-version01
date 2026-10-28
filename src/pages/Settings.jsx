@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { Save, User, Shield, Settings as SettingsIcon, KeyRound, Zap, Camera, Trash2, Sun, Moon, Palette, PanelLeft, LogOut, LifeBuoy, Monitor, Check, LayoutGrid, Coins, Globe2 } from 'lucide-react';
+import { Save, User, Shield, Settings as SettingsIcon, KeyRound, Zap, Camera, Trash2, Sun, Moon, Palette, PanelLeft, LogOut, LifeBuoy, Monitor, Check, LayoutGrid, Coins, Globe2, Sparkles } from 'lucide-react';
 import toast from 'react-hot-toast';
 import StatusBadge from '../components/common/StatusBadge';
 import MfaSettingsCard from '../components/auth/MfaSettingsCard';
@@ -12,6 +12,7 @@ import CustomDashboardStudio from '../components/dashboard/CustomDashboardStudio
 import { ChangeEmailCard, OwnershipCard, DevicesCard } from '../components/auth/AccountSecurityCards';
 import { useSearchParams } from 'react-router-dom';
 import { confirmDialog } from '../components/ConfirmHost';
+import { ThemeAccentPicker, ThemeSlider, ThemeChangerStudio } from '../components/themeChanger';
 
 const ROLE_LABEL = { super_admin: 'Super Admin', dept_admin: 'Department Admin', user: 'Team User', ceo: 'CEO / Executive', infra_manager: 'Infra Manager' };
 
@@ -40,7 +41,7 @@ export default function Settings() {
   const { isDarkMode, setTheme, themeMode, setThemeMode } = useTheme();
   const { currency, setCurrency, availableCurrencies, currencyConfig } = useCurrency();
   const [params] = useSearchParams();
-  const [activeTab, setActiveTab] = useState(['profile', 'appearance', 'custom_dashboard', 'security', 'support', 'system'].includes(params.get('tab')) ? params.get('tab') : 'profile');
+  const [activeTab, setActiveTab] = useState(['profile', 'appearance', 'custom_dashboard', 'security', 'support', 'system', 'theme_changer', 'sintonia'].includes(params.get('tab')) ? (params.get('tab') === 'sintonia' ? 'theme_changer' : params.get('tab')) : 'profile');
   const fileRef = useRef(null);
   const [nameDraft, setNameDraft] = useState(user?.fullName || '');
   const [savingName, setSavingName] = useState(false);
@@ -205,6 +206,23 @@ export default function Settings() {
             </div>
             <span className="px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider bg-brand-500/15 text-brand-600 dark:text-brand-400 rounded-md border border-brand-500/30">
               AI
+            </span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('theme_changer')}
+            className={`w-full flex items-center justify-between px-4 py-3 rounded-2xl font-bold text-xs transition-all border text-left ${
+              activeTab === 'theme_changer' || activeTab === 'sintonia'
+                ? 'bg-white/80 dark:bg-slate-900/80 text-brand-600 dark:text-brand-400 border-brand-500/30 shadow-md backdrop-blur-xl'
+                : 'bg-white/40 dark:bg-white/5 text-slate-600 dark:text-slate-400 border-transparent hover:bg-white/60 dark:hover:bg-white/10'
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <Palette className="w-4 h-4 flex-shrink-0 text-brand-500" />
+              <span>Theme Changer</span>
+            </div>
+            <span className="px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider bg-brand-500/15 text-brand-600 dark:text-brand-400 rounded-md border border-brand-500/30">
+              NEW
             </span>
           </button>
 
@@ -473,6 +491,51 @@ export default function Settings() {
                 </div>
               </div>
 
+              {/* Theme Changer: Dynamic Color Palette & Display Scaling */}
+              <div className="card p-6 sm:p-7 border-slate-200/80 dark:border-white/10 shadow-xl space-y-6 bg-white dark:bg-slate-900/90 rounded-2xl">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-5 border-b border-slate-200/60 dark:border-white/10 gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="p-2.5 rounded-xl bg-brand-500/10 text-brand-600 dark:text-brand-400 border border-brand-500/20 shadow-xs">
+                      <Palette className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-white">Theme Changer</h2>
+                        <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full bg-brand-500/15 text-brand-600 dark:text-brand-400 font-bold border border-brand-500/30">
+                          Active
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                        Customize dynamic workspace accent colors, contrast harmony, and font display scaling.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('theme_changer')}
+                    className="text-xs font-bold text-brand-600 dark:text-brand-400 hover:text-brand-500 transition-all flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand-500/10 hover:bg-brand-500/15 border border-brand-500/20 shadow-xs self-start sm:self-auto cursor-pointer"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Open Full Theme Studio ➔</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-1">
+                  <div className="p-4 sm:p-5 rounded-2xl bg-slate-50/70 dark:bg-slate-950/40 border border-slate-200/70 dark:border-white/5 space-y-2">
+                    <ThemeAccentPicker label="Workspace Color Accent" />
+                    <p className="text-[11px] text-slate-400 leading-normal">
+                      Instant hardware-accelerated color morphing applied across buttons, indicators, and glow highlights.
+                    </p>
+                  </div>
+                  <div className="p-4 sm:p-5 rounded-2xl bg-slate-50/70 dark:bg-slate-950/40 border border-slate-200/70 dark:border-white/5 space-y-2">
+                    <ThemeSlider label="Interface Text & Display Scaling" />
+                    <p className="text-[11px] text-slate-400 leading-normal">
+                      Scale typography and layout density smoothly using spring-animated harmonic interpolation.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
               {/* Currency & Regional Preferences Card */}
               <div className="card p-6 border-slate-200/80 dark:border-white/10 shadow-xl">
                 <div className="flex items-center gap-2 pb-4 mb-5 border-b border-slate-200/60 dark:border-white/10">
@@ -644,6 +707,12 @@ export default function Settings() {
                 <button type="button" onClick={logout} className="btn-secondary text-rose-600 flex items-center gap-2 justify-center"><LogOut className="w-4 h-4" /> Sign out</button>
               </div>
             </>
+          )}
+
+          {(activeTab === 'theme_changer' || activeTab === 'sintonia') && (
+            <div className="w-full">
+              <ThemeChangerStudio />
+            </div>
           )}
 
           {activeTab === 'support' && <Support embedded />}

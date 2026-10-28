@@ -7,6 +7,7 @@ import { useAuth } from '../../context/AuthContext';
 import GlassDatePicker from '../../components/GlassDatePicker';
 import StatusBadge from '../../components/common/StatusBadge';
 import { buildDeptColors, STATUS_BADGE, formatDate, daysUntil, relativeDays } from '../../components/infra/infraColors';
+import ViewState from '../../components/common/ViewState';
 
 const STATUS_ORDER = { yet_to_renew: 0, renewed: 1, cancelled: 2 };
 const ROW_H = 44;
@@ -554,9 +555,9 @@ export default function InfraRenewals() {
       <div className="card overflow-hidden flex flex-col flex-1 min-h-[360px]">
         <div ref={bodyRef} className="flex-1 min-h-0 overflow-auto custom-scrollbar relative">
           {loading ? (
-            <div className="px-6 py-12 text-center text-surface-500"><div className="flex justify-center mb-2"><div className="animate-spin rounded-full h-6 w-6 border-b-2 border-brand-600" /></div>Loading records...</div>
+            <ViewState kind="loading" title="Loading renewals…" description="" />
           ) : error ? (
-            <div className="px-6 py-12 text-center text-rose-600">{error}</div>
+            <ViewState kind="error" title="We couldn’t load the renewals" description={error} />
           ) : sorted.length === 0 ? (
             <div className="px-6 py-12 text-center text-surface-500">No renewals match your filters.</div>
           ) : (

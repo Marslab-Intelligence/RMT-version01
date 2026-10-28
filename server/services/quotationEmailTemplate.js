@@ -58,7 +58,7 @@ export function generateQuotationEmailHtml({
   previousGrandTotal = null,
   forPdf = false,
 }) {
-  const baseAppUrl = frontendUrl || process.env.FRONTEND_URL || 'http://localhost:3002';
+  const baseAppUrl = frontendUrl || process.env.FRONTEND_URL || 'http://localhost:3001';
   
   // 1-Click Instant Action Endpoints
   const agreeUrl = `${baseAppUrl}/api/quotations/one-click-respond?token=${encodeURIComponent(responseToken)}&action=agree`;

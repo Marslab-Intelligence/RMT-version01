@@ -42,6 +42,7 @@ import {
 } from 'lucide-react';
 import NotificationBell from '../components/common/NotificationBell';
 import EmptyState from '../components/common/EmptyState';
+import ViewState from '../components/common/ViewState';
 
 function getInitials(name = '') {
   return name
@@ -873,10 +874,7 @@ export default function UserManagement() {
 
       {/* ── 4. Main Body: Profile Cards or Compact Roster ── */}
       {loading ? (
-        <div className="flex flex-col items-center justify-center py-24 text-slate-400">
-          <Loader2 className="w-8 h-8 animate-spin text-indigo-500 mb-3" />
-          <p className="text-xs font-semibold">Loading organization roster...</p>
-        </div>
+        <ViewState kind="loading" title="Loading organization roster…" description="" />
       ) : filteredUsers.length === 0 ? (
         <div className="bg-white/80 dark:bg-slate-900/80 rounded-3xl p-12 border border-slate-200/80 dark:border-white/10 text-center">
           <EmptyState

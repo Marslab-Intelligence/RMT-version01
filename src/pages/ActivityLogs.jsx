@@ -41,6 +41,7 @@ import {
   Eye,
   ExternalLink
 } from 'lucide-react';
+import ViewState from '../components/common/ViewState';
 
 // Classify log actions into semantic categories & colors
 function categorizeAction(log) {
@@ -757,11 +758,8 @@ export default function ActivityLogs() {
           </div>
 
           {loading ? (
-            <div className="glass p-12 rounded-2xl flex flex-col items-center justify-center gap-3">
-              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-500" />
-              <span className="text-xs font-medium text-[var(--text-muted)]">
-                Loading system audit trail...
-              </span>
+            <div className="glass rounded-2xl">
+              <ViewState kind="loading" title="Loading system audit trail…" description="" />
             </div>
           ) : filteredLogs.length === 0 ? (
             <div className="glass p-12 rounded-2xl">

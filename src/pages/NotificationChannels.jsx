@@ -26,6 +26,7 @@ import {
   Info,
   Landmark
 } from 'lucide-react';
+import ViewState from '../components/common/ViewState';
 
 export default function NotificationChannels() {
   const { token, user } = useAuth();
@@ -355,10 +356,7 @@ export default function NotificationChannels() {
 
   if (loading) {
     return (
-      <div className="p-16 text-center text-surface-400">
-        <RefreshCw className="w-8 h-8 animate-spin mx-auto mb-3 text-brand-500" />
-        <span className="text-sm font-medium">Loading channel integrations...</span>
-      </div>
+      <ViewState kind="loading" title="Loading channel integrations…" description="" />
     );
   }
 

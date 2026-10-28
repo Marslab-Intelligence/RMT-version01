@@ -8,6 +8,7 @@ import { ThemeProvider } from './context/ThemeContext.jsx';
 import { CurrencyProvider } from './context/CurrencyContext.jsx';
 import { Toaster } from 'react-hot-toast';
 import ConfirmHost from './components/ConfirmHost';
+import TaskTray from './components/TaskTray';
 
 // Clear stale chunk reload markers on clean app mount
 try {
@@ -100,6 +101,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
               }}
             />
             <ConfirmHost />
+            <TaskTray />
           </DomainProvider>
         </CurrencyProvider>
       </AuthProvider>

@@ -26,7 +26,7 @@ const SUB_PRODUCT_COLORS = [
   '#38bdf8', // Soft Sky
 ];
 
-function categorizeService(rawService) {
+export function categorizeService(rawService) {
   if (!rawService) return 'Cloud Services';
   const s = rawService.toLowerCase();
   if (s.includes('m365') || s.includes('microsoft 365') || s.includes('office 365') || s.includes('o365')) return 'Microsoft 365';
