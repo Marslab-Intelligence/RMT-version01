@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import toast from 'react-hot-toast';
 import { Send, ShieldCheck, Mail, CheckCircle2, AlertTriangle, RefreshCw, KeyRound } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -11,6 +11,7 @@ export default function SenderConfigCard({ token, user }) {
   const currentUser = auth?.user || user;
 
   const [loading, setLoading] = useState(true);
+  const [slowLoading, setSlowLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -18,11 +19,33 @@ export default function SenderConfigCard({ token, user }) {
   const [code, setCode] = useState('');
   const [devCode, setDevCode] = useState('');
 
+  const inFlightRef = useRef(false);
+
   const [form, setForm] = useState({ sender_name: '', sender_email: '', reply_to_mode: 'owner' });
-  const [state, setState] = useState({ config: null, defaultSenderName: 'Renewal Management', platformSenderEmail: '' });
+  const [state, setState] = useState({ config: null, defaultSenderName: 'Renewal Management Renewals', platformSenderEmail: 'renewals@marslab.in' });
+
+  const resolveToken = async () => {
+    let t = token || auth?.token;
+    if (t) return t;
+    try {
+      t = localStorage.getItem('rmt_token') || localStorage.getItem('token');
+      if (t) return t;
+    } catch {}
+    if (typeof auth?.getValidToken === 'function') {
+      try {
+        t = await Promise.race([
+          auth.getValidToken(),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('token timeout')), 1500))
+        ]);
+      } catch {
+        t = auth?.token || null;
+      }
+    }
+    return t;
+  };
 
   const getHeaders = async () => {
-    const activeToken = token || (auth?.getValidToken ? await auth.getValidToken() : auth?.token);
+    const activeToken = await resolveToken();
     return {
       'Content-Type': 'application/json',
       ...(activeToken ? { Authorization: `Bearer ${activeToken}` } : {})
@@ -30,7 +53,12 @@ export default function SenderConfigCard({ token, user }) {
   };
 
   const applyState = (data, { keepEmail = false } = {}) => {
-    setState({ config: data.config, defaultSenderName: data.defaultSenderName, platformSenderEmail: data.platformSenderEmail });
+    if (!data) return;
+    setState({
+      config: data.config || null,
+      defaultSenderName: data.defaultSenderName || 'Renewal Management Renewals',
+      platformSenderEmail: data.platformSenderEmail || 'renewals@marslab.in'
+    });
     
     const verifiedEmail = data.config?.is_verified ? data.config.sender_email : null;
     
@@ -63,22 +91,54 @@ export default function SenderConfigCard({ token, user }) {
     }
   };
 
-  const fetchConfig = async () => {
+  const fetchConfig = useCallback(async (isRetry = false) => {
+    if (inFlightRef.current && !isRetry) return;
+    inFlightRef.current = true;
+    setLoading(true);
+    setSlowLoading(false);
+
+    const slowTimer = setTimeout(() => setSlowLoading(true), 2000);
+    const controller = new AbortController();
+    const abortTimeout = setTimeout(() => controller.abort(), 6000);
+
     try {
-      setLoading(true);
       const headers = await getHeaders();
-      const res = await fetch('/api/automation/email-config', { headers });
-      if (res.ok) applyState(await res.json());
-    } catch {
-      toast.error('Failed to load email sender config');
+      const res = await fetch('/api/automation/email-config', {
+        headers,
+        signal: controller.signal
+      });
+      if (res.ok) {
+        const data = await res.json();
+        applyState(data);
+      } else {
+        console.warn('Email config request responded with status:', res.status);
+        applyState({
+          config: null,
+          defaultSenderName: 'Renewal Management Renewals',
+          platformSenderEmail: 'renewals@marslab.in'
+        });
+      }
+    } catch (err) {
+      console.warn('Failed to load email sender config:', err);
+      applyState({
+        config: null,
+        defaultSenderName: 'Renewal Management Renewals',
+        platformSenderEmail: 'renewals@marslab.in'
+      });
+      if (isRetry) {
+        toast.error('Network timeout. Loaded default settings.');
+      }
     } finally {
+      clearTimeout(slowTimer);
+      clearTimeout(abortTimeout);
       setLoading(false);
+      inFlightRef.current = false;
     }
-  };
+  }, [token, auth?.token]);
 
   useEffect(() => {
     fetchConfig();
-  }, [token, auth?.token]);
+  }, [fetchConfig]);
 
   const cfg = state.config;
   const pending = cfg?.pending_sender_email || null;
@@ -93,7 +153,12 @@ export default function SenderConfigCard({ token, user }) {
     setSaving(true);
     try {
       const headers = await getHeaders();
-      const res = await fetch('/api/automation/email-config', { method: 'POST', headers, body: JSON.stringify(form) });
+      const res = await fetch('/api/automation/email-config', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(form),
+        signal: AbortSignal.timeout(8000)
+      });
       const data = await res.json();
       if (!res.ok) {
         toast.error(data.error || 'Failed to save sender configuration');
@@ -118,7 +183,12 @@ export default function SenderConfigCard({ token, user }) {
     setVerifying(true);
     try {
       const headers = await getHeaders();
-      const res = await fetch('/api/automation/email-config/verify', { method: 'POST', headers, body: JSON.stringify({ code }) });
+      const res = await fetch('/api/automation/email-config/verify', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ code }),
+        signal: AbortSignal.timeout(8000)
+      });
       const data = await res.json();
       if (!res.ok) {
         toast.error(data.error || 'Verification failed');
@@ -136,12 +206,20 @@ export default function SenderConfigCard({ token, user }) {
   };
 
   const handleCancelPending = async () => {
-    const headers = await getHeaders();
-    const res = await fetch('/api/automation/email-config/cancel-verification', { method: 'POST', headers });
-    if (res.ok) {
-      applyState(await res.json());
-      setCode('');
-      setDevCode('');
+    try {
+      const headers = await getHeaders();
+      const res = await fetch('/api/automation/email-config/cancel-verification', {
+        method: 'POST',
+        headers,
+        signal: AbortSignal.timeout(8000)
+      });
+      if (res.ok) {
+        applyState(await res.json());
+        setCode('');
+        setDevCode('');
+      }
+    } catch (e) {
+      console.warn('Failed to cancel verification:', e);
     }
   };
 
@@ -153,7 +231,12 @@ export default function SenderConfigCard({ token, user }) {
     setTesting(true);
     try {
       const headers = await getHeaders();
-      const res = await fetch('/api/automation/test-send', { method: 'POST', headers, body: JSON.stringify({ to: testEmailTarget }) });
+      const res = await fetch('/api/automation/test-send', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ to: testEmailTarget }),
+        signal: AbortSignal.timeout(10000)
+      });
       const data = await res.json();
       if (res.ok) toast.success(`Test email sent to ${testEmailTarget}. Check your inbox.`);
       else toast.error(data.error || 'Failed to dispatch test email');
@@ -166,9 +249,18 @@ export default function SenderConfigCard({ token, user }) {
 
   if (loading) {
     return (
-      <div className="p-12 text-center text-surface-400">
-        <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-brand-500" />
-        <span className="text-xs">Loading sender configuration...</span>
+      <div className="p-12 text-center text-surface-400 space-y-3">
+        <RefreshCw className="w-6 h-6 animate-spin mx-auto text-brand-500" />
+        <span className="text-xs block font-medium">Loading sender configuration...</span>
+        {slowLoading && (
+          <button
+            type="button"
+            onClick={() => fetchConfig(true)}
+            className="text-xs px-3.5 py-1.5 rounded-xl bg-surface-100 hover:bg-surface-200 dark:bg-surface-800 text-surface-700 dark:text-surface-300 font-semibold transition inline-flex items-center gap-1.5 shadow-2xs cursor-pointer mx-auto"
+          >
+            <RefreshCw className="w-3.5 h-3.5" /> Retry
+          </button>
+        )}
       </div>
     );
   }
