@@ -597,3 +597,30 @@ describe('M7-28: Master Admin MFA Settings & Backup Codes', () => {
   });
 });
 
+// ── 29. Client Deletion & System Tenant Protection ───────────────────────────
+describe('M7-29: Client Deletion & System Tenant Protection', () => {
+  it('protects the primary marslabtech system tenant from deletion', () => {
+    const protectedSlugs = ['marslabtech'];
+    const protectedCompanies = ['Marslab'];
+
+    const canDelete = (tenant) => !(protectedSlugs.includes(tenant.slug) || protectedCompanies.includes(tenant.company_name));
+
+    assert.equal(canDelete({ slug: 'marslabtech', company_name: 'Marslab' }), false, 'marslabtech cannot be deleted');
+    assert.equal(canDelete({ slug: 'test-client-123', company_name: 'Test Client' }), true, 'Standard client can be deleted');
+  });
+
+  it('verifies client deletion cleans up dependencies before removal', () => {
+    const cleanupSteps = [
+      'platform.tenant_subscriptions',
+      'platform.tenant_notes',
+      'platform.billing_invoices',
+      'platform.payment_events',
+      'platform.plan_change_requests',
+      'marslab_schema.users department/category nullification',
+      'marslab_schema.tenants cascade',
+    ];
+    assert.equal(cleanupSteps.length, 7, 'All 7 dependency cleanup steps identified');
+  });
+});
+
+

@@ -1,28 +1,140 @@
-export const formatCurrency = (value) => {
-  return new Intl.NumberFormat('en-IN', {
-    style: 'currency',
-    currency: 'INR',
-    maximumFractionDigits: 0,
-  }).format(value);
+export const CURRENCIES = {
+  INR: {
+    code: 'INR',
+    symbol: '₹',
+    label: 'INR (₹)',
+    name: 'Indian Rupee',
+    flag: '🇮🇳',
+    locale: 'en-IN',
+    maxFractionDigits: 0,
+    compact: (val, sign, absVal) => {
+      if (absVal >= 10000000) return `${sign}₹${(absVal / 10000000).toFixed(1).replace(/\.0$/, '')}Cr`;
+      if (absVal >= 100000) return `${sign}₹${(absVal / 100000).toFixed(1).replace(/\.0$/, '')}L`;
+      if (absVal >= 1000) return `${sign}₹${(absVal / 1000).toFixed(1).replace(/\.0$/, '')}k`;
+      return `${sign}₹${absVal}`;
+    },
+  },
+  USD: {
+    code: 'USD',
+    symbol: '$',
+    label: 'USD ($)',
+    name: 'US Dollar',
+    flag: '🇺🇸',
+    locale: 'en-US',
+    maxFractionDigits: 0,
+    compact: (val, sign, absVal) => {
+      if (absVal >= 1000000000) return `${sign}$${(absVal / 1000000000).toFixed(1).replace(/\.0$/, '')}B`;
+      if (absVal >= 1000000) return `${sign}$${(absVal / 1000000).toFixed(1).replace(/\.0$/, '')}M`;
+      if (absVal >= 1000) return `${sign}$${(absVal / 1000).toFixed(1).replace(/\.0$/, '')}k`;
+      return `${sign}$${absVal}`;
+    },
+  },
+  EUR: {
+    code: 'EUR',
+    symbol: '€',
+    label: 'EUR (€)',
+    name: 'Euro',
+    flag: '🇪🇺',
+    locale: 'de-DE',
+    maxFractionDigits: 0,
+    compact: (val, sign, absVal) => {
+      if (absVal >= 1000000000) return `${sign}€${(absVal / 1000000000).toFixed(1).replace(/\.0$/, '')}B`;
+      if (absVal >= 1000000) return `${sign}€${(absVal / 1000000).toFixed(1).replace(/\.0$/, '')}M`;
+      if (absVal >= 1000) return `${sign}€${(absVal / 1000).toFixed(1).replace(/\.0$/, '')}k`;
+      return `${sign}€${absVal}`;
+    },
+  },
+  GBP: {
+    code: 'GBP',
+    symbol: '£',
+    label: 'GBP (£)',
+    name: 'British Pound',
+    flag: '🇬🇧',
+    locale: 'en-GB',
+    maxFractionDigits: 0,
+    compact: (val, sign, absVal) => {
+      if (absVal >= 1000000000) return `${sign}£${(absVal / 1000000000).toFixed(1).replace(/\.0$/, '')}B`;
+      if (absVal >= 1000000) return `${sign}£${(absVal / 1000000).toFixed(1).replace(/\.0$/, '')}M`;
+      if (absVal >= 1000) return `${sign}£${(absVal / 1000).toFixed(1).replace(/\.0$/, '')}k`;
+      return `${sign}£${absVal}`;
+    },
+  },
+  AED: {
+    code: 'AED',
+    symbol: 'AED',
+    label: 'AED',
+    name: 'UAE Dirham',
+    flag: '🇦🇪',
+    locale: 'en-AE',
+    maxFractionDigits: 0,
+    compact: (val, sign, absVal) => {
+      if (absVal >= 1000000000) return `${sign}AED ${(absVal / 1000000000).toFixed(1).replace(/\.0$/, '')}B`;
+      if (absVal >= 1000000) return `${sign}AED ${(absVal / 1000000).toFixed(1).replace(/\.0$/, '')}M`;
+      if (absVal >= 1000) return `${sign}AED ${(absVal / 1000).toFixed(1).replace(/\.0$/, '')}k`;
+      return `${sign}AED ${absVal}`;
+    },
+  },
 };
 
-export const formatCompactCurrency = (value) => {
-  if (value === null || value === undefined || isNaN(value)) return '₹0';
+export const DEFAULT_CURRENCY = 'INR';
+
+// Fast cached Intl.NumberFormat instances for zero-latency execution
+const FORMATTER_CACHE = {};
+for (const [code, cfg] of Object.entries(CURRENCIES)) {
+  FORMATTER_CACHE[code] = new Intl.NumberFormat(cfg.locale, {
+    style: 'currency',
+    currency: cfg.code,
+    maximumFractionDigits: cfg.maxFractionDigits,
+  });
+}
+
+let activeCurrencyCode = typeof window !== 'undefined' ? (localStorage.getItem('rmt_currency') || DEFAULT_CURRENCY) : DEFAULT_CURRENCY;
+if (!CURRENCIES[activeCurrencyCode]) activeCurrencyCode = DEFAULT_CURRENCY;
+
+export const getActiveCurrencyCode = () => activeCurrencyCode;
+
+export const setActiveCurrencyCode = (code) => {
+  if (CURRENCIES[code]) {
+    activeCurrencyCode = code;
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem('rmt_currency', code);
+      } catch (e) {
+        // Ignore storage errors
+      }
+      window.dispatchEvent(new CustomEvent('currency-changed', { detail: code }));
+    }
+  }
+};
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('currency-changed', (e) => {
+    if (e.detail && CURRENCIES[e.detail]) {
+      activeCurrencyCode = e.detail;
+    }
+  });
+}
+
+export const formatCurrency = (value, currencyCode = null) => {
+  if (value === null || value === undefined || isNaN(value)) {
+    const cur = currencyCode || activeCurrencyCode;
+    return `${CURRENCIES[cur]?.symbol || '₹'}0`;
+  }
+  const cur = (currencyCode && CURRENCIES[currencyCode]) ? currencyCode : activeCurrencyCode;
+  const formatter = FORMATTER_CACHE[cur] || FORMATTER_CACHE[DEFAULT_CURRENCY];
+  return formatter.format(Number(value));
+};
+
+export const formatCompactCurrency = (value, currencyCode = null) => {
+  const cur = (currencyCode && CURRENCIES[currencyCode]) ? currencyCode : activeCurrencyCode;
+  const cfg = CURRENCIES[cur] || CURRENCIES[DEFAULT_CURRENCY];
+  if (value === null || value === undefined || isNaN(value)) return `${cfg.symbol}0`;
   const val = Number(value);
-  if (val === 0) return '₹0';
+  if (val === 0) return `${cfg.symbol}0`;
   const absVal = Math.abs(val);
   const sign = val < 0 ? '-' : '';
 
-  if (absVal >= 10000000) {
-    return `${sign}₹${(absVal / 10000000).toFixed(1).replace(/\.0$/, '')}Cr`;
-  }
-  if (absVal >= 100000) {
-    return `${sign}₹${(absVal / 100000).toFixed(1).replace(/\.0$/, '')}L`;
-  }
-  if (absVal >= 1000) {
-    return `${sign}₹${(absVal / 1000).toFixed(1).replace(/\.0$/, '')}k`;
-  }
-  return `${sign}₹${absVal}`;
+  return cfg.compact(val, sign, absVal);
 };
 
 export const formatINR = formatCurrency;

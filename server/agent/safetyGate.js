@@ -234,9 +234,13 @@ export async function validateDraftSafety({
 
   // 9. Automation Settings Respect
   try {
-    const { rows } = await db.query("SELECT value FROM automation_settings WHERE key = 'email_automation'");
-    if (rows.length > 0 && rows[0].value !== 'start') {
-      vetoes.push({ check: 'automation_respect', reason: 'Global email automation switch is turned OFF.' });
+    const tenantId = renewalRecord?.tenant_id;
+    const { rows } = tenantId
+      ? await db.query("SELECT value FROM automation_settings WHERE tenant_id = $1 AND key = 'email_automation'", [tenantId])
+      : await db.query("SELECT value FROM automation_settings WHERE key = 'email_automation'");
+    const isRunning = rows.length > 0 ? rows[0].value === 'start' : false;
+    if (!isRunning) {
+      vetoes.push({ check: 'automation_respect', reason: 'Email automation switch is turned OFF.' });
     }
   } catch (err) {
     // Fail CLOSED, not open: this check exists specifically to catch

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useDomain } from '../context/DomainContext';
 import { useTheme } from '../context/ThemeContext';
 import toast from 'react-hot-toast';
 import { formatTimeAgo } from '../utils/formatters';
@@ -33,7 +34,14 @@ import {
   FileSpreadsheet,
   CreditCard,
   Building2,
-  MessageSquare
+  MessageSquare,
+  Radar,
+  Settings2,
+  ListChecks,
+  Plug,
+  Coins,
+  MessagesSquare,
+  ShieldCheck
 } from 'lucide-react';
 
 const getRoleLabel = (role) => {
@@ -55,6 +63,7 @@ const getNotificationIcon = (type) => {
 
 export default function Layout({ children }) {
   const { user, logout, token, getValidToken } = useAuth();
+  const { terms } = useDomain();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isSidebarPinned, setIsSidebarPinned] = useState(() => localStorage.getItem('sidebar_pinned') === 'true');
   const { isDarkMode, toggleTheme } = useTheme();
@@ -517,9 +526,12 @@ export default function Layout({ children }) {
           label: 'Platform Control',
           items: [
             { name: 'Command Center', path: '/', icon: LayoutDashboard },
-            { name: 'Renewals', path: '/renewals', icon: FileText },
-            { name: 'Quotations', path: '/quotations', icon: FileSpreadsheet, badge: 'AI' },
+            { name: terms.renewals, path: '/renewals', icon: FileText },
+            { name: terms.clients, path: '/clients', icon: Building2 },
+            { name: 'Quotations', path: '/quotations', icon: FileSpreadsheet },
             { name: 'Vendor Pricing', path: '/pricing', icon: Tag },
+            { name: 'Renewal Intelligence', path: '/intelligence', icon: Radar },
+            { name: 'Ask RMT', path: '/ask', icon: MessagesSquare },
           ],
         },
         {
@@ -528,6 +540,9 @@ export default function Layout({ children }) {
             { name: 'Subscriptions & Billing', path: '/billing', icon: CreditCard },
             { name: 'Users & Access', path: '/admin/users', icon: Users },
             { name: 'Departments', path: '/admin/departments', icon: Building2 },
+            { name: 'Setup Guide', path: '/onboarding', icon: ListChecks },
+            { name: 'Business Setup', path: '/setup', icon: Settings2 },
+            { name: 'Enterprise Sign-in', path: '/sso', icon: ShieldCheck },
             { name: 'Audit & Compliance', path: '/activity-logs', icon: History },
             { name: 'Recovery Center', path: '/trash', icon: Trash2 },
           ],
@@ -536,7 +551,8 @@ export default function Layout({ children }) {
           label: 'Operations & Alerts',
           items: [
             { name: 'Email Center', path: '/automation', icon: Mail },
-            { name: 'Channel Integrations', path: '/channels', icon: MessageSquare, badge: 'WhatsApp' },
+            { name: 'Channel Integrations', path: '/channels', icon: MessageSquare },
+            { name: 'Integration Hub', path: '/integrations', icon: Plug },
             { name: 'Notifications', path: '/notifications', icon: Bell },
           ],
         },
@@ -544,6 +560,7 @@ export default function Layout({ children }) {
           label: 'Insights',
           items: [
             { name: 'Analytics', path: '/reports', icon: BarChart3 },
+            { name: 'Financial Intelligence', path: '/finance-intel', icon: Coins },
             { name: 'Team Performance', path: '/analytics', icon: TrendingUp },
             { name: 'Field Operations', path: '/visits', icon: MapPin },
           ],
@@ -557,9 +574,12 @@ export default function Layout({ children }) {
           label: 'Operations',
           items: [
             { name: 'Operations Hub', path: '/', icon: LayoutDashboard },
-            { name: 'Renewal Queue', path: '/renewals', icon: FileText },
-            { name: 'Quotations', path: '/quotations', icon: FileSpreadsheet, badge: 'AI' },
+            { name: `${terms.renewal} Queue`, path: '/renewals', icon: FileText },
+            { name: terms.clients, path: '/clients', icon: Building2 },
+            { name: 'Quotations', path: '/quotations', icon: FileSpreadsheet },
             { name: 'Vendor Pricing', path: '/pricing', icon: Tag },
+            { name: 'Renewal Intelligence', path: '/intelligence', icon: Radar },
+            { name: 'Ask RMT', path: '/ask', icon: MessagesSquare },
           ],
         },
         {
@@ -575,6 +595,7 @@ export default function Layout({ children }) {
           label: 'Reporting & Alerts',
           items: [
             { name: 'Department Insights', path: '/reports', icon: BarChart3 },
+            { name: 'Financial Intelligence', path: '/finance-intel', icon: Coins },
             { name: 'Email Center', path: '/automation', icon: Mail },
             { name: 'Alerts & Notifications', path: '/notifications', icon: Bell },
           ],
@@ -588,9 +609,12 @@ export default function Layout({ children }) {
         label: 'My Workspace',
         items: [
           { name: 'My Dashboard', path: '/', icon: LayoutDashboard },
-          { name: 'My Renewals', path: '/renewals', icon: FileText },
-          { name: 'Quotations', path: '/quotations', icon: FileSpreadsheet, badge: 'AI' },
+          { name: `My ${terms.renewals}`, path: '/renewals', icon: FileText },
+          { name: `My ${terms.clients}`, path: '/clients', icon: Building2 },
+          { name: 'Quotations', path: '/quotations', icon: FileSpreadsheet },
           { name: 'Vendor Pricing', path: '/pricing', icon: Tag },
+          { name: 'Renewal Intelligence', path: '/intelligence', icon: Radar },
+          { name: 'Ask RMT', path: '/ask', icon: MessagesSquare },
         ],
       },
       {
@@ -601,7 +625,7 @@ export default function Layout({ children }) {
         ],
       },
     ];
-  }, [user?.role]);
+  }, [user?.role, terms]);
 
   const [pageBellCount, setPageBellCount] = useState(0);
 
@@ -685,12 +709,10 @@ export default function Layout({ children }) {
           isSidebarPinned ? 'lg:pl-[260px]' : 'lg:pl-14'
         }`}
       >
-        {/* Floating Top-Right Notification Button (Fallback if page hasn't mounted its own inline bell) */}
-        {!isPageBellMounted && (
-          <div className="fixed top-3.5 right-4 sm:right-6 z-40">
-            <NotificationBell isFloating />
-          </div>
-        )}
+        {/* Floating Top-Right Controls: Notification Bell */}
+        <div className="fixed top-3.5 right-4 sm:right-6 z-40 flex items-center gap-2">
+          {!isPageBellMounted && <NotificationBell isFloating />}
+        </div>
 
         {/* Mobile Menu Toggle Button */}
         <button

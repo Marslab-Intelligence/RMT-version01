@@ -83,7 +83,7 @@ export async function authenticateToken(req, res, next) {
     if (req.user.role === 'ceo' && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
       const url = req.originalUrl || '';
       const isAuthSelfAction = (url.startsWith('/api/auth/') && !url.startsWith('/api/auth/recovery/admin-assist')) || url.startsWith('/api/support/') || url.startsWith('/api/account/');
-      const isIntelligenceQuery = url.startsWith('/api/ceo/intelligence/query');
+      const isIntelligenceQuery = url.startsWith('/api/ceo/intelligence/query') || url.startsWith('/api/assistant/ask');
       // The CEO's own review preferences (alert lines, monthly email) are not operational data
       const isOwnReviewSetting = url.startsWith('/api/ceo/compare/settings') || url.startsWith('/api/ceo/compare/send-test');
       if (!isAuthSelfAction && !isIntelligenceQuery && !isOwnReviewSetting) {

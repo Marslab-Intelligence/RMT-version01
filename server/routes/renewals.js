@@ -16,6 +16,7 @@ import { getNextRenewalId, getNextRenewalIdsBatch } from '../utils/idGenerator.j
 import { verifyOptOutToken } from '../utils/optOutToken.js';
 import { assertWithinPlan, incrementUsage } from '../services/planService.js';
 import { createZip } from '../utils/zipHelper.js';
+import { scheduleRecompute } from '../services/renewalIntel/service.js';
 
 // SECURITY: Escape HTML entities to prevent XSS in user-generated content
 function escapeHtml(str) {
@@ -94,6 +95,7 @@ router.use((req, res, next) => {
     res.on('finish', () => {
       if (res.statusCode >= 200 && res.statusCode < 300) {
         intelligenceCache.invalidate();
+        scheduleRecompute(req.user?.tenantId || req.tenant?.id);
       }
     });
   }
@@ -435,7 +437,7 @@ router.get('/', authenticateToken, async (req, res) => {
     END ASC`;
 
     if (sortCol === 'renewal_date') {
-      query += ` ORDER BY ${sortTierSql}, CASE WHEN renewal_date IS NULL THEN 1 ELSE 0 END ASC, renewal_date ${sortOrder}`;
+      query += ` ORDER BY CASE WHEN renewal_date IS NULL THEN 1 ELSE 0 END ASC, renewal_date ${sortOrder}, ${sortTierSql}`;
     } else {
       query += ` ORDER BY ${sortTierSql}, ${sortCol} ${sortOrder}`;
     }

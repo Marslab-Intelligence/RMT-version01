@@ -77,7 +77,7 @@ const SAMPLE_PROMPTS = [
 ];
 
 export default function CustomDashboardStudio() {
-  const { user, token } = useAuth();
+  const { user, token, getValidToken } = useAuth();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [resetting, setResetting] = useState(false);
@@ -95,16 +95,44 @@ export default function CustomDashboardStudio() {
   const [aiLoading, setAiLoading] = useState(false);
   const [aiResult, setAiResult] = useState(null);
 
+  const getAuthToken = async () => {
+    try {
+      if (getValidToken) {
+        const fresh = await getValidToken();
+        if (fresh) return fresh;
+      }
+    } catch {
+      // fallback to active token
+    }
+    return token;
+  };
+
   // Fetch initial config
   const fetchConfig = async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/dashboard/custom-config', {
+      let activeToken = await getAuthToken();
+      let res = await fetch('/api/dashboard/custom-config', {
         headers: {
-          Authorization: `Bearer ${token}`,
+          Authorization: `Bearer ${activeToken}`,
           'Content-Type': 'application/json',
         },
       });
+
+      // If token expired / unauthorized, attempt silent refresh retry
+      if ((res.status === 401 || res.status === 403) && getValidToken) {
+        const freshToken = await getValidToken();
+        if (freshToken && freshToken !== activeToken) {
+          activeToken = freshToken;
+          res = await fetch('/api/dashboard/custom-config', {
+            headers: {
+              Authorization: `Bearer ${activeToken}`,
+              'Content-Type': 'application/json',
+            },
+          });
+        }
+      }
+
       if (!res.ok) throw new Error('Failed to load custom dashboard config.');
       const data = await res.json();
       setConfig(data.config || {});
@@ -113,7 +141,7 @@ export default function CustomDashboardStudio() {
 
       // Preload real-time stats for ultra-realistic live mockup preview
       fetch('/api/dashboard/stats', {
-        headers: { Authorization: `Bearer ${token}` },
+        headers: { Authorization: `Bearer ${activeToken}` },
       })
         .then((r) => (r.ok ? r.json() : null))
         .then((sData) => {
@@ -122,14 +150,38 @@ export default function CustomDashboardStudio() {
         .catch(() => {});
     } catch (err) {
       console.error(err);
-      toast.error(err.message || 'Error loading dashboard settings.');
+      // Resilient fallback: ensure studio never stays broken with 0 widgets
+      const defaultTmpl = user?.role === 'dept_admin' ? 'risk_guardian' : user?.role === 'user' ? 'sales_closer' : 'executive_velocity';
+      const defaultWidgets = user?.role === 'dept_admin'
+        ? ['kpi_priority_pulse', 'table_overdue_contracts', 'table_pending_approvals', 'chart_status_breakdown', 'chart_monthly_trend']
+        : user?.role === 'user'
+        ? ['kpi_pipeline_health', 'kpi_priority_pulse', 'table_action_queue', 'table_due_this_week', 'chart_status_breakdown']
+        : ['kpi_revenue_velocity', 'kpi_priority_pulse', 'chart_monthly_trend', 'chart_service_distribution', 'table_action_queue'];
+
+      setConfig((prev) => prev || {
+        isEnabled: false,
+        activeTemplate: defaultTmpl,
+        templateName: defaultTmpl === 'risk_guardian' ? 'Operations & Risk Guardian' : defaultTmpl === 'sales_closer' ? 'Sales Quota & Pipeline Closer' : 'Executive Velocity',
+        themeAccent: user?.role === 'dept_admin' ? 'amber' : user?.role === 'user' ? 'indigo' : 'brand',
+        density: user?.role === 'dept_admin' ? 'compact' : 'comfortable',
+        widgets: defaultWidgets,
+        customTitle: `${user?.fullName || 'User'}'s Custom Workspace`,
+        quickFilters: { dateRange: 'all', status: 'all' },
+      });
+      toast.error('Could not sync custom dashboard from server. Loaded safe role layout.');
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    if (token) fetchConfig();
+    let isMounted = true;
+    if (token) {
+      fetchConfig();
+    }
+    return () => {
+      isMounted = false;
+    };
   }, [token]);
 
   // Handle Save
@@ -138,10 +190,11 @@ export default function CustomDashboardStudio() {
     if (!payloadToSave) return;
     setSaving(true);
     try {
+      const activeToken = await getAuthToken();
       const res = await fetch('/api/dashboard/custom-config', {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${token}`,
+          Authorization: `Bearer ${activeToken}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(payloadToSave),
@@ -170,10 +223,11 @@ export default function CustomDashboardStudio() {
 
     setResetting(true);
     try {
+      const activeToken = await getAuthToken();
       const res = await fetch('/api/dashboard/custom-config', {
         method: 'DELETE',
         headers: {
-          Authorization: `Bearer ${token}`,
+          Authorization: `Bearer ${activeToken}`,
         },
       });
       const data = await res.json();
@@ -247,10 +301,11 @@ export default function CustomDashboardStudio() {
     setAiResult(null);
 
     try {
+      const activeToken = await getAuthToken();
       const res = await fetch('/api/dashboard/ai-suggest', {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${token}`,
+          Authorization: `Bearer ${activeToken}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({ prompt: aiPrompt }),

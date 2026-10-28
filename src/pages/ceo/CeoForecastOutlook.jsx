@@ -179,6 +179,8 @@ export default function CeoForecastOutlook() {
                   color: '#fff',
                   fontSize: '11px',
                 }}
+                itemStyle={{ color: '#ffffff' }}
+                labelStyle={{ color: '#cbd5e1', fontWeight: 600 }}
               />
               <Area type="monotone" dataKey="actualRevenue" stroke="#a559a5" strokeWidth={2.5} fill="url(#histGrad)" name="Actual Revenue" />
               <Area type="monotone" dataKey="forecastOptimistic" stroke="#10b981" strokeWidth={2} strokeDasharray="4 4" fill="url(#forecastOptGrad)" name="Optimistic Scenario" />

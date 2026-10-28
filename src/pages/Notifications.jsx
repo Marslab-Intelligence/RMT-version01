@@ -272,6 +272,7 @@ export default function Notifications() {
         </div>
 
         <div className="flex items-center gap-3">
+          <button onClick={() => navigate('/notification-settings')} className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 bg-white/50 dark:bg-white/5 border border-surface-200 dark:border-surface-700 rounded-xl hover:border-brand-500 transition-all shadow-sm">Settings &amp; preferences</button>
           {filteredNotifications.some(n => n.read === 0) && (
             <button
               onClick={handleMarkAllAsRead}

@@ -12,6 +12,7 @@ import { runWithTenantContext } from '../../context/tenantContext.js';
 import { safeFetch } from './http.js';
 import { adapterFor } from './registry.js';
 import { listIntegrations, getIntegration, credsOf, saveCredsPatch } from './store.js';
+import { mayWrite, logBlocked, touchFreshness } from '../domain/sor.js';
 import { canonicalQuotation, extractQuotationNumbers, apportion, round2, num, toDateOnly } from './common.js';
 
 const S = 'marslab_schema';
@@ -220,6 +221,10 @@ export async function applyQuotationInvoices(tenantId, quotationNumber) {
   const totalParts = apportion(total, weights);
   const paidParts = apportion(paid, weights);
   let changed = 0;
+  // system-of-record: finance may only write these fields if the tenant has made finance their owner
+  const FIN = ['invoice_number', 'invoice_value', 'invoice_status', 'payment_status', 'payment_amount'];
+  const allowed = await mayWrite('finance', FIN);
+  if (!allowed) { for (const r of renewals.slice(0, 50)) await logBlocked('finance', r.unique_id, FIN.slice(0, 2), 'Invoice data is owned by RMT in the data-ownership settings'); return 0; }
   for (let i = 0; i < renewals.length; i++) {
     const r = renewals[i];
     const bal = round2(totalParts[i] - paidParts[i]);
@@ -313,6 +318,7 @@ export async function syncIntegration(tenantId, rowIn) {
     } catch (e) { result.errors.push(`Reading invoices: ${e.message}`); await log(tenantId, row.id, 'pull', 'invoice', null, null, 'error', e.message); }
     if (result.errors.length) await markResult(tenantId, row.id, result.errors.join(' | '));
     else await markResult(tenantId, row.id, null, cursors);
+    await touchFreshness('finance', { ok: !result.errors.length, error: result.errors.join(' | ') || null, recordsIn: result.invoicesSeen + result.quotationsImported, recordsOut: result.pushed, expectedEveryMinutes: 30 }).catch(() => {});
     return result;
   } finally {
     running.delete(row.id);

@@ -48,6 +48,17 @@ dns.lookup = function (hostname, options, callback) {
 
 import authRoutes from './routes/auth.js';
 import renewalRoutes from './routes/renewals.js';
+import smartImportRoutes from './routes/smartImport.js';
+import renewalIntelRoutes from './routes/renewalIntel.js';
+import domainRoutes from './routes/domain.js';
+import onboardingRoutes from './routes/onboarding.js';
+import dataSyncRoutes from './routes/dataSync.js';
+import { hubRouter, inboundRouter } from './routes/integrationHub.js';
+import clientRoutes from './routes/clients.js';
+import { notifyRouter, openRouter } from './routes/notify.js';
+import financeIntelRoutes from './routes/financeIntel.js';
+import nlqRoutes from './routes/nlq.js';
+import { ssoAdminRouter, ssoPublicRouter } from './routes/sso.js';
 import infraRoutes from './routes/infra.js';
 import dashboardRoutes from './routes/dashboard.js';
 import webhookRoutes from './routes/webhooks.js';
@@ -287,6 +298,9 @@ import { resolveTenant } from './middleware/tenant.js';
 // ============================================================
 app.use('/api/platform', platformRouter);
 app.use('/api/auth', authRoutes);
+app.use('/api/auth/sso', ssoPublicRouter);
+app.use('/api/integrations/inbound', inboundRouter);
+app.use('/api/notify/open', openRouter);
 
 // ============================================================
 // Multi-Tenant Context Resolution (Subdomain / Header / ALS)
@@ -306,7 +320,18 @@ app.use('/api', licenseGate);
 // Routes
 // ============================================================
 app.use('/api/infra', infraRoutes);
+app.use('/api', renewalIntelRoutes);
+app.use('/api/domain', domainRoutes);
+app.use('/api/onboarding', onboardingRoutes);
+app.use('/api/integrations/hub', hubRouter);
+app.use('/api/clients', clientRoutes);
+app.use('/api/notify', notifyRouter);
+app.use('/api/finance-intel', financeIntelRoutes);
+app.use('/api/assistant', nlqRoutes);
+app.use('/api/sso', ssoAdminRouter);
+app.use('/api/config/data-sync', dataSyncRoutes);
 app.use('/api/renewals', renewalRoutes);
+app.use('/api/import', smartImportRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/webhooks', webhookRoutes);
 app.use('/api/visits', visitRoutes);

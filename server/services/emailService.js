@@ -108,7 +108,13 @@ export async function sendEmailDirect({ to, cc, subject, html, from, replyTo, te
   const fromAddress = from || senderConfig.senderString;
   const activeTransporter = systemTransporter;
 
-  if (!EMAIL_ENABLED || !activeTransporter) {
+  const isDemoOrLocalRecipient = (emailStr) => {
+    if (!emailStr) return false;
+    const emails = String(emailStr).split(',').map(s => s.trim().toLowerCase());
+    return emails.every(e => e.endsWith('.demo.rmt.local') || e.endsWith('.local') || e.endsWith('.test'));
+  };
+
+  if (!EMAIL_ENABLED || !activeTransporter || isDemoOrLocalRecipient(to)) {
     console.log(`📧 [EMAIL SIMULATION] From: ${fromAddress} | To: ${to}${cc ? ` | CC: ${cc}` : ''}${replyTo ? ` | Reply-To: ${replyTo}` : ''} | Subject: ${subject}`);
     return { success: true, simulated: true, from: fromAddress };
   }

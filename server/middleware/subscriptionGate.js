@@ -49,6 +49,17 @@ const PAST_DUE_ALLOWED_PREFIXES = [
  */
 export async function subscriptionGate(req, res, next) {
   try {
+    // Demo instances and demo sandboxes never lock users out with 402/trial-expired
+    if (
+      process.env.DEMO_INSTANCE === 'true' ||
+      req.tenant?.slug?.startsWith('demo-') ||
+      req.tenant?.id?.startsWith('demo-') ||
+      req.tenant?.is_demo === true
+    ) {
+      req.subscriptionStatus = 'active';
+      return next();
+    }
+
     const tenantId = req.user?.tenantId || req.tenant?.id;
     if (!tenantId) return next(); // unauthenticated path, let auth handle it
 

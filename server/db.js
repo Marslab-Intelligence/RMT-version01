@@ -607,7 +607,7 @@ export const initDb = async () => {
 
       -- Any remaining 'admin' rows default into dept_admin of Software —
       -- a starting point, reassignable via the Departments UI.
-      UPDATE users SET role = 'dept_admin', department_id = (SELECT id FROM departments WHERE slug = 'software-renewals' ORDER BY id ASC LIMIT 1)
+      UPDATE users SET role = 'dept_admin', department_id = (SELECT id FROM departments WHERE slug = 'software-renewals' AND tenant_id = users.tenant_id ORDER BY id ASC LIMIT 1)
       WHERE role = 'admin';
     `);
 
@@ -617,20 +617,20 @@ export const initDb = async () => {
     // department for testing, rather than everyone landing on category #1.
     await pool.query(`
       WITH software_categories AS (
-        SELECT id, ROW_NUMBER() OVER (ORDER BY id) as rn
+        SELECT id, department_id, ROW_NUMBER() OVER (ORDER BY id) as rn
         FROM categories
-        WHERE department_id = (SELECT id FROM departments WHERE slug = 'software-renewals' ORDER BY id ASC LIMIT 1)
       ),
       sales_users AS (
-        SELECT id, ROW_NUMBER() OVER (ORDER BY created_at) as rn
+        SELECT id, tenant_id, ROW_NUMBER() OVER (ORDER BY created_at) as rn
         FROM users WHERE role = 'sales'
       )
       UPDATE users u
       SET role = 'user',
-          department_id = (SELECT id FROM departments WHERE slug = 'software-renewals' ORDER BY id ASC LIMIT 1),
+          department_id = d.id,
           category_id = sc.id
       FROM sales_users su
-      JOIN software_categories sc ON sc.rn = ((su.rn - 1) % GREATEST((SELECT COUNT(*) FROM software_categories), 1)) + 1
+      LEFT JOIN departments d ON d.tenant_id = su.tenant_id AND d.slug = 'software-renewals'
+      LEFT JOIN software_categories sc ON sc.department_id = d.id AND sc.rn = ((su.rn - 1) % GREATEST((SELECT COUNT(*) FROM software_categories WHERE department_id = d.id), 1)) + 1
       WHERE u.id = su.id AND u.role = 'sales';
     `);
 
@@ -739,6 +739,22 @@ export const initDb = async () => {
       CREATE INDEX IF NOT EXISTS idx_quotations_dept ON quotations(department_id);
       CREATE INDEX IF NOT EXISTS idx_quotations_created_by ON quotations(created_by);
       CREATE INDEX IF NOT EXISTS idx_quotations_created_at ON quotations(created_at);
+
+      CREATE TABLE IF NOT EXISTS assistant_learning_memory (
+        id SERIAL PRIMARY KEY,
+        tenant_id UUID,
+        user_id INTEGER,
+        normalized_query VARCHAR(500) NOT NULL,
+        intent VARCHAR(80) NOT NULL,
+        answer_preview TEXT,
+        hit_count INTEGER DEFAULT 1,
+        thumbs_up_count INTEGER DEFAULT 0,
+        thumbs_down_count INTEGER DEFAULT 0,
+        last_asked_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        CONSTRAINT uq_assistant_tenant_query UNIQUE (tenant_id, normalized_query)
+      );
+      CREATE INDEX IF NOT EXISTS idx_assistant_learning_tenant ON assistant_learning_memory(tenant_id);
     `);
 
     // Seed default automation settings only if an active tenant exists

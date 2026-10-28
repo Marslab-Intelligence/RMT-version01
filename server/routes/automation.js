@@ -181,15 +181,19 @@ router.post('/toggle', authenticateToken, requireRole('super_admin'), async (req
       `Email automation has been ${action === 'start' ? 'started' : 'stopped'} by admin ${req.user.fullName}. Reason: ${note}`
     ]);
 
-    const { rows: updatedSettings } = await db.query(`SELECT value FROM automation_settings WHERE key = 'email_automation'`);
+    const { rows: updatedSettings } = await db.query(
+      `SELECT value FROM automation_settings WHERE tenant_id = $1 AND key = 'email_automation'`,
+      [req.user.tenantId]
+    );
     const status = updatedSettings.length > 0 ? updatedSettings[0].value : 'stop';
 
     const { rows: logs } = await db.query(`
       SELECT al.*, u.full_name as performed_by_name 
       FROM automation_logs al 
       LEFT JOIN users u ON al.performed_by = u.id 
+      WHERE al.tenant_id = $1
       ORDER BY al.performed_at DESC
-    `);
+    `, [req.user.tenantId]);
 
     res.json({ status, logs });
   } catch (err) {
@@ -295,7 +299,10 @@ const TIMEZONES = [
 ];
 
 async function loadSendTime(tenantId) {
-  const { rows: [setting] } = await db.query(`SELECT value FROM automation_settings WHERE key = 'send_time'`);
+  const { rows: [setting] } = await db.query(
+    `SELECT value FROM automation_settings WHERE tenant_id = $1 AND key = 'send_time'`,
+    [tenantId]
+  );
   const { rows: [tenant] } = await db.query(`SELECT timezone FROM tenants WHERE id = $1`, [tenantId]);
   const timezone = tenant?.timezone || 'Asia/Kolkata';
   return {
@@ -325,10 +332,10 @@ router.post('/send-time', authenticateToken, requireRole('super_admin'), async (
   }
   try {
     await db.query(
-      `INSERT INTO automation_settings (key, value, updated_by, updated_at)
-       VALUES ('send_time', $1, $2, CURRENT_TIMESTAMP)
+      `INSERT INTO automation_settings (tenant_id, key, value, updated_by, updated_at)
+       VALUES ($1, 'send_time', $2, $3, CURRENT_TIMESTAMP)
        ON CONFLICT (tenant_id, key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = CURRENT_TIMESTAMP`,
-      [sendTime, req.user.id]
+      [req.user.tenantId, sendTime, req.user.id]
     );
     if (timezone) await db.query(`UPDATE tenants SET timezone = $2 WHERE id = $1`, [req.user.tenantId, timezone]);
     res.json({ success: true, ...(await loadSendTime(req.user.tenantId)) });
