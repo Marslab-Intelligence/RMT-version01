@@ -464,15 +464,26 @@ app.listen(PORT, async () => {
   }
 });
 
+// Prevent closed terminal/pipe EPIPE errors from crashing or spinning the event loop
+process.stdout?.on?.('error', (err) => { if (err.code === 'EPIPE') return; });
+process.stderr?.on?.('error', (err) => { if (err.code === 'EPIPE') return; });
+
 process.on('uncaughtException', (err) => {
-  console.error('🔥 [Process UncaughtException]', err?.message || err);
+  if (err?.code === 'EPIPE') return;
+  try {
+    console.error('🔥 [Process UncaughtException]', err?.message || err);
+  } catch (_) {}
 });
 
 process.on('unhandledRejection', (reason) => {
-  console.error('🔥 [Process UnhandledRejection]', reason?.message || reason);
+  try {
+    console.error('🔥 [Process UnhandledRejection]', reason?.message || reason);
+  } catch (_) {}
 });
 
 process.on('SIGHUP', () => {
-  console.log('⚠️ [Process] Received SIGHUP — ignoring to keep server running');
+  try {
+    console.log('⚠️ [Process] Received SIGHUP — ignoring to keep server running');
+  } catch (_) {}
 });
 
