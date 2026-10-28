@@ -1,11 +1,12 @@
 import React, { useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { Save, User, Shield, Settings as SettingsIcon, KeyRound, Zap, Camera, Trash2, Sun, Moon, Palette, PanelLeft, LogOut, LifeBuoy, Monitor, Check, LayoutGrid } from 'lucide-react';
+import { Save, User, Shield, Settings as SettingsIcon, KeyRound, Zap, Camera, Trash2, Sun, Moon, Palette, PanelLeft, LogOut, LifeBuoy, Monitor, Check, LayoutGrid, Coins, Globe2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import StatusBadge from '../components/common/StatusBadge';
 import MfaSettingsCard from '../components/auth/MfaSettingsCard';
 import MfaPolicyCard from '../components/auth/MfaPolicyCard';
 import { useTheme } from '../context/ThemeContext';
+import { useCurrency } from '../context/CurrencyContext';
 import Support from './Support';
 import CustomDashboardStudio from '../components/dashboard/CustomDashboardStudio';
 import { ChangeEmailCard, OwnershipCard, DevicesCard } from '../components/auth/AccountSecurityCards';
@@ -37,6 +38,7 @@ function fileToAvatar(file) {
 export default function Settings() {
   const { user, token, setUser, logout } = useAuth();
   const { isDarkMode, setTheme, themeMode, setThemeMode } = useTheme();
+  const { currency, setCurrency, availableCurrencies, currencyConfig } = useCurrency();
   const [params] = useSearchParams();
   const [activeTab, setActiveTab] = useState(['profile', 'appearance', 'custom_dashboard', 'security', 'support', 'system'].includes(params.get('tab')) ? params.get('tab') : 'profile');
   const fileRef = useRef(null);
@@ -471,6 +473,75 @@ export default function Settings() {
                 </div>
               </div>
 
+              {/* Currency & Regional Preferences Card */}
+              <div className="card p-6 border-slate-200/80 dark:border-white/10 shadow-xl">
+                <div className="flex items-center gap-2 pb-4 mb-5 border-b border-slate-200/60 dark:border-white/10">
+                  <Coins className="w-5 h-5 text-brand-500" />
+                  <div>
+                    <h2 className="text-base font-black text-slate-900 dark:text-white">Application Currency</h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Choose your default currency for renewal values, financial summaries, quotations, and analytics.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {availableCurrencies.map((c) => {
+                    const isSelected = c.code === currency;
+                    return (
+                      <button
+                        key={c.code}
+                        type="button"
+                        onClick={() => {
+                          setCurrency(c.code);
+                          toast.success(`Currency switched to ${c.name} (${c.symbol})`);
+                        }}
+                        className={`group relative text-left p-4 rounded-2xl border-2 transition-all duration-200 cursor-pointer flex flex-col justify-between ${
+                          isSelected
+                            ? 'border-brand-500 ring-2 ring-brand-500/20 bg-brand-500/[0.04] dark:bg-brand-500/10 shadow-sm'
+                            : 'border-slate-200/90 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20 bg-white dark:bg-slate-900/40'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between mb-3">
+                          <span className="text-2xl leading-none">{c.flag}</span>
+                          {isSelected && (
+                            <div className="w-5 h-5 rounded-full bg-brand-500 flex items-center justify-center shrink-0 shadow-xs">
+                              <Check className="w-3.5 h-3.5 text-white stroke-[3]" />
+                            </div>
+                          )}
+                        </div>
+
+                        <div>
+                          <div className="flex items-baseline gap-1.5">
+                            <span className="text-sm font-black text-slate-900 dark:text-white font-mono">
+                              {c.code}
+                            </span>
+                            <span className="text-xs text-brand-600 dark:text-brand-400 font-bold">
+                              ({c.symbol})
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                            {c.name}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="mt-5 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-white/10 flex items-center justify-between text-xs">
+                  <div className="flex items-center gap-2">
+                    <Globe2 className="w-4 h-4 text-brand-500" />
+                    <span className="font-semibold text-slate-700 dark:text-slate-300">
+                      Active: <strong>{currencyConfig.name} ({currencyConfig.code} · {currencyConfig.symbol})</strong>
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-slate-400">
+                    Saved in browser preferences
+                  </span>
+                </div>
+              </div>
+
               <div className="card p-6 border-slate-200/80 dark:border-white/10 shadow-xl">
                 <div className="flex items-center gap-2 pb-4 mb-5 border-b border-slate-200/60 dark:border-white/10">
                   <PanelLeft className="w-5 h-5 text-brand-500" />
@@ -488,6 +559,7 @@ export default function Settings() {
                 </label>
               </div>
             </>
+
           )}
 
           {activeTab === 'custom_dashboard' && (

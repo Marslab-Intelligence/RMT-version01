@@ -35,7 +35,7 @@ export default function ScanAnimation({ fileName, analysis, fieldLabels, done })
     }
     const t = setInterval(() => {
       setStage((s) => Math.min(s + 1, STAGES.length - 1));
-    }, 600);
+    }, 130);
     return () => clearInterval(t);
   }, [done]);
 
@@ -54,7 +54,7 @@ export default function ScanAnimation({ fileName, analysis, fieldLabels, done })
         }
         return r + 1;
       });
-    }, 140);
+    }, 25);
     return () => clearInterval(t);
   }, [analysis, cols.length]);
 

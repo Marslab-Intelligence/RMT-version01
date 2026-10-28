@@ -531,7 +531,6 @@ export default function Layout({ children }) {
             { name: 'Quotations', path: '/quotations', icon: FileSpreadsheet },
             { name: 'Vendor Pricing', path: '/pricing', icon: Tag },
             { name: 'Renewal Intelligence', path: '/intelligence', icon: Radar },
-          { name: 'Ask RMT', path: '/ask', icon: MessagesSquare },
             { name: 'Ask RMT', path: '/ask', icon: MessagesSquare },
           ],
         },
@@ -580,7 +579,6 @@ export default function Layout({ children }) {
             { name: 'Quotations', path: '/quotations', icon: FileSpreadsheet },
             { name: 'Vendor Pricing', path: '/pricing', icon: Tag },
             { name: 'Renewal Intelligence', path: '/intelligence', icon: Radar },
-          { name: 'Ask RMT', path: '/ask', icon: MessagesSquare },
             { name: 'Ask RMT', path: '/ask', icon: MessagesSquare },
           ],
         },
@@ -711,12 +709,10 @@ export default function Layout({ children }) {
           isSidebarPinned ? 'lg:pl-[260px]' : 'lg:pl-14'
         }`}
       >
-        {/* Floating Top-Right Notification Button (Fallback if page hasn't mounted its own inline bell) */}
-        {!isPageBellMounted && (
-          <div className="fixed top-3.5 right-4 sm:right-6 z-40">
-            <NotificationBell isFloating />
-          </div>
-        )}
+        {/* Floating Top-Right Controls: Notification Bell */}
+        <div className="fixed top-3.5 right-4 sm:right-6 z-40 flex items-center gap-2">
+          {!isPageBellMounted && <NotificationBell isFloating />}
+        </div>
 
         {/* Mobile Menu Toggle Button */}
         <button

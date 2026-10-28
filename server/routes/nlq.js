@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import db from '../db.js';
 import { authenticateToken, requireRole } from '../middleware/auth.js';
-import { ask, INTENTS } from '../services/nlq/engine.js';
+import { ask, INTENTS, submitAssistantFeedback, getAssistantLearningStats } from '../services/nlq/engine.js';
 
 const router = Router();
 // Everyone who can see renewals may ask; the answers are scoped to what they can see.
@@ -15,5 +15,29 @@ router.post('/ask', authenticateToken, requireRole('super_admin', 'dept_admin', 
     res.json(r);
   } catch (e) { console.error('[nlq ask]', e); res.status(500).json({ error: 'Could not answer that.' }); }
 });
+
+router.post('/feedback', authenticateToken, async (req, res) => {
+  try {
+    const { question, isPositive } = req.body || {};
+    if (!question) return res.status(400).json({ error: 'Question is required for feedback.' });
+    const updated = await submitAssistantFeedback(req.user.tenantId, question, Boolean(isPositive));
+    res.json({ success: true, updated });
+  } catch (e) {
+    console.error('[nlq feedback]', e);
+    res.status(500).json({ error: 'Failed to record feedback.' });
+  }
+});
+
+router.get('/learning', authenticateToken, async (req, res) => {
+  try {
+    const stats = await getAssistantLearningStats(req.user.tenantId);
+    res.json(stats);
+  } catch (e) {
+    console.error('[nlq learning stats]', e);
+    res.status(500).json({ error: 'Failed to fetch learning stats.' });
+  }
+});
+
 router.get('/capabilities', authenticateToken, (req, res) => res.json({ intents: INTENTS.map(i => i.key) }));
 export default router;
+

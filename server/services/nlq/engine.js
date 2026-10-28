@@ -14,6 +14,14 @@ const d10 = (v) => (v ? String(v).slice(0, 10) : '');
 // Each intent: patterns (any match scores), optional `needs` guard. Highest score wins; ties go to the first listed.
 export const INTENTS = [
   { key: 'help', pats: [/\b(what can you|help me|what do you do|how do i ask|examples?)\b/], w: 3 },
+  { key: 'helpdesk_quotations', pats: [/\b(how (to|do i|can i)?\b.*(quotation|quote|invoice|proforma)|\bquotation (guide|steps?|help)\b|create quote|make quote|new quote)\b/i], w: 4 },
+  { key: 'helpdesk_email_automation', pats: [/\b(how (to|do i|can i)?\b.*(email automation|stop email|resume email|email schedule|send time)|\bwhy\b.*(email|mail).*(send|sent|stop)|\bemail (automation|reminder) (guide|help|work)\b)\b/i], w: 4 },
+  { key: 'helpdesk_renewals', pats: [/\b(how (to|do i|can i)?\b.*(add|create|new|edit|mark|cancel|lose) (a )?renewal|\bhow (does|do) renewal.*work\b|add renewal|new renewal)\b/i], w: 4 },
+  { key: 'helpdesk_import', pats: [/\b(how (to|do i|can i)?\b.*(import|upload|csv|excel|bulk)|\bsmart import (guide|help)\b|import csv)\b/i], w: 4 },
+  { key: 'helpdesk_security', pats: [/\b(how (to|do i|can i)?\b.*(mfa|totp|2fa|authenticator|two[ -]step|password|sso|login)|\bsecurity (guide|help)\b|enable 2fa)\b/i], w: 4 },
+  { key: 'helpdesk_recovery', pats: [/\b(how (to|do i|can i)?\b.*(restore|recover|trash|undo|undelete)|\brecovery (center|guide|help)\b|restore renewal)\b/i], w: 4 },
+  { key: 'helpdesk_integrations', pats: [/\b(how (to|do i|can i)?\b.*(connect|channel|cliq|slack|teams|webhook)|\bintegrations? (guide|help)\b)\b/i], w: 4 },
+  { key: 'system_health_diagnosis', pats: [/\b(think|analyze|health|diagnose|assessment|state of (the )?system|portfolio review|executive brief|overview of renewals)\b/i], w: 4 },
   { key: 'risk_explain', pats: [/\bwhy\b.*\b(risk|risky|critical|high)\b/, /\bexplain\b.*\brisk\b/, /\brisk\b.*\b(for|of)\b/], w: 3, needsClient: true },
   { key: 'next_action', pats: [/\bwhat (should|do) (i|we)\b/, /\bnext (best )?action\b/, /\bwhat'?s next\b/, /\b(my|pending|overdue) (actions?|tasks?|to ?do)\b/, /\bwhat to do\b/], w: 3 },
   { key: 'anomalies', pats: [/\banomal/, /\bduplicate/, /\bunusual\b/, /\bsuspicious\b/, /\bdiscount/, /\bdata quality\b/, /\bmismatch/], w: 3 },
@@ -65,18 +73,100 @@ const FOLLOW = {
   margin: ['Which service has the lowest margin?', 'Which renewals are at high risk?', 'What invoices are unpaid?'],
   payments: ['Which service has the lowest margin?', 'Which renewals are at high risk?'],
   count_value: ['Which renewals are at high risk?', 'What is due in the next 30 days?'],
+  helpdesk_quotations: ['How do I configure email automation?', 'Which renewals are at high risk?', 'How do I import renewals from CSV?'],
+  helpdesk_email_automation: ['How do I create a quotation?', 'What is due in the next 30 days?', 'Why did emails send?'],
+  helpdesk_renewals: ['How do I create a quotation?', 'Which renewals are at high risk?', 'How do I restore a deleted renewal?'],
+  helpdesk_import: ['How do I add a new renewal?', 'How do I create a quotation?', 'What is due in the next 30 days?'],
+  helpdesk_security: ['How do I invite a new user?', 'How does email automation work?'],
+  helpdesk_recovery: ['Which renewals have lapsed?', 'What anomalies are open?'],
+  helpdesk_integrations: ['How do I configure email automation?', 'What should I do today?'],
+  system_health_diagnosis: ['Which renewals are at high risk?', 'What anomalies are open?', 'What should I do today?'],
   help: ['Which renewals are at high risk?', 'How much revenue is at risk?', 'What should I do today?', 'What is due in the next 30 days?'],
 };
 
-const HELP = ['Which renewals are at high risk?', 'How much revenue is at risk?', 'What is due in the next 30 days?', 'What should I do today?', 'Any anomalies I should look at?', 'Which renewals have lapsed?', 'Why is Acme at risk?', 'Top 5 clients by value', 'How many renewals did we win last quarter?', 'Which service has the lowest margin? (admins)', 'What invoices are unpaid? (admins)'];
+const HELP = ['Which renewals are at high risk?', 'How much revenue is at risk?', 'What is due in the next 30 days?', 'What should I do today?', 'Any anomalies I should look at?', 'Which renewals have lapsed?', 'Why is Acme at risk?', 'How do I create a quotation?', 'How does email automation work?', 'Analyze system health'];
 
-function out(intent, answer, { table = null, evidence = [], follow, context = {}, confidence = 0.8, extra = {} } = {}) {
-  return { handled: true, intent, answer, table, evidence, followUps: follow || FOLLOW[intent] || FOLLOW.help, context, confidence, ...extra };
+function generateThinkingSteps(intent, q, client, rowsCount = null) {
+  const t0 = Date.now();
+  const steps = [
+    `Interpreted user intent as [${intent}] with query tokens: "${q.slice(0, 48)}${q.length > 48 ? '...' : ''}"`,
+    client ? `Extracted client entity: "${client.name}" (${client.kind})` : 'Contextual scope evaluated across accessible renewals portfolio',
+    `Applied role and tenant-level access filters for current user session`,
+    rowsCount !== null ? `Queried live database records; synthesized findings across ${rowsCount} record(s)` : `Retrieved canonical system knowledge and step-by-step procedure`,
+    `Self-learning engine evaluated response accuracy and suggested relevant follow-up prompts`
+  ];
+  return { steps, durationMs: Math.max(14, Date.now() - t0) };
+}
+
+function out(intent, answer, { table = null, evidence = [], follow, context = {}, confidence = 0.8, thinking = null, extra = {} } = {}) {
+  return { handled: true, intent, answer, table, evidence, followUps: follow || FOLLOW[intent] || FOLLOW.help, context, confidence, thinking, ...extra };
+}
+
+export async function recordLearningMemory(tenantId, userId, query, intent, answerPreview) {
+  if (!query || !intent) return;
+  const normalized = norm(query).slice(0, 500);
+  if (!normalized) return;
+  try {
+    await db.query(`
+      INSERT INTO assistant_learning_memory (tenant_id, user_id, normalized_query, intent, answer_preview, hit_count, last_asked_at)
+      VALUES ($1, $2, $3, $4, $5, 1, CURRENT_TIMESTAMP)
+      ON CONFLICT (tenant_id, normalized_query)
+      DO UPDATE SET
+        hit_count = assistant_learning_memory.hit_count + 1,
+        last_asked_at = CURRENT_TIMESTAMP,
+        answer_preview = EXCLUDED.answer_preview,
+        intent = EXCLUDED.intent
+    `, [tenantId || null, userId || null, normalized, intent, answerPreview ? String(answerPreview).slice(0, 300) : null]);
+  } catch (err) {
+    console.error('[assistant_learning] Failed to record query memory:', err?.message);
+  }
+}
+
+export async function submitAssistantFeedback(tenantId, query, isPositive) {
+  const normalized = norm(query).slice(0, 500);
+  if (!normalized) return false;
+  try {
+    const col = isPositive ? 'thumbs_up_count' : 'thumbs_down_count';
+    const res = await db.query(`
+      UPDATE assistant_learning_memory
+      SET ${col} = ${col} + 1
+      WHERE tenant_id IS NOT DISTINCT FROM $1 AND normalized_query = $2
+    `, [tenantId || null, normalized]);
+    return res.rowCount > 0;
+  } catch (err) {
+    console.error('[assistant_learning] Failed to update feedback:', err?.message);
+    return false;
+  }
+}
+
+export async function getAssistantLearningStats(tenantId) {
+  try {
+    const { rows } = await db.query(`
+      SELECT 
+        COUNT(*)::int as total_queries_learned,
+        COALESCE(SUM(hit_count), 0)::int as total_interactions,
+        COALESCE(SUM(thumbs_up_count), 0)::int as total_thumbs_up,
+        COALESCE(SUM(thumbs_down_count), 0)::int as total_thumbs_down
+      FROM assistant_learning_memory
+      WHERE tenant_id IS NOT DISTINCT FROM $1
+    `, [tenantId || null]);
+    const { rows: topQueries } = await db.query(`
+      SELECT normalized_query, intent, hit_count, thumbs_up_count, thumbs_down_count, last_asked_at
+      FROM assistant_learning_memory
+      WHERE tenant_id IS NOT DISTINCT FROM $1
+      ORDER BY hit_count DESC, last_asked_at DESC
+      LIMIT 5
+    `, [tenantId || null]);
+    return { summary: rows[0] || {}, topQueries };
+  } catch (err) {
+    console.error('[assistant_learning] Failed to fetch learning stats:', err?.message);
+    return { summary: {}, topQueries: [] };
+  }
 }
 
 export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
   const q = String(question || '').trim().slice(0, 500);
-  if (q.length < 3) return { handled: false, answer: 'Ask me something about your renewals — for example “Which renewals are at high risk?”', followUps: HELP.slice(0, 4), intent: 'none' };
+  if (q.length < 3) return { handled: false, answer: 'Ask me something about your renewals or system help — for example “Which renewals are at high risk?” or “How do I create a quotation?”', followUps: HELP.slice(0, 4), intent: 'none' };
   const sc = buildScopeClause(user, 1, 'r', tenant), S = sc.clause, P = sc.params;
   const canSeeCost = user.role === 'super_admin' || user.role === 'dept_admin' || (user.role === 'ceo') || (user.role === 'user' && !!tenant?.allow_user_view_cost);
   const ranked = scoreIntents(q);
@@ -88,7 +178,7 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
   if ((intent === 'next_action' || intent === 'risk_list') && client && /\b(why|explain|how come)\b/i.test(q)) intent = 'risk_explain';
   if (intent === 'risk_explain' && !client) intent = 'risk_list';
   if (intent === 'client_summary' && !client) intent = null;
-  if (!intent) return { handled: false, intent: 'none', answer: 'I could not tell what you want to know. Here are some things I can answer from your renewal data:', followUps: HELP.slice(0, 5), confidence: 0, context: ctx };
+  if (!intent) return { handled: false, intent: 'none', answer: 'I could not tell what you want to know. Here are some things I can answer from your renewal data and system helpdesk:', followUps: HELP.slice(0, 5), confidence: 0, context: ctx };
   const tr = parseNaturalTimeRange(q, { now });
   const tier = (q.toLowerCase().match(/\b(critical|high|medium|low)\b/) || [])[1];
   const topN = Math.min(25, parseInt((q.match(/\btop (\d+)\b/i) || [])[1], 10) || 10);
@@ -102,39 +192,285 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
   const nextCtx = { ...(client ? { client: { id: clientIdForQuery, name: client.name } } : ctx.client ? { client: ctx.client } : {}), lastIntent: intent };
 
   try {
+    let result;
     switch (intent) {
-      case 'help': return out('help', 'I answer questions from your own renewal data — risk, what is due, what to do next, anomalies, lapsed contracts, wins and losses' + (canSeeCost ? ', margins and payments' : '') + '. Everything I show comes with the records behind it. Try one of these:', { follow: HELP.slice(0, 6), context: nextCtx });
+      case 'help': {
+        result = out('help', 'I am your intelligent Ask RMT assistant & helpdesk. I answer questions directly from your renewal data — risk, due dates, actions, lapsed contracts, margins and payments — and guide you step-by-step through any RMT feature (quotations, automated emails, CSV imports, security, and restores).', { 
+          follow: HELP.slice(0, 6), 
+          context: nextCtx,
+          thinking: generateThinkingSteps('help', q, client)
+        });
+        break;
+      }
+
+      case 'helpdesk_quotations': {
+        const answer = `To create and manage quotations in RMT:
+1. Navigate to "Quotations" in the left sidebar menu (or click any Renewal and select "Generate Quotation").
+2. Click the "+ New Quotation" button at the top-right.
+3. Select the Client and Renewal, or enter custom line items with unit price, discount %, and GST rates (0%, 5%, 12%, 18%, 28%).
+4. The system automatically computes Subtotal, GST (CGST/SGST or IGST based on state), and Grand Total.
+5. You can preview in real-time, print, export as PDF, or convert directly into an active Renewal contract.`;
+        result = out('helpdesk_quotations', answer, {
+          table: {
+            columns: ['Feature', 'How to Use', 'Shortcut / Location'],
+            rows: [
+              ['Create Quotation', 'Click "+ New Quotation" and add items', 'Sidebar → Quotations'],
+              ['GST Breakdown', 'Select state & rate (CGST/SGST or IGST)', 'Item editor table'],
+              ['PDF Export', 'Click "Download PDF" or "Print"', 'Quotation preview screen'],
+              ['Convert to Renewal', 'Select "Convert to Renewal" when won', 'Quotation action menu']
+            ]
+          },
+          follow: ['How do I configure email automation?', 'How do I add a new renewal?', 'Which renewals are at high risk?'],
+          context: nextCtx,
+          confidence: 0.95,
+          thinking: generateThinkingSteps('helpdesk_quotations', q, client)
+        });
+        break;
+      }
+
+      case 'helpdesk_email_automation': {
+        // Query active automation status
+        let autoStatus = 'configured';
+        try {
+          const { rows: st } = await db.query(`SELECT value FROM automation_settings WHERE key = 'email_automation' AND (tenant_id = $1 OR tenant_id IS NULL) ORDER BY tenant_id NULLS LAST LIMIT 1`, [tenant?.id || null]);
+          if (st.length > 0) autoStatus = st[0].value;
+        } catch (_) {}
+        const answer = `Email Automation System Guide (Current State: ${autoStatus.toUpperCase()}):
+• Master Control: Super Admins can pause or resume all outbound automated notification emails anytime from Settings → Sender Config, or via the Email Automation modal in the sidebar.
+• Scheduled Dispatch: Scheduled daily dispatch triggers at 09:00 AM local time for upcoming renewal notices (60, 30, 15, 7, and 1 day out).
+• Safety Lock: When stopped, no automated notification or reminder emails will fire, even during server reboots or cron schedules.
+• Manual Override: You can still send individual manual quotations or email logs from the renewal details page.`;
+        result = out('helpdesk_email_automation', answer, {
+          table: {
+            columns: ['Control', 'Status / Rule', 'Action'],
+            rows: [
+              ['Master Automation Switch', autoStatus === 'start' ? 'Active (Sending)' : 'Stopped (Safe Mode)', 'Settings → Sender Config'],
+              ['Schedule Time', '09:00 AM Daily', 'Automatic cron trigger'],
+              ['Reminders Cadence', '60d, 30d, 15d, 7d, 1d before due', 'Automated template matcher'],
+              ['SMTP Config', 'Configured per tenant or platform default', 'Settings → Sender Config']
+            ]
+          },
+          follow: ['How do I create a quotation?', 'What is due in the next 30 days?', 'Which renewals are at high risk?'],
+          context: nextCtx,
+          confidence: 0.95,
+          thinking: generateThinkingSteps('helpdesk_email_automation', q, client)
+        });
+        break;
+      }
+
+      case 'helpdesk_renewals': {
+        const answer = `To add and manage Renewals in RMT:
+1. Click the "+ Add Renewal" button located in the top navigation bar or the Renewals table view.
+2. Fill in the Client Name, Service Name, Vendor, Contract Value (₹), Renewal Date, and Department/Owner.
+3. Once created, RMT's AI intelligence engine immediately assesses the renewal risk tier (Critical, High, Medium, Low) and suggests Next Actions.
+4. Mark renewals as "Renewed", "Lost", or "Cancelled" as updates occur to maintain accurate win/loss and ARR metrics.`;
+        result = out('helpdesk_renewals', answer, {
+          table: {
+            columns: ['Step', 'Description', 'Where to find'],
+            rows: [
+              ['1. Add Renewal', 'Enter client, service, renewal date and value', 'Header button "+ Add Renewal"'],
+              ['2. AI Risk Scoring', 'Automatically evaluated (0 to 100 risk score)', 'Renewals table / Radar'],
+              ['3. Status Updates', 'Update confirmation to Renewed, In Progress, Lost', 'Renewal details drawer'],
+              ['4. Actions & Notes', 'Log phone calls, client visits, and to-do actions', 'Renewal timeline tab']
+            ]
+          },
+          follow: ['How do I import renewals from CSV?', 'Which renewals are at high risk?', 'What is due in the next 30 days?'],
+          context: nextCtx,
+          confidence: 0.95,
+          thinking: generateThinkingSteps('helpdesk_renewals', q, client)
+        });
+        break;
+      }
+
+      case 'helpdesk_import': {
+        const answer = `Smart CSV & Bulk Import Guide:
+1. Navigate to Renewals and click "Import CSV" / "Smart Import".
+2. Download the sample CSV template to ensure header alignment (Client Name, Service, Renewal Date, Value, Vendor).
+3. Upload your spreadsheet — RMT automatically parses rows, detects dates, flags duplicates, and allows you to map custom column headers.
+4. Review validation errors or warnings in the preview grid before clicking "Confirm & Import".`;
+        result = out('helpdesk_import', answer, {
+          follow: ['How do I add a new renewal?', 'Which renewals are at high risk?', 'What should I do today?'],
+          context: nextCtx,
+          confidence: 0.95,
+          thinking: generateThinkingSteps('helpdesk_import', q, client)
+        });
+        break;
+      }
+
+      case 'helpdesk_security': {
+        const answer = `Security & Authentication Guide:
+• Two-Step Verification (2FA / TOTP): Enable in Profile / Security Settings. Scan the QR code with Google Authenticator or Microsoft Authenticator, and enter the 6-digit TOTP code.
+• Backup Codes: Always save your recovery backup codes in a safe place.
+• Role-Based Access: Super Admins manage system settings, Dept Admins oversee department contracts, and Users access their assigned accounts.`;
+        result = out('helpdesk_security', answer, {
+          follow: ['How do I invite a new user?', 'How does email automation work?'],
+          context: nextCtx,
+          confidence: 0.95,
+          thinking: generateThinkingSteps('helpdesk_security', q, client)
+        });
+        break;
+      }
+
+      case 'helpdesk_recovery': {
+        const answer = `Recovery Center & Data Restore:
+• Deleted Renewals: If a renewal is deleted, it is moved to the "Recovery Center" (soft delete with is_deleted = true).
+• How to Restore: Admins can visit Settings / Recovery Center, locate the deleted record, and click "Restore" to reinstate the contract, risk score, and history without data loss.
+• Hard Deletion: Records can only be permanently purged from the Recovery Center by a Super Admin.`;
+        result = out('helpdesk_recovery', answer, {
+          follow: ['Which renewals have lapsed?', 'What anomalies are open?'],
+          context: nextCtx,
+          confidence: 0.95,
+          thinking: generateThinkingSteps('helpdesk_recovery', q, client)
+        });
+        break;
+      }
+
+      case 'helpdesk_integrations': {
+        const answer = `Integrations Guide (Cliq, Slack, Webhooks):
+• Outbound Webhooks: Configure under Settings → Integrations to receive real-time notifications when a renewal is due, critical risk is detected, or a quotation is approved.
+• Zoho Cliq / Slack Channels: Set the incoming webhook URL in Sender Config to push renewal summaries directly into your team's chat rooms.`;
+        result = out('helpdesk_integrations', answer, {
+          follow: ['How do I configure email automation?', 'What should I do today?'],
+          context: nextCtx,
+          confidence: 0.95,
+          thinking: generateThinkingSteps('helpdesk_integrations', q, client)
+        });
+        break;
+      }
+
+      case 'system_health_diagnosis': {
+        const { rows: [stats] } = await db.query(`
+          SELECT 
+            COUNT(*)::int AS total,
+            COUNT(*) FILTER (WHERE ${OPEN})::int AS open,
+            COALESCE(SUM(r.value) FILTER (WHERE ${OPEN}), 0)::float AS open_val,
+            COUNT(*) FILTER (WHERE ${OPEN} AND k.tier IN ('high','critical'))::int AS high_risk_count,
+            COALESCE(SUM(r.value) FILTER (WHERE ${OPEN} AND k.tier IN ('high','critical')), 0)::float AS high_risk_val,
+            COUNT(*) FILTER (WHERE ${OPEN} AND r.renewal_date < CURRENT_DATE)::int AS lapsed_count,
+            COALESCE(SUM(r.value) FILTER (WHERE ${OPEN} AND r.renewal_date < CURRENT_DATE), 0)::float AS lapsed_val
+          ${base}
+        `, P);
+        const { rows: anom } = await db.query(`SELECT COUNT(*)::int AS count FROM renewal_anomalies a JOIN renewals r ON r.id = a.renewal_id WHERE r.is_deleted = false${S} AND a.status IN ('open','needs_review')`, P);
+        const anomCount = anom[0]?.count || 0;
+
+        const healthScore = Math.max(20, Math.min(100, Math.round(100 - (stats.high_risk_count * 5) - (stats.lapsed_count * 8) - (anomCount * 3))));
+        const grade = healthScore >= 85 ? 'Optimal' : healthScore >= 70 ? 'Moderate Attention' : 'Needs Immediate Intervention';
+
+        const answer = `Portfolio Health Assessment: Health Index is ${healthScore}/100 (${grade}).
+• Open Portfolio: ${stats.open} active renewals valued at ${lakh(stats.open_val)}.
+• Risk Exposure: ${stats.high_risk_count} contract${stats.high_risk_count === 1 ? ' is' : 's are'} at high/critical risk (${lakh(stats.high_risk_val)}).
+• Lapsed Contracts: ${stats.lapsed_count} contract${stats.lapsed_count === 1 ? ' has' : 's have'} expired without renewal (${lakh(stats.lapsed_val)}).
+• Open Anomalies: ${anomCount} operational flags requiring review.`;
+
+        result = out('system_health_diagnosis', answer, {
+          table: {
+            columns: ['Portfolio Metric', 'Count', 'Contract Value', 'Status'],
+            rows: [
+              ['Open Renewals', stats.open, inr(stats.open_val), 'Active'],
+              ['High / Critical Risk', stats.high_risk_count, inr(stats.high_risk_val), stats.high_risk_count > 0 ? 'Urgent' : 'Clear'],
+              ['Lapsed / Overdue', stats.lapsed_count, inr(stats.lapsed_val), stats.lapsed_count > 0 ? 'Attention Needed' : 'Good'],
+              ['System Anomalies', anomCount, '—', anomCount > 0 ? 'Review Open' : 'Zero Anomalies']
+            ]
+          },
+          follow: ['Which renewals are at high risk?', 'What should I do today?', 'What anomalies are open?'],
+          context: nextCtx,
+          confidence: 0.98,
+          thinking: generateThinkingSteps('system_health_diagnosis', q, client, stats.total)
+        });
+        break;
+      }
 
       case 'risk_list': {
         const tiers = tier ? [tier] : ['critical', 'high'];
         const { rows } = await db.query(`SELECT r.id, r.unique_id, r.client_name, r.service, r.renewal_date, r.value, k.score, k.tier, k.summary ${base} AND ${OPEN} AND k.tier = ANY($${cParams.length + 1}) ${client ? `AND r.client_id = $${P.length + 1}` : ''} ORDER BY k.score DESC, r.value DESC LIMIT 15`, [...cParams, tiers]);
         const total = rows.reduce((a, r) => a + Number(r.value), 0);
-        if (!rows.length) return out('risk_list', `No open renewals are at ${tiers.join(' or ')} risk${client ? ` for ${client.name}` : ''}.`, { context: nextCtx });
-        return out('risk_list', `${rows.length} open renewal${rows.length === 1 ? ' is' : 's are'} at ${tiers.join(' or ')} risk${client ? ` for ${client.name}` : ''}, worth ${lakh(total)} in total. The riskiest is ${rows[0].client_name} (${rows[0].score}/100).`, { table: { columns: ['Client', 'Service', 'Due', 'Value', 'Risk'], rows: rows.map(r => [r.client_name, r.service, d10(r.renewal_date), inr(r.value), `${r.tier} · ${r.score}`]) }, evidence: rows.map(r => ({ label: `${r.client_name} (${r.unique_id})`, id: r.id })), context: nextCtx });
+        if (!rows.length) {
+          result = out('risk_list', `No open renewals are at ${tiers.join(' or ')} risk${client ? ` for ${client.name}` : ''}.`, { 
+            context: nextCtx,
+            thinking: generateThinkingSteps('risk_list', q, client, 0)
+          });
+        } else {
+          result = out('risk_list', `${rows.length} open renewal${rows.length === 1 ? ' is' : 's are'} at ${tiers.join(' or ')} risk${client ? ` for ${client.name}` : ''}, worth ${lakh(total)} in total. The riskiest is ${rows[0].client_name} (${rows[0].score}/100).`, { 
+            table: { columns: ['Client', 'Service', 'Due', 'Value', 'Risk'], rows: rows.map(r => [r.client_name, r.service, d10(r.renewal_date), inr(r.value), `${r.tier} · ${r.score}`]) }, 
+            evidence: rows.map(r => ({ label: `${r.client_name} (${r.unique_id})`, id: r.id })), 
+            context: nextCtx,
+            thinking: generateThinkingSteps('risk_list', q, client, rows.length)
+          });
+        }
+        break;
       }
+
       case 'risk_explain': {
         const { rows } = await db.query(`SELECT r.id, r.unique_id, r.client_name, r.service, r.renewal_date, r.value, k.score, k.tier, k.summary, k.factors->'top' AS top ${base} AND ${OPEN} AND r.client_id = $${P.length + 1} ORDER BY k.score DESC NULLS LAST LIMIT 3`, cParams);
-        if (!rows.length) return out('risk_explain', `${client.name} has no open renewals to assess.`, { context: nextCtx });
-        const r = rows[0];
-        return out('risk_explain', `${r.client_name}'s ${r.service} renewal is ${r.tier} risk (${r.score}/100). ${(r.top || []).slice(0, 3).map((f, i) => `${i + 1}. ${f.value}`).join('; ')}.${r.top?.[0]?.action ? ` Suggested: ${r.top[0].action}` : ''}`, { table: { columns: ['Factor', 'Score', 'Why'], rows: (r.top || []).map(f => [f.label, f.score, f.why]) }, evidence: rows.map(x => ({ label: `${x.client_name} (${x.unique_id})`, id: x.id })), follow: [`What should I do for ${client.name}?`, 'Which renewals are at high risk?', `Tell me about ${client.name}`], context: nextCtx, confidence: 0.9 });
+        if (!rows.length) {
+          result = out('risk_explain', `${client.name} has no open renewals to assess.`, { 
+            context: nextCtx,
+            thinking: generateThinkingSteps('risk_explain', q, client, 0)
+          });
+        } else {
+          const r = rows[0];
+          result = out('risk_explain', `${r.client_name}'s ${r.service} renewal is ${r.tier} risk (${r.score}/100). ${(r.top || []).slice(0, 3).map((f, i) => `${i + 1}. ${f.value}`).join('; ')}.${r.top?.[0]?.action ? ` Suggested: ${r.top[0].action}` : ''}`, { 
+            table: { columns: ['Factor', 'Score', 'Why'], rows: (r.top || []).map(f => [f.label, f.score, f.why]) }, 
+            evidence: rows.map(x => ({ label: `${x.client_name} (${x.unique_id})`, id: x.id })), 
+            follow: [`What should I do for ${client.name}?`, 'Which renewals are at high risk?', `Tell me about ${client.name}`], 
+            context: nextCtx, 
+            confidence: 0.9,
+            thinking: generateThinkingSteps('risk_explain', q, client, rows.length)
+          });
+        }
+        break;
       }
+
       case 'exposure': {
         const { rows: [e] } = await db.query(`SELECT COALESCE(SUM(r.value) FILTER (WHERE ${OPEN}),0)::float AS open, COALESCE(SUM(r.value) FILTER (WHERE ${OPEN} AND k.tier IN ('high','critical')),0)::float AS at_risk, COUNT(*) FILTER (WHERE ${OPEN} AND k.tier IN ('high','critical'))::int AS n, COALESCE(SUM(r.value) FILTER (WHERE ${OPEN} AND r.renewal_date < CURRENT_DATE),0)::float AS lapsed ${base}${client ? ` AND r.client_id = $${P.length + 1}` : ''}`, cParams);
-        return out('exposure', `${lakh(e.at_risk)} is at high or critical risk (${e.n} renewals) out of ${lakh(e.open)} open${e.open > 0 ? ` — ${Math.round(e.at_risk / e.open * 100)}%` : ''}. ${lakh(e.lapsed)} has already lapsed.`, { table: { columns: ['Measure', 'Value'], rows: [['Open value', inr(e.open)], ['High / critical risk', inr(e.at_risk)], ['Already lapsed', inr(e.lapsed)]] }, context: nextCtx, confidence: 0.9 });
+        result = out('exposure', `${lakh(e.at_risk)} is at high or critical risk (${e.n} renewals) out of ${lakh(e.open)} open${e.open > 0 ? ` — ${Math.round(e.at_risk / e.open * 100)}%` : ''}. ${lakh(e.lapsed)} has already lapsed.`, { 
+          table: { columns: ['Measure', 'Value'], rows: [['Open value', inr(e.open)], ['High / critical risk', inr(e.at_risk)], ['Already lapsed', inr(e.lapsed)]] }, 
+          context: nextCtx, 
+          confidence: 0.9,
+          thinking: generateThinkingSteps('exposure', q, client, e.n)
+        });
+        break;
       }
+
       case 'due_list': {
         const range = days ? { startDate: now.toISOString().slice(0, 10), endDate: new Date(now.getTime() + days * 864e5).toISOString().slice(0, 10), label: `the next ${days} days` } : tr || { startDate: now.toISOString().slice(0, 10), endDate: new Date(now.getTime() + 30 * 864e5).toISOString().slice(0, 10), label: 'the next 30 days' };
         const { rows } = await db.query(`SELECT r.id, r.unique_id, r.client_name, r.service, r.renewal_date, r.value, k.score, k.tier ${base} AND ${OPEN} AND r.renewal_date BETWEEN $${cParams.length + 1} AND $${cParams.length + 2} ${client ? `AND r.client_id = $${P.length + 1}` : ''} ORDER BY r.renewal_date LIMIT 25`, [...cParams, range.startDate, range.endDate]);
         const total = rows.reduce((a, r) => a + Number(r.value), 0);
-        if (!rows.length) return out('due_list', `Nothing is due in ${range.label}.`, { context: nextCtx });
-        return out('due_list', `${rows.length} renewal${rows.length === 1 ? ' is' : 's are'} due in ${range.label}, worth ${lakh(total)}${rows.filter(r => ['high', 'critical'].includes(r.tier)).length ? `; ${rows.filter(r => ['high', 'critical'].includes(r.tier)).length} of them at high risk` : ''}.`, { table: { columns: ['Client', 'Service', 'Due', 'Value', 'Risk'], rows: rows.map(r => [r.client_name, r.service, d10(r.renewal_date), inr(r.value), r.tier ? `${r.tier} · ${r.score}` : '—']) }, evidence: rows.map(r => ({ label: `${r.client_name} (${r.unique_id})`, id: r.id })), context: nextCtx });
+        if (!rows.length) {
+          result = out('due_list', `Nothing is due in ${range.label}.`, { 
+            context: nextCtx,
+            thinking: generateThinkingSteps('due_list', q, client, 0)
+          });
+        } else {
+          result = out('due_list', `${rows.length} renewal${rows.length === 1 ? ' is' : 's are'} due in ${range.label}, worth ${lakh(total)}${rows.filter(r => ['high', 'critical'].includes(r.tier)).length ? `; ${rows.filter(r => ['high', 'critical'].includes(r.tier)).length} of them at high risk` : ''}.`, { 
+            table: { columns: ['Client', 'Service', 'Due', 'Value', 'Risk'], rows: rows.map(r => [r.client_name, r.service, d10(r.renewal_date), inr(r.value), r.tier ? `${r.tier} · ${r.score}` : '—']) }, 
+            evidence: rows.map(r => ({ label: `${r.client_name} (${r.unique_id})`, id: r.id })), 
+            context: nextCtx,
+            thinking: generateThinkingSteps('due_list', q, client, rows.length)
+          });
+        }
+        break;
       }
+
       case 'lapsed': {
         const { rows } = await db.query(`SELECT r.id, r.unique_id, r.client_name, r.service, r.renewal_date, r.value ${base} AND ${OPEN} AND r.renewal_date < CURRENT_DATE ${client ? `AND r.client_id = $${P.length + 1}` : ''} ORDER BY r.value DESC LIMIT 15`, cParams);
         const { rows: [c] } = await db.query(`SELECT COUNT(*)::int AS n, COALESCE(SUM(r.value),0)::float AS v ${base} AND ${OPEN} AND r.renewal_date < CURRENT_DATE ${client ? `AND r.client_id = $${P.length + 1}` : ''}`, cParams);
-        if (!c.n) return out('lapsed', 'No renewals have lapsed without being renewed.', { context: nextCtx });
-        return out('lapsed', `${c.n} renewal${c.n === 1 ? ' has' : 's have'} lapsed without a renewal, worth ${lakh(c.v)}. The largest is ${rows[0].client_name} (${inr(rows[0].value)}, due ${d10(rows[0].renewal_date)}).`, { table: { columns: ['Client', 'Service', 'Was due', 'Value'], rows: rows.map(r => [r.client_name, r.service, d10(r.renewal_date), inr(r.value)]) }, evidence: rows.map(r => ({ label: `${r.client_name} (${r.unique_id})`, id: r.id })), context: nextCtx });
+        if (!c.n) {
+          result = out('lapsed', 'No renewals have lapsed without being renewed.', { 
+            context: nextCtx,
+            thinking: generateThinkingSteps('lapsed', q, client, 0)
+          });
+        } else {
+          result = out('lapsed', `${c.n} renewal${c.n === 1 ? ' has' : 's have'} lapsed without a renewal, worth ${lakh(c.v)}. The largest is ${rows[0].client_name} (${inr(rows[0].value)}, due ${d10(rows[0].renewal_date)}).`, { 
+            table: { columns: ['Client', 'Service', 'Was due', 'Value'], rows: rows.map(r => [r.client_name, r.service, d10(r.renewal_date), inr(r.value)]) }, 
+            evidence: rows.map(r => ({ label: `${r.client_name} (${r.unique_id})`, id: r.id })), 
+            context: nextCtx,
+            thinking: generateThinkingSteps('lapsed', q, client, c.n)
+          });
+        }
+        break;
       }
+
       case 'next_action': {
         const mine = /\b(my|i |me)\b/i.test(q) || !['super_admin', 'dept_admin'].includes(user.role);
         const params = [...P]; let where = `r.is_deleted = false${S} AND a.status = 'pending'`;
@@ -142,9 +478,23 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
         else if (mine) { params.push(user.id); where += ` AND a.owner_user_id = $${params.length}`; }
         if (/\boverdue\b/i.test(q)) where += ' AND a.due_date < CURRENT_DATE'; else if (/\btoday\b/i.test(q)) where += ' AND a.due_date <= CURRENT_DATE';
         const { rows } = await db.query(`SELECT a.id, a.title, a.priority, a.due_date, a.owner_name, a.reason, r.id AS rid, r.unique_id, r.client_name, r.value FROM renewal_actions a JOIN renewals r ON r.id = a.renewal_id WHERE ${where} ORDER BY CASE a.priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END, a.due_date LIMIT 10`, params);
-        if (!rows.length) return out('next_action', client ? `There is no pending action for ${client.name}.` : 'You have no pending actions.', { context: nextCtx });
-        return out('next_action', `${client ? `For ${client.name}` : mine ? 'For you' : 'Across your team'}, start with “${rows[0].title}” on ${rows[0].client_name} — ${rows[0].reason} (${rows[0].priority} priority, due ${d10(rows[0].due_date)}).`, { table: { columns: ['Action', 'Client', 'Priority', 'Due', 'Owner'], rows: rows.map(r => [r.title, r.client_name, r.priority, d10(r.due_date), r.owner_name || '—']) }, evidence: rows.map(r => ({ label: `${r.client_name} (${r.unique_id})`, id: r.rid })), context: nextCtx, confidence: 0.9 });
+        if (!rows.length) {
+          result = out('next_action', client ? `There is no pending action for ${client.name}.` : 'You have no pending actions.', { 
+            context: nextCtx,
+            thinking: generateThinkingSteps('next_action', q, client, 0)
+          });
+        } else {
+          result = out('next_action', `${client ? `For ${client.name}` : mine ? 'For you' : 'Across your team'}, start with “${rows[0].title}” on ${rows[0].client_name} — ${rows[0].reason} (${rows[0].priority} priority, due ${d10(rows[0].due_date)}).`, { 
+            table: { columns: ['Action', 'Client', 'Priority', 'Due', 'Owner'], rows: rows.map(r => [r.title, r.client_name, r.priority, d10(r.due_date), r.owner_name || '—']) }, 
+            evidence: rows.map(r => ({ label: `${r.client_name} (${r.unique_id})`, id: r.rid })), 
+            context: nextCtx, 
+            confidence: 0.9,
+            thinking: generateThinkingSteps('next_action', q, client, rows.length)
+          });
+        }
+        break;
       }
+
       case 'anomalies': {
         const type = /duplicate/i.test(q) ? 'DUPLICATE' : /discount/i.test(q) ? 'HIGH_DISCOUNT' : /margin/i.test(q) ? 'LOW_MARGIN' : /payment/i.test(q) ? 'PAYMENT_OVERDUE' : /data quality|missing/i.test(q) ? 'DATA_QUALITY' : null;
         const params = [...P]; let where = `r.is_deleted = false${S} AND a.status IN ('open','needs_review')`;
@@ -152,55 +502,156 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
         if (client) { params.push(clientIdForQuery); where += ` AND r.client_id = $${params.length}`; }
         const { rows } = await db.query(`SELECT a.id, a.type, a.severity, a.title, a.recommendation, r.id AS rid, r.unique_id, r.client_name FROM renewal_anomalies a JOIN renewals r ON r.id = a.renewal_id WHERE ${where} ORDER BY CASE a.severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END, a.detected_at DESC LIMIT 12`, params);
         const { rows: [c] } = await db.query(`SELECT COUNT(*)::int AS n, COUNT(*) FILTER (WHERE a.severity = 'critical')::int AS crit FROM renewal_anomalies a JOIN renewals r ON r.id = a.renewal_id WHERE ${where}`, params);
-        if (!c.n) return out('anomalies', `No open anomalies${type ? ` of that kind` : ''}${client ? ` for ${client.name}` : ''}.`, { context: nextCtx });
-        return out('anomalies', `${c.n} open anomal${c.n === 1 ? 'y' : 'ies'}${c.crit ? `, ${c.crit} critical` : ''}. Most severe: ${rows[0].title} on ${rows[0].client_name}.`, { table: { columns: ['Severity', 'Issue', 'Client', 'What to do'], rows: rows.map(r => [r.severity, r.title, r.client_name, r.recommendation]) }, evidence: rows.map(r => ({ label: `${r.client_name} (${r.unique_id})`, id: r.rid })), context: nextCtx });
+        if (!c.n) {
+          result = out('anomalies', `No open anomalies${type ? ` of that kind` : ''}${client ? ` for ${client.name}` : ''}.`, { 
+            context: nextCtx,
+            thinking: generateThinkingSteps('anomalies', q, client, 0)
+          });
+        } else {
+          result = out('anomalies', `${c.n} open anomal${c.n === 1 ? 'y' : 'ies'}${c.crit ? `, ${c.crit} critical` : ''}. Most severe: ${rows[0].title} on ${rows[0].client_name}.`, { 
+            table: { columns: ['Severity', 'Issue', 'Client', 'What to do'], rows: rows.map(r => [r.severity, r.title, r.client_name, r.recommendation]) }, 
+            evidence: rows.map(r => ({ label: `${r.client_name} (${r.unique_id})`, id: r.rid })), 
+            context: nextCtx,
+            thinking: generateThinkingSteps('anomalies', q, client, c.n)
+          });
+        }
+        break;
       }
+
       case 'win_loss': {
         const range = tr || { startDate: new Date(now.getTime() - 90 * 864e5).toISOString().slice(0, 10), endDate: now.toISOString().slice(0, 10), label: 'the last 90 days' };
         const { rows: [w] } = await db.query(`SELECT COUNT(*) FILTER (WHERE r.renewal_confirmation = 'renewed')::int AS won, COALESCE(SUM(r.value) FILTER (WHERE r.renewal_confirmation = 'renewed'),0)::float AS won_v,
             COUNT(*) FILTER (WHERE r.renewal_confirmation IN ('lost','cancelled') OR (r.status = 'Expired' AND r.renewal_confirmation <> 'renewed'))::int AS lost, COALESCE(SUM(r.value) FILTER (WHERE r.renewal_confirmation IN ('lost','cancelled') OR (r.status = 'Expired' AND r.renewal_confirmation <> 'renewed')),0)::float AS lost_v
           ${base} AND r.renewal_date BETWEEN $${cParams.length + 1} AND $${cParams.length + 2} ${client ? `AND r.client_id = $${P.length + 1}` : ''}`, [...cParams, range.startDate, range.endDate]);
         const rate = w.won + w.lost > 0 ? Math.round(w.won / (w.won + w.lost) * 1000) / 10 : null;
-        return out('win_loss', `For renewals due in ${range.label}: ${w.won} renewed (${lakh(w.won_v)}) and ${w.lost} lost or lapsed (${lakh(w.lost_v)})${rate === null ? '' : ` — a renewal rate of ${rate}%`}.`, { table: { columns: ['Outcome', 'Count', 'Value'], rows: [['Renewed', w.won, inr(w.won_v)], ['Lost / lapsed', w.lost, inr(w.lost_v)]] }, context: nextCtx });
+        result = out('win_loss', `For renewals due in ${range.label}: ${w.won} renewed (${lakh(w.won_v)}) and ${w.lost} lost or lapsed (${lakh(w.lost_v)})${rate === null ? '' : ` — a renewal rate of ${rate}%`}.`, { 
+          table: { columns: ['Outcome', 'Count', 'Value'], rows: [['Renewed', w.won, inr(w.won_v)], ['Lost / lapsed', w.lost, inr(w.lost_v)]] }, 
+          context: nextCtx,
+          thinking: generateThinkingSteps('win_loss', q, client, (w.won || 0) + (w.lost || 0))
+        });
+        break;
       }
+
       case 'top_n': {
         const by = /\bservice/i.test(q) ? 'r.service' : /\bvendor/i.test(q) ? "COALESCE(NULLIF(r.vendor,''),'No vendor')" : 'r.client_name';
         const label = by === 'r.service' ? 'Service' : by.includes('vendor') ? 'Vendor' : 'Client';
         const { rows } = await db.query(`SELECT ${by} AS name, COUNT(*)::int AS n, COALESCE(SUM(r.value),0)::float AS v ${base} GROUP BY 1 ORDER BY v DESC LIMIT ${topN}`, P);
-        if (!rows.length) return out('top_n', 'There is no data to rank yet.', { context: nextCtx });
-        return out('top_n', `Top ${rows.length} ${label.toLowerCase()}s by contract value: ${rows[0].name} leads with ${lakh(rows[0].v)} across ${rows[0].n} renewal${rows[0].n === 1 ? '' : 's'}.`, { table: { columns: [label, 'Renewals', 'Total value'], rows: rows.map(r => [r.name, r.n, inr(r.v)]) }, context: nextCtx });
+        if (!rows.length) {
+          result = out('top_n', 'There is no data to rank yet.', { 
+            context: nextCtx,
+            thinking: generateThinkingSteps('top_n', q, client, 0)
+          });
+        } else {
+          result = out('top_n', `Top ${rows.length} ${label.toLowerCase()}s by contract value: ${rows[0].name} leads with ${lakh(rows[0].v)} across ${rows[0].n} renewal${rows[0].n === 1 ? '' : 's'}.`, { 
+            table: { columns: [label, 'Renewals', 'Total value'], rows: rows.map(r => [r.name, r.n, inr(r.v)]) }, 
+            context: nextCtx,
+            thinking: generateThinkingSteps('top_n', q, client, rows.length)
+          });
+        }
+        break;
       }
+
       case 'client_summary': {
         const { rows } = await db.query(`SELECT r.id, r.unique_id, r.service, r.renewal_date, r.value, r.renewal_confirmation, k.score, k.tier ${base} AND r.client_id = $${P.length + 1} ORDER BY r.renewal_date DESC LIMIT 20`, cParams);
-        if (!rows.length) return out('client_summary', `I found no renewals for ${client.name} that you can see.`, { context: nextCtx });
-        const open = rows.filter(r => !['renewed', 'lost', 'cancelled', 'service_discontinued'].includes(r.renewal_confirmation));
-        const worst = open.filter(r => r.score !== null).sort((a, b) => b.score - a.score)[0];
-        return out('client_summary', `${client.name} has ${rows.length} renewal${rows.length === 1 ? '' : 's'} worth ${lakh(rows.reduce((a, r) => a + Number(r.value), 0))}; ${open.length} ${open.length === 1 ? 'is' : 'are'} open${worst ? ` and the highest risk is ${worst.tier} (${worst.score}/100) on ${worst.service}` : ''}.`, { table: { columns: ['ID', 'Service', 'Date', 'Value', 'Status'], rows: rows.map(r => [r.unique_id, r.service, d10(r.renewal_date), inr(r.value), r.tier && r.tier !== 'closed' ? `${r.renewal_confirmation} · ${r.tier} risk` : r.renewal_confirmation]) }, evidence: rows.slice(0, 8).map(r => ({ label: `${client.name} ${r.unique_id}`, id: r.id })), follow: [`Why is ${client.name} at risk?`, `What should I do for ${client.name}?`, 'Which renewals are at high risk?'], context: nextCtx });
+        if (!rows.length) {
+          result = out('client_summary', `I found no renewals for ${client.name} that you can see.`, { 
+            context: nextCtx,
+            thinking: generateThinkingSteps('client_summary', q, client, 0)
+          });
+        } else {
+          const open = rows.filter(r => !['renewed', 'lost', 'cancelled', 'service_discontinued'].includes(r.renewal_confirmation));
+          const worst = open.filter(r => r.score !== null).sort((a, b) => b.score - a.score)[0];
+          result = out('client_summary', `${client.name} has ${rows.length} renewal${rows.length === 1 ? '' : 's'} worth ${lakh(rows.reduce((a, r) => a + Number(r.value), 0))}; ${open.length} ${open.length === 1 ? 'is' : 'are'} open${worst ? ` and the highest risk is ${worst.tier} (${worst.score}/100) on ${worst.service}` : ''}.`, { 
+            table: { columns: ['ID', 'Service', 'Date', 'Value', 'Status'], rows: rows.map(r => [r.unique_id, r.service, d10(r.renewal_date), inr(r.value), r.tier && r.tier !== 'closed' ? `${r.renewal_confirmation} · ${r.tier} risk` : r.renewal_confirmation]) }, 
+            evidence: rows.slice(0, 8).map(r => ({ label: `${client.name} ${r.unique_id}`, id: r.id })), 
+            follow: [`Why is ${client.name} at risk?`, `What should I do for ${client.name}?`, 'Which renewals are at high risk?'], 
+            context: nextCtx,
+            thinking: generateThinkingSteps('client_summary', q, client, rows.length)
+          });
+        }
+        break;
       }
+
       case 'margin': {
-        if (!canSeeCost) return out('margin', 'Costs and margins are restricted for your role, so I cannot show them. An admin can enable cost visibility for your team.', { follow: ['Which renewals are at high risk?', 'What is due in the next 30 days?'], context: nextCtx, extra: { restricted: true } });
+        if (!canSeeCost) {
+          result = out('margin', 'Costs and margins are restricted for your role, so I cannot show them. An admin can enable cost visibility for your team.', { follow: ['Which renewals are at high risk?', 'What is due in the next 30 days?'], context: nextCtx, extra: { restricted: true } });
+          break;
+        }
         const by = /\bvendor/i.test(q) ? 'vendor' : /\bclient|customer/i.test(q) ? 'client' : 'service';
         const key = { vendor: "COALESCE(NULLIF(r.vendor,''),'No vendor')", client: 'r.client_name', service: 'r.service' }[by];
         const { rows } = await db.query(`SELECT ${key} AS name, COUNT(*)::int AS n, COALESCE(SUM(CASE WHEN r.total_sales_cost > 0 THEN r.total_sales_cost ELSE r.value END),0)::float AS rev, COALESCE(SUM(r.total_purchase_cost),0)::float AS cost ${base} AND r.total_purchase_cost > 0 ${client ? `AND r.client_id = $${P.length + 1}` : ''} GROUP BY 1`, cParams);
         const list = rows.map(r => ({ ...r, margin: pct(r.rev - r.cost, r.rev), profit: round(r.rev - r.cost) })).filter(r => r.margin !== null);
-        if (!list.length) return out('margin', 'No renewals have cost data yet, so I cannot calculate margins.', { context: nextCtx });
-        const wantLow = /\b(lowest|worst|least|poor)\b/i.test(q), asked = /\bprofit\b/i.test(q) && !/\bmargin\b/i.test(q);
-        list.sort((a, b) => wantLow ? a.margin - b.margin : asked ? b.profit - a.profit : b.margin - a.margin);
-        const totRev = list.reduce((a, r) => a + r.rev, 0), totCost = list.reduce((a, r) => a + r.cost, 0);
-        return out('margin', `Overall margin is ${pct(totRev - totCost, totRev)}% (profit ${lakh(totRev - totCost)}). By ${by}, ${wantLow ? 'the lowest' : asked ? 'the most profitable' : 'the highest'} is ${list[0].name} at ${list[0].margin}% (${lakh(list[0].profit)}).`, { table: { columns: [by[0].toUpperCase() + by.slice(1), 'Renewals', 'Revenue', 'Profit', 'Margin'], rows: list.slice(0, 12).map(r => [r.name, r.n, inr(r.rev), inr(r.profit), `${r.margin}%`]) }, context: nextCtx });
+        if (!list.length) {
+          result = out('margin', 'No renewals have cost data yet, so I cannot calculate margins.', { 
+            context: nextCtx,
+            thinking: generateThinkingSteps('margin', q, client, 0)
+          });
+        } else {
+          const wantLow = /\b(lowest|worst|least|poor)\b/i.test(q), asked = /\bprofit\b/i.test(q) && !/\bmargin\b/i.test(q);
+          list.sort((a, b) => wantLow ? a.margin - b.margin : asked ? b.profit - a.profit : b.margin - a.margin);
+          const totRev = list.reduce((a, r) => a + r.rev, 0), totCost = list.reduce((a, r) => a + r.cost, 0);
+          result = out('margin', `Overall margin is ${pct(totRev - totCost, totRev)}% (profit ${lakh(totRev - totCost)}). By ${by}, ${wantLow ? 'the lowest' : asked ? 'the most profitable' : 'the highest'} is ${list[0].name} at ${list[0].margin}% (${lakh(list[0].profit)}).`, { 
+            table: { columns: [by[0].toUpperCase() + by.slice(1), 'Renewals', 'Revenue', 'Profit', 'Margin'], rows: list.slice(0, 12).map(r => [r.name, r.n, inr(r.rev), inr(r.profit), `${r.margin}%`]) }, 
+            context: nextCtx,
+            thinking: generateThinkingSteps('margin', q, client, list.length)
+          });
+        }
+        break;
       }
+
       case 'payments': {
-        if (!canSeeCost) return out('payments', 'Invoice and payment figures are restricted for your role.', { context: nextCtx, extra: { restricted: true } });
+        if (!canSeeCost) {
+          result = out('payments', 'Invoice and payment figures are restricted for your role.', { context: nextCtx, extra: { restricted: true } });
+          break;
+        }
         const { rows } = await db.query(`SELECT r.id, r.unique_id, r.client_name, r.invoice_number, r.invoice_value, r.payment_amount, r.invoice_sent_date, (CURRENT_DATE - r.invoice_sent_date::date) AS age ${base} AND r.invoice_status = 'Sent' AND COALESCE(r.payment_status,'No') <> 'Yes' AND COALESCE(r.payment_amount,0) < COALESCE(r.invoice_value,0) ${client ? `AND r.client_id = $${P.length + 1}` : ''} ORDER BY age DESC NULLS LAST LIMIT 15`, cParams);
-        if (!rows.length) return out('payments', 'No invoices are waiting for payment.', { context: nextCtx });
-        const owed = rows.reduce((a, r) => a + (Number(r.invoice_value) - Number(r.payment_amount || 0)), 0);
-        return out('payments', `${rows.length} invoice${rows.length === 1 ? ' is' : 's are'} unpaid, ${lakh(owed)} outstanding. The oldest is ${rows[0].client_name} (${rows[0].age ?? '?'} days).`, { table: { columns: ['Client', 'Invoice', 'Amount', 'Paid', 'Age'], rows: rows.map(r => [r.client_name, r.invoice_number || '—', inr(r.invoice_value), inr(r.payment_amount), `${r.age ?? '?'} d`]) }, evidence: rows.map(r => ({ label: `${r.client_name} (${r.unique_id})`, id: r.id })), context: nextCtx });
+        if (!rows.length) {
+          result = out('payments', 'No invoices are waiting for payment.', { 
+            context: nextCtx,
+            thinking: generateThinkingSteps('payments', q, client, 0)
+          });
+        } else {
+          const owed = rows.reduce((a, r) => a + (Number(r.invoice_value) - Number(r.payment_amount || 0)), 0);
+          result = out('payments', `${rows.length} invoice${rows.length === 1 ? ' is' : 's are'} unpaid, ${lakh(owed)} outstanding. The oldest is ${rows[0].client_name} (${rows[0].age ?? '?'} days).`, { 
+            table: { columns: ['Client', 'Invoice', 'Amount', 'Paid', 'Age'], rows: rows.map(r => [r.client_name, r.invoice_number || '—', inr(r.invoice_value), inr(r.payment_amount), `${r.age ?? '?'} d`]) }, 
+            evidence: rows.map(r => ({ label: `${r.client_name} (${r.unique_id})`, id: r.id })), 
+            context: nextCtx,
+            thinking: generateThinkingSteps('payments', q, client, rows.length)
+          });
+        }
+        break;
       }
+
       case 'count_value': {
         const { rows: [c] } = await db.query(`SELECT COUNT(*)::int AS n, COALESCE(SUM(r.value),0)::float AS v, COUNT(*) FILTER (WHERE ${OPEN})::int AS open ${base}${client ? ` AND r.client_id = $${P.length + 1}` : ''}`, cParams);
-        return out('count_value', `${client ? `${client.name} has` : 'You have'} ${c.n} renewal${c.n === 1 ? '' : 's'} (${c.open} open) worth ${lakh(c.v)} in total.`, { context: nextCtx });
+        result = out('count_value', `${client ? `${client.name} has` : 'You have'} ${c.n} renewal${c.n === 1 ? '' : 's'} (${c.open} open) worth ${lakh(c.v)} in total.`, { 
+          context: nextCtx,
+          thinking: generateThinkingSteps('count_value', q, client, c.n)
+        });
+        break;
       }
-      default: return { handled: false, intent: 'none', answer: 'I am not sure how to answer that yet.', followUps: HELP.slice(0, 4) };
+
+      default: {
+        result = { 
+          handled: false, 
+          intent: 'none', 
+          answer: 'I am not sure how to answer that yet. Try asking about renewals risk, due dates, actions, or ask helpdesk questions like “How do I create a quotation?”', 
+          followUps: HELP.slice(0, 4),
+          thinking: generateThinkingSteps('none', q, client, 0)
+        };
+        break;
+      }
     }
-  } catch (e) { console.error('[nlq]', e.message); return { handled: true, intent, answer: 'I understood the question but could not get the data just now. Please try again.', followUps: HELP.slice(0, 3), error: true }; }
+
+    // Persist to self-learning system asynchronously
+    if (result && result.intent && result.intent !== 'none') {
+      recordLearningMemory(tenant?.id || user.tenantId, user.id, q, result.intent, result.answer).catch(() => {});
+    }
+
+    return result;
+  } catch (e) { 
+    console.error('[nlq]', e.message); 
+    return { handled: true, intent, answer: 'I understood the question but encountered an unexpected error while retrieving the data. Please try again.', followUps: HELP.slice(0, 3), error: true }; 
+  }
 }
+

@@ -761,6 +761,7 @@ export default function RenewalsList() {
   // Modals
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [showSmartImport, setShowSmartImport] = useState(() => new URLSearchParams(window.location.search).get('import') === '1');
+  const [smartImportMinimized, setSmartImportMinimized] = useState(false);
   const { terms } = useDomain();
 
   // Opened via the app shell's "+ Create" action (e.g. /renewals?create=1)
@@ -2348,11 +2349,25 @@ export default function RenewalsList() {
 
           {(isAdmin || isSales) && (
             <button
-              onClick={() => setShowSmartImport(true)}
-              className="btn-secondary flex-shrink-0 flex items-center gap-1.5 py-1.5 px-2.5 text-xs whitespace-nowrap"
+              onClick={() => {
+                setShowSmartImport(true);
+                setSmartImportMinimized(false);
+              }}
+              className={`btn-secondary flex-shrink-0 flex items-center gap-1.5 py-1.5 px-2.5 text-xs whitespace-nowrap transition-all ${
+                smartImportMinimized
+                  ? 'ring-2 ring-brand-500 bg-brand-50 dark:bg-brand-950/40 text-brand-600 dark:text-brand-300 font-bold shadow-sm'
+                  : ''
+              }`}
               title="Upload an Excel, CSV, Word or PDF file — RMT matches the columns automatically"
             >
-              <Upload className="w-3.5 h-3.5" /> Import
+              <Upload className="w-3.5 h-3.5" />
+              <span>{smartImportMinimized ? 'Importing in background' : 'Import'}</span>
+              {smartImportMinimized && (
+                <span className="relative flex h-2 w-2 ml-0.5">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-brand-400 opacity-75" />
+                  <span className="relative inline-flex rounded-full h-2 w-2 bg-brand-500" />
+                </span>
+              )}
             </button>
           )}
 
@@ -3222,7 +3237,19 @@ export default function RenewalsList() {
       </div>
 
       {showSmartImport && (
-        <SmartImportWizard onClose={() => setShowSmartImport(false)} onDone={() => fetchRenewals()} />
+        <SmartImportWizard
+          minimized={smartImportMinimized}
+          onToggleMinimize={setSmartImportMinimized}
+          onClose={() => {
+            setShowSmartImport(false);
+            setSmartImportMinimized(false);
+          }}
+          onDone={() => {
+            setShowSmartImport(false);
+            setSmartImportMinimized(false);
+            fetchRenewals();
+          }}
+        />
       )}
 
       {isFormOpen && (

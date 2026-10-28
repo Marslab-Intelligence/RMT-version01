@@ -134,9 +134,10 @@ export async function createDemoWorkspace(label, admin = null, ctx = {}) {
     // Demo tenants have automation permanently OFF
     await client.query(
       `INSERT INTO marslab_schema.automation_settings (tenant_id, key, value, updated_at)
-       VALUES ($1, 'enabled', 'false', CURRENT_TIMESTAMP),
+       VALUES ($1, 'email_automation', 'stop', CURRENT_TIMESTAMP),
+              ($1, 'enabled', 'false', CURRENT_TIMESTAMP),
               ($1, 'is_demo', 'true', CURRENT_TIMESTAMP)
-       ON CONFLICT (tenant_id, key) DO NOTHING`,
+       ON CONFLICT (tenant_id, key) DO UPDATE SET value = EXCLUDED.value, updated_at = CURRENT_TIMESTAMP`,
       [tenant.id]
     );
 

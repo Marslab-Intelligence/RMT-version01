@@ -46,19 +46,23 @@ export function getDaysUntilNotice(renewalDate, noticeDays = 30, timezone = 'Asi
 }
 
 async function getRenewalRecipients(renewal, client = db) {
+  const tenantId = renewal.tenant_id;
   let adminEmails = '';
   if (renewal.department_id) {
     const { rows: admins } = await client.query(
-      `SELECT email FROM users 
-       WHERE is_active = true 
-         AND (role = 'super_admin' OR (role = 'dept_admin' AND department_id = $1))`,
-      [renewal.department_id]
+      tenantId
+        ? `SELECT email FROM users WHERE tenant_id = $1 AND is_active = true AND (role = 'super_admin' OR (role = 'dept_admin' AND department_id = $2))`
+        : `SELECT email FROM users WHERE is_active = true AND (role = 'super_admin' OR (role = 'dept_admin' AND department_id = $1))`,
+      tenantId ? [tenantId, renewal.department_id] : [renewal.department_id]
     );
     adminEmails = admins.map(a => a.email).filter(Boolean).join(',');
   }
   if (!adminEmails) {
     const { rows: superAdmins } = await client.query(
-      `SELECT email FROM users WHERE is_active = true AND role = 'super_admin'`
+      tenantId
+        ? `SELECT email FROM users WHERE tenant_id = $1 AND is_active = true AND role = 'super_admin'`
+        : `SELECT email FROM users WHERE is_active = true AND role = 'super_admin'`,
+      tenantId ? [tenantId] : []
     );
     adminEmails = superAdmins.map(a => a.email).filter(Boolean).join(',');
   }
@@ -66,8 +70,10 @@ async function getRenewalRecipients(renewal, client = db) {
   let ownerEmail = renewal.sales_email;
   if (!ownerEmail && renewal.owner) {
     const { rows: ownerUser } = await client.query(
-      `SELECT email FROM users WHERE is_active = true AND (full_name ILIKE $1 OR username ILIKE $1) LIMIT 1`,
-      [renewal.owner]
+      tenantId
+        ? `SELECT email FROM users WHERE tenant_id = $1 AND is_active = true AND (full_name ILIKE $2 OR username ILIKE $2) LIMIT 1`
+        : `SELECT email FROM users WHERE is_active = true AND (full_name ILIKE $1 OR username ILIKE $1) LIMIT 1`,
+      tenantId ? [tenantId, renewal.owner] : [renewal.owner]
     );
     if (ownerUser.length > 0) ownerEmail = ownerUser[0].email;
   }
@@ -76,8 +82,10 @@ async function getRenewalRecipients(renewal, client = db) {
   let departmentEmails = '';
   if (renewal.department_id) {
     const { rows: deptUsers } = await client.query(
-      `SELECT email FROM users WHERE is_active = true AND department_id = $1 AND role IN ('dept_admin', 'user')`,
-      [renewal.department_id]
+      tenantId
+        ? `SELECT email FROM users WHERE tenant_id = $1 AND is_active = true AND department_id = $2 AND role IN ('dept_admin', 'user')`
+        : `SELECT email FROM users WHERE is_active = true AND department_id = $1 AND role IN ('dept_admin', 'user')`,
+      tenantId ? [tenantId, renewal.department_id] : [renewal.department_id]
     );
     departmentEmails = deptUsers.map(u => u.email).filter(Boolean).join(',');
   }
@@ -126,7 +134,8 @@ async function processRenewalsForTenant(tenant) {
 
     // Check if email automation is stopped for this tenant
     const { rows: settings } = await client.query(
-      `SELECT value FROM automation_settings WHERE key = 'email_automation'`
+      `SELECT value FROM automation_settings WHERE tenant_id = $1 AND key = 'email_automation'`,
+      [tenant.id]
     );
     const isRunning = settings.length > 0 ? settings[0].value === 'start' : false;
     if (!isRunning) {
@@ -143,7 +152,10 @@ async function processRenewalsForTenant(tenant) {
 
     // Super Admin can pick the time of day reminders go out. Before that time (in the tenant's
     // timezone) client/owner reminders wait; a one-per-day claim guards against duplicates after it.
-    const { rows: sendTimeRows } = await client.query(`SELECT value FROM automation_settings WHERE key = 'send_time'`);
+    const { rows: sendTimeRows } = await client.query(
+      `SELECT value FROM automation_settings WHERE tenant_id = $1 AND key = 'send_time'`,
+      [tenant.id]
+    );
     const sendTime = sendTimeRows[0]?.value || null;
     const nowLocal = new Intl.DateTimeFormat('en-GB', { timeZone: timezone, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
     const sendWindowOpen = !sendTime || nowLocal >= sendTime;
@@ -154,9 +166,10 @@ async function processRenewalsForTenant(tenant) {
     // D-04: The scheduler must NEVER overwrite human-set renewal_confirmation or status to 'Renewed'
     const { rows: renewals } = await client.query(`
       SELECT * FROM renewals 
-      WHERE status IN ('Active', 'Pending Renewal')
+      WHERE tenant_id = $1
+        AND status IN ('Active', 'Pending Renewal')
         AND is_deleted = FALSE
-    `);
+    `, [tenant.id]);
 
     console.log(`   Found ${renewals.length} active renewals to check.`);
 
@@ -502,10 +515,11 @@ export async function generateDryRunPreview(tenantId) {
   const timezone = tenant.timezone || 'Asia/Kolkata';
   const { rows: renewals } = await db.query(`
     SELECT * FROM renewals 
-    WHERE status IN ('Active', 'Pending Renewal')
+    WHERE tenant_id = $1
+      AND status IN ('Active', 'Pending Renewal')
       AND is_deleted = FALSE
     ORDER BY renewal_date ASC
-  `);
+  `, [tenantId]);
 
   const dueToday = [];
   const dueNext7Days = [];
@@ -579,23 +593,36 @@ export async function sendDailyDigest(targetTenantId = null) {
   );
   if (!tenant) return;
 
+  // Check if email automation is stopped for this tenant
+  const { rows: settings } = await db.query(
+    "SELECT value FROM automation_settings WHERE tenant_id = $1 AND key = 'email_automation'",
+    [tenant.id]
+  );
+  const isRunning = settings.length > 0 ? settings[0].value === 'start' : false;
+  if (!isRunning) {
+    console.log(`   🚫 Email automation is currently STOPPED for ${tenant.slug}. Skipping daily digest.`);
+    return;
+  }
+
   const timezone = tenant.timezone || 'Asia/Kolkata';
   const todayStr = new Intl.DateTimeFormat('en-IN', { timeZone: timezone, dateStyle: 'medium' }).format(new Date());
 
   const { rows: activeUsers } = await db.query(
-    "SELECT id, email, full_name, role FROM users WHERE is_active = true AND email IS NOT NULL AND email != ''"
+    "SELECT id, email, full_name, role FROM users WHERE tenant_id = $1 AND is_active = true AND email IS NOT NULL AND email != ''",
+    [tenant.id]
   );
 
   const { rows: upcomingRenewals } = await db.query(`
     SELECT id, client_name, service, renewal_date, owner,
            (renewal_date - CURRENT_DATE) as days_left
     FROM renewals 
-    WHERE is_deleted = FALSE 
+    WHERE tenant_id = $1
+      AND is_deleted = FALSE 
       AND status IN ('Active', 'Pending Renewal')
       AND renewal_date IS NOT NULL
       AND (renewal_date - CURRENT_DATE) <= 30
     ORDER BY renewal_date ASC
-  `);
+  `, [tenant.id]);
 
   const dueList = upcomingRenewals.map(r => ({
     client_name: r.client_name,
@@ -644,7 +671,8 @@ async function sendDailyCliqSummaryForTenant(tenant, force = false) {
 
   if (!force) {
     const { rows: existing } = await db.query(
-      "SELECT value FROM automation_settings WHERE key = 'last_cliq_summary_date'"
+      "SELECT value FROM automation_settings WHERE tenant_id = $1 AND key = 'last_cliq_summary_date'",
+      [tenant.id]
     );
     if (existing.length > 0 && existing[0].value === todayStr) {
       return;
@@ -657,13 +685,14 @@ async function sendDailyCliqSummaryForTenant(tenant, force = false) {
       SELECT unique_id, client_name, service, renewal_date, value, owner, status,
              (renewal_date - CURRENT_DATE) as days_left
       FROM renewals 
-      WHERE is_deleted = FALSE 
+      WHERE tenant_id = $1
+        AND is_deleted = FALSE 
         AND status IN ('Active', 'Pending Renewal')
         AND renewal_date IS NOT NULL
         AND (renewal_date - CURRENT_DATE) <= 30
       ORDER BY renewal_date ASC
       LIMIT 15
-    `);
+    `, [tenant.id]);
 
     const { rows: totals } = await db.query(`
       SELECT 
@@ -672,8 +701,8 @@ async function sendDailyCliqSummaryForTenant(tenant, force = false) {
         COUNT(*) FILTER (WHERE status = 'Expired') as total_expired,
         COALESCE(SUM(CAST(NULLIF(regexp_replace(value::text, '[^0-9.]', '', 'g'), '') AS NUMERIC)) FILTER (WHERE status IN ('Active', 'Pending Renewal')), 0) as total_value
       FROM renewals
-      WHERE is_deleted = FALSE
-    `);
+      WHERE tenant_id = $1 AND is_deleted = FALSE
+    `, [tenant.id]);
 
     const stats = totals[0] || { total_active: 0, total_expiring_soon: 0, total_expired: 0, total_value: 0 };
     const formattedTotalValue = Number(stats.total_value).toLocaleString('en-IN');
@@ -700,10 +729,10 @@ async function sendDailyCliqSummaryForTenant(tenant, force = false) {
     await sendCliqNotification(msg, true);
 
     await db.query(`
-      INSERT INTO automation_settings (key, value, updated_at)
-      VALUES ('last_cliq_summary_date', $1, CURRENT_TIMESTAMP)
-      ON CONFLICT (tenant_id, key) DO UPDATE SET value = $1, updated_at = CURRENT_TIMESTAMP
-    `, [todayStr]);
+      INSERT INTO automation_settings (tenant_id, key, value, updated_at)
+      VALUES ($1, 'last_cliq_summary_date', $2, CURRENT_TIMESTAMP)
+      ON CONFLICT (tenant_id, key) DO UPDATE SET value = $2, updated_at = CURRENT_TIMESTAMP
+    `, [tenant.id, todayStr]);
 
     console.log(`✅ Daily Cliq summary notification sent successfully for ${tenant.slug} on ${todayStr}.`);
   } catch (err) {

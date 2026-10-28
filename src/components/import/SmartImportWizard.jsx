@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import toast from 'react-hot-toast';
-import { UploadCloud, FileSpreadsheet, X, Sparkles, ShieldCheck, Copy, AlertTriangle, CheckCircle2, Loader2, Download, Undo2, Wand2, ChevronRight, ArrowLeft, History, ListChecks } from 'lucide-react';
+import { UploadCloud, FileSpreadsheet, X, Sparkles, ShieldCheck, Copy, AlertTriangle, CheckCircle2, Loader2, Download, Undo2, Wand2, ChevronRight, ArrowLeft, History, ListChecks, Minus, Maximize2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import ScanAnimation from './ScanAnimation';
 import MissingDetailsPopup from './MissingDetailsPopup';
@@ -108,9 +108,15 @@ const Tile = ({ label, value, tone = 'slate', onClick, active }) => {
   );
 };
 
-export default function SmartImportWizard({ onClose, onDone }) {
+export default function SmartImportWizard({ onClose, onDone, minimized: propMinimized, onToggleMinimize }) {
   const { token, getValidToken, user } = useAuth();
   const isAdmin = user?.role === 'super_admin' || user?.role === 'dept_admin';
+  const [internalMinimized, setInternalMinimized] = useState(false);
+  const isMinimized = propMinimized !== undefined ? propMinimized : internalMinimized;
+  const setMinimized = (val) => {
+    setInternalMinimized(val);
+    if (onToggleMinimize) onToggleMinimize(val);
+  };
   const [step, setStep] = useState(0);
   const [busy, setBusy] = useState(false);
   const [dragOver, setDragOver] = useState(false);
@@ -161,13 +167,13 @@ export default function SmartImportWizard({ onClose, onDone }) {
     try {
       const body = await f.arrayBuffer();
       const data = await api('/analyze', { method: 'POST', body, headers: { 'Content-Type': 'application/octet-stream', 'x-file-name': encodeURIComponent(f.name) } });
-      const wait = Math.max(0, 2600 - (Date.now() - started));
+      const wait = Math.max(0, 350 - (Date.now() - started));
       await new Promise(r => setTimeout(r, wait));
       setSession(data); setAnalysis(data.analysis); setCategories(data.categories || []);
       const m = {}; data.analysis.columns.forEach(c => { if (c.field) m[c.index] = c.field; });
       setMapping(m);
       setOptions(o => ({ ...o, departmentId: data.role === 'super_admin' ? (data.departments[0]?.id || '') : undefined }));
-      setTimeout(() => setScanDone(true), 160 * data.analysis.columns.length + 400);
+      setTimeout(() => setScanDone(true), 300);
     } catch (e) { toast.error(e.message); setStep(0); setFile(null); }
   };
 
@@ -255,6 +261,68 @@ export default function SmartImportWizard({ onClose, onDone }) {
   const closeIfAllowed = () => { if (step === 4 && busy) return; onClose(); };
   const t = preview?.totals;
 
+  if (isMinimized) {
+    return createPortal(
+      <motion.div
+        initial={{ y: 40, opacity: 0, scale: 0.95 }}
+        animate={{ y: 0, opacity: 1, scale: 1 }}
+        exit={{ y: 40, opacity: 0, scale: 0.95 }}
+        className="fixed bottom-6 right-6 z-[120] max-w-sm rounded-2xl border-2 border-brand-500/70 bg-white/95 dark:bg-zinc-900/95 shadow-2xl backdrop-blur-xl p-3 flex items-center gap-3.5 group cursor-pointer hover:shadow-brand-500/25 hover:scale-[1.02] transition-all"
+        onClick={() => setMinimized(false)}
+      >
+        <div className="relative w-10 h-10 rounded-xl bg-gradient-to-br from-brand-500 to-fuchsia-600 text-white flex items-center justify-center shrink-0 shadow-md shadow-brand-500/30">
+          {step === 1 && !scanDone ? (
+            <Loader2 className="w-5 h-5 animate-spin" />
+          ) : (
+            <Wand2 className="w-5 h-5" />
+          )}
+          <span className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-emerald-400 border-2 border-white dark:border-zinc-900 animate-ping" />
+          <span className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-emerald-400 border-2 border-white dark:border-zinc-900" />
+        </div>
+
+        <div className="min-w-0 pr-1 text-left flex-1">
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs font-bold text-slate-900 dark:text-white truncate max-w-[140px]">
+              {file?.name || 'Smart Import'}
+            </span>
+            <span className="text-[10px] px-1.5 py-0.2 rounded-full font-bold bg-brand-100 dark:bg-brand-900/40 text-brand-700 dark:text-brand-300">
+              Step {step + 1}/5
+            </span>
+          </div>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+            {step === 1
+              ? (scanDone ? '✅ Scan complete • Click to open' : '⚡ AI Scanning in background...')
+              : step === 2
+              ? 'Column matching ready'
+              : step === 3
+              ? (preview ? `${preview.totals.willImport || 0} renewals ready` : 'Reviewing data...')
+              : step === 4
+              ? (result ? '✅ Import complete' : 'Adding to database...')
+              : 'Import active'}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-1 border-l border-slate-200 dark:border-white/10 pl-2">
+          <button
+            onClick={(e) => { e.stopPropagation(); setMinimized(false); }}
+            className="p-1.5 rounded-lg hover:bg-brand-50 dark:hover:bg-brand-500/20 text-brand-600 dark:text-brand-400"
+            title="Maximize Smart Import"
+          >
+            <Maximize2 className="w-4 h-4" />
+          </button>
+          <button
+            onClick={(e) => { e.stopPropagation(); closeIfAllowed(); }}
+            className="p-1.5 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-500/20 text-slate-400 hover:text-rose-500"
+            title="Close import"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      </motion.div>,
+      document.body
+    );
+  }
+
   return createPortal(
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-black/60 dark:bg-[#080611]/80 backdrop-blur-md">
       <div className="modal-glass w-full max-w-5xl rounded-2xl overflow-hidden flex flex-col h-[92vh] max-h-[860px]">
@@ -267,7 +335,22 @@ export default function SmartImportWizard({ onClose, onDone }) {
           <ol className="hidden md:flex items-center gap-1 ml-auto mr-2 text-[11px]">
             {STEPS.map((s, i) => (<li key={s} className={`flex items-center gap-1 ${i === step ? 'text-brand-600 dark:text-brand-300 font-bold' : i < step ? 'text-emerald-600' : 'text-slate-400'}`}>{i < step ? <CheckCircle2 className="w-3.5 h-3.5" /> : <span className="w-4 h-4 rounded-full border text-[9px] flex items-center justify-center">{i + 1}</span>}{s}{i < STEPS.length - 1 && <ChevronRight className="w-3 h-3 opacity-40" />}</li>))}
           </ol>
-          <button onClick={closeIfAllowed} className="p-2 rounded-full hover:bg-black/5 dark:hover:bg-white/10 text-slate-400 ml-auto md:ml-0"><X className="w-5 h-5" /></button>
+          <div className="flex items-center gap-1 ml-auto md:ml-0">
+            <button
+              onClick={() => setMinimized(true)}
+              title="Minimize Smart Import (runs in background)"
+              className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors"
+            >
+              <Minus className="w-4 h-4" />
+            </button>
+            <button
+              onClick={closeIfAllowed}
+              title="Close"
+              className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         <div className="flex-1 overflow-y-auto p-5">
