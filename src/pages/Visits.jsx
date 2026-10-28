@@ -31,6 +31,7 @@ import {
 import { formatCurrency, formatDateTime } from '../utils/formatters';
 import IndianDateInput from '../components/IndianDateInput';
 import GlassSelect from '../components/GlassSelect';
+import { FieldDispatchLocator } from '../components/fieldDispatch';
 
 // Escapes HTML-significant characters before interpolating untrusted values
 // into Leaflet popup HTML strings (prevents stored/reflected XSS).
@@ -89,6 +90,7 @@ function CSTVisitModule({ token, user }) {
   const [renewals, setRenewals] = useState([]);
   const [selectedRenewalId, setSelectedRenewalId] = useState('');
   const [activeVisit, setActiveVisit] = useState(null);
+  const [showSiteLocator, setShowSiteLocator] = useState(false);
   
   // Forms & Captures
   const [notes, setNotes] = useState('');
@@ -674,6 +676,31 @@ function CSTVisitModule({ token, user }) {
                   ]}
                   className="w-full text-sm"
                 />
+
+                {selectedRenewalId && (
+                  <div className="pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowSiteLocator(!showSiteLocator)}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-600 dark:text-brand-400 hover:text-brand-700 transition-colors"
+                    >
+                      <Navigation className="w-3.5 h-3.5" />
+                      {showSiteLocator ? 'Hide Client Site Map' : 'Locate & Verify Client Site Map'}
+                    </button>
+
+                    {showSiteLocator && (
+                      <div className="mt-3 mb-2 animate-fade-in">
+                        <FieldDispatchLocator
+                          initialClient={renewals.find(r => r.id === selectedRenewalId)}
+                          renewals={renewals}
+                          onConfirmDispatch={(dest) => {
+                            toast.success(`Client destination confirmed: ${dest.street}, ${dest.city}`);
+                          }}
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               <button
@@ -1349,6 +1376,17 @@ function AdminVisitModule({ token, user }) {
               </span>
             )}
           </button>
+          <button
+            onClick={() => setAdminTab('dispatch_locator')}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs transition-all ${
+              adminTab === 'dispatch_locator'
+                ? 'bg-brand-500 text-white shadow-md shadow-brand-500/20'
+                : 'bg-surface-100 hover:bg-surface-200 dark:bg-surface-800 dark:hover:bg-surface-750 text-surface-600 dark:text-surface-300'
+            }`}
+          >
+            <Navigation className="w-4 h-4 text-brand-400" />
+            Field Dispatch & Site Locator
+          </button>
         </div>
 
         <button
@@ -1749,6 +1787,18 @@ function AdminVisitModule({ token, user }) {
               </table>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* TAB 3: FIELD DISPATCH & DESTINATION LOCATOR (Domicilio · Moxen) */}
+      {adminTab === 'dispatch_locator' && (
+        <div className="space-y-6 animate-fade-in">
+          <FieldDispatchLocator
+            renewals={historyVisits.concat(activeVisits)}
+            onConfirmDispatch={(dest) => {
+              toast.success(`Client dispatch destination locked: ${dest.street}, ${dest.city} (${dest.pincode})`);
+            }}
+          />
         </div>
       )}
 
