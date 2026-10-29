@@ -6,6 +6,7 @@ import { sendEmail } from '../services/emailService.js';
 import { generateQuotationEmailHtml } from '../services/quotationEmailTemplate.js';
 import { getNextRenewalId } from '../utils/idGenerator.js';
 import { assertWithinPlan } from '../services/planService.js';
+import { autoBuildQuotation } from '../services/autoQuoteBuilder.js';
 
 const router = express.Router();
 
@@ -45,6 +46,26 @@ router.get('/next-number', authenticateToken, async (req, res) => {
   } catch (err) {
     console.error('Error generating next quote number:', err);
     res.status(500).json({ error: 'Failed to generate quote number' });
+  }
+});
+
+// ============================================================
+// 0b. POST /api/quotations/auto-draft/:renewalId
+// Automatically drafts a quotation based on renewal intelligence
+// ============================================================
+router.post('/auto-draft/:renewalId', authenticateToken, async (req, res) => {
+  try {
+    const { quote, renewal } = await autoBuildQuotation(
+      { renewalId: req.params.renewalId, saveToDb: true },
+      req.user
+    );
+    const { broadcastEvent } = await import('../services/realtime.js').catch(() => ({ broadcastEvent: () => {} }));
+    broadcastEvent('renewals_updated', null);
+    broadcastEvent('quotations_updated', null);
+    res.json({ success: true, quote, renewal, message: `Quotation ${quote.quotation_number} generated successfully as Draft.` });
+  } catch (err) {
+    console.error('Error auto-drafting quotation:', err);
+    res.status(500).json({ error: err.message || 'Failed to auto-draft quotation' });
   }
 });
 

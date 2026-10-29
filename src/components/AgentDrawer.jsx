@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from
 import { useNavigate } from 'react-router-dom';
 import { Sparkles, X, ArrowRight, ArrowUp, ArrowDown, BrainCircuit, ChevronDown, Database, ThumbsUp, ThumbsDown, SquarePen, Link2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import ActionCard from './common/ActionCard';
 
 /*
  * Ask RMT — the assistant chat window.
@@ -114,6 +115,36 @@ function Drum({ text }) {
   return <span className="ask-drum">{items.map(i => <span key={i.k} className={i.out ? 'is-out' : i.in ? 'is-in' : ''}>{i.t}</span>)}</span>;
 }
 
+function FormattedText({ text }) {
+  if (!text) return null;
+  const regex = /(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|\n)/g;
+  const parts = [];
+  let lastIndex = 0;
+  let match;
+  let key = 0;
+
+  while ((match = regex.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      parts.push(<span key={key++}>{text.substring(lastIndex, match.index)}</span>);
+    }
+    const token = match[0];
+    if (token.startsWith('**') && token.endsWith('**')) {
+      parts.push(<strong key={key++} className="font-bold">{token.slice(2, -2)}</strong>);
+    } else if (token.startsWith('*') && token.endsWith('*')) {
+      parts.push(<em key={key++} className="italic">{token.slice(1, -1)}</em>);
+    } else if (token.startsWith('`') && token.endsWith('`')) {
+      parts.push(<code key={key++} className="px-1 py-0.5 rounded bg-black/10 dark:bg-white/10 font-mono text-xs">{token.slice(1, -1)}</code>);
+    } else if (token === '\n') {
+      parts.push(<br key={key++} />);
+    }
+    lastIndex = regex.lastIndex;
+  }
+  if (lastIndex < text.length) {
+    parts.push(<span key={key++}>{text.substring(lastIndex)}</span>);
+  }
+  return <>{parts}</>;
+}
+
 /* One message row. Fresh answers grow from their corner (CSS); a fresh message of yours flies up from the field. */
 function Row({ m, first, last, layer, onLanded, onToggleSteps, onEvidence, rate }) {
   const ref = useRef(null);
@@ -149,17 +180,22 @@ function Row({ m, first, last, layer, onLanded, onToggleSteps, onEvidence, rate 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const hasCard = !mine && (m.steps?.length || m.table?.rows?.length || m.evidence?.length);
+  const hasCard = !mine && (m.steps?.length || m.table?.rows?.length || m.evidence?.length || m.actionCard);
   return (
     <div ref={ref} className={`ask-row ${first ? 'is-first' : ''} ${last ? 'is-last' : ''} ${m.fresh && !mine ? 'is-fresh' : ''} ${m.reaction ? 'is-rated' : ''}`} data-from={mine ? 'you' : 'bot'} data-flip={m.id}>
       {!mine && <p className="ask-name" aria-hidden="true">Ask RMT</p>}
       {!mine && <span className="ask-av" aria-hidden="true"><SupportIcon /></span>}
       <div className="ask-msg" tabIndex={-1} data-msg={m.id} data-rate={rate ? '' : undefined} aria-label={`${mine ? 'You' : 'Ask RMT'}: ${m.text}`}>
-        <div className="ask-block ask-bubble" style={{ '--b': 0 }}><span className="ask-text">{m.text}</span>
+        <div className="ask-block ask-bubble" style={{ '--b': 0 }}><span className="ask-text"><FormattedText text={m.text} /></span>
           {m.reaction && <span className="ask-pill" aria-hidden="true">{m.reaction === 'up' ? <ThumbsUp /> : <ThumbsDown />}</span>}
         </div>
         {hasCard && (
           <div className="ask-block ask-card" style={{ '--b': 1 }}>
+            {m.actionCard && (
+              <div className="ask-card-part">
+                <ActionCard card={m.actionCard} />
+              </div>
+            )}
             {m.steps?.length > 0 && (
               <div className="ask-card-part">
                 <button type="button" className="ask-steps-toggle" aria-expanded={!!m.stepsOpen} onClick={() => onToggleSteps(m.id)}>
@@ -238,6 +274,9 @@ export default function AgentDrawer() {
     setMessages(prev => (prev.every(m => m.id.startsWith('welcome')) ? welcome() : prev));
   }, [welcome]);
 
+  const [proactiveAlerts, setProactiveAlerts] = useState([]);
+  const [dismissProactive, setDismissProactive] = useState(false);
+
   const fetchLearningStats = useCallback(async () => {
     try {
       const t = (await getValidToken?.()) || token;
@@ -245,7 +284,24 @@ export default function AgentDrawer() {
       if (res.ok) setLearningStats(await res.json());
     } catch (_) { /* the banner is optional */ }
   }, [token, getValidToken]);
-  useEffect(() => { if (open) fetchLearningStats(); }, [open, fetchLearningStats]);
+
+  const fetchProactiveAlerts = useCallback(async () => {
+    try {
+      const t = (await getValidToken?.()) || token;
+      const res = await fetch('/api/assistant/proactive-alerts', { headers: { Authorization: `Bearer ${t}` } });
+      if (res.ok) {
+        const d = await res.json();
+        setProactiveAlerts(d.alerts || []);
+      }
+    } catch (_) {}
+  }, [token, getValidToken]);
+
+  useEffect(() => {
+    if (open) {
+      fetchLearningStats();
+      fetchProactiveAlerts();
+    }
+  }, [open, fetchLearningStats, fetchProactiveAlerts]);
 
   /* ── the thread never jumps (FLIP) ── */
   const nearEnd = () => { const t = threadRef.current; return !t || t.scrollHeight - t.scrollTop - t.clientHeight < 56; };
@@ -349,7 +405,7 @@ export default function AgentDrawer() {
       setContext(data.context || {});
       answer = {
         text: data.answer, steps: data.thinking?.steps, durationMs: data.thinking?.durationMs, stepsOpen: (data.thinking?.steps?.length || 0) > 0,
-        table: data.table, evidence: data.evidence, query: question, followUps: data.followUps,
+        table: data.table, evidence: data.evidence, actionCard: data.actionCard, query: question, followUps: data.followUps,
       };
       fetchLearningStats();
     } catch (err) {
@@ -510,6 +566,35 @@ export default function AgentDrawer() {
             <div className="ask-learning">
               <Database /><span>Learned <b>{learningStats.summary.total_queries_learned || 0}</b> question patterns</span>
               <span className="ask-learning-up"><ThumbsUp />{learningStats.summary.total_thumbs_up || 0}</span>
+            </div>
+          )}
+
+          {!dismissProactive && proactiveAlerts.length > 0 && (
+            <div className="mx-3 mt-2 mb-1 p-2.5 rounded-xl bg-purple-950/40 border border-purple-500/30 flex items-center justify-between text-xs text-purple-200 shadow-sm animate-fade-in">
+              <div className="flex items-center gap-2 min-w-0 pr-2">
+                <Sparkles className="w-4 h-4 text-purple-400 shrink-0" />
+                <span className="text-[11px] leading-snug truncate">
+                  <b>{proactiveAlerts[0].clientName}</b> ({proactiveAlerts[0].uniqueId}) due in{' '}
+                  <span className="text-amber-300 font-bold">{proactiveAlerts[0].daysLeft}d</span> without quote.
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => send(`build quote for ${proactiveAlerts[0].uniqueId}`)}
+                  className="px-2 py-1 rounded-md bg-purple-600 hover:bg-purple-500 text-white font-medium text-[10px] transition cursor-pointer"
+                >
+                  Auto-Draft
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDismissProactive(true)}
+                  className="px-1.5 py-1 text-zinc-400 hover:text-white text-[10px] cursor-pointer"
+                  title="Dismiss alert"
+                >
+                  ✕
+                </button>
+              </div>
             </div>
           )}
 

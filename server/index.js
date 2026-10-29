@@ -207,9 +207,19 @@ const clientAllowedOrigins = (process.env.ALLOWED_ORIGINS || '')
   .map(s => s.trim())
   .filter(Boolean);
 
+const devOrigins = [
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'http://localhost:5174',
+  'http://127.0.0.1:5174',
+  'http://localhost:3002',
+  'http://127.0.0.1:3002',
+];
+
 const allowedOrigins = [
   process.env.FRONTEND_URL,
   ...clientAllowedOrigins,
+  ...(process.env.NODE_ENV !== 'production' ? devOrigins : []),
   'http://localhost:3005',
   'http://localhost:3001',
   'http://localhost:3000',
@@ -239,6 +249,9 @@ function isAllowedOrigin(origin) {
     hostname = new URL(origin).hostname;
   } catch {
     return false;
+  }
+  if (process.env.NODE_ENV !== 'production' && (hostname === 'localhost' || hostname === '127.0.0.1')) {
+    return true;
   }
   if (process.env.FRONTEND_URL) {
     try {
@@ -330,6 +343,7 @@ app.use('/api/clients', clientRoutes);
 app.use('/api/notify', notifyRouter);
 app.use('/api/finance-intel', financeIntelRoutes);
 app.use('/api/assistant', nlqRoutes);
+app.use('/api/nlq', nlqRoutes);
 app.use('/api/sso', ssoAdminRouter);
 app.use('/api/config/data-sync', dataSyncRoutes);
 app.use('/api/renewals', renewalRoutes);

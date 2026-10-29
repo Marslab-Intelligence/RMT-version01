@@ -63,14 +63,23 @@ export default function SetPassword() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ token, password }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setSubmitError(data.error || 'Failed to set password.');
+        setSubmitError(
+          data.error ||
+          (res.status >= 500
+            ? 'Server is temporarily unavailable. Please verify the backend service is running.'
+            : 'Failed to set password.')
+        );
         return;
       }
       setSuccess(true);
     } catch (err) {
-      setSubmitError('Could not reach the server. Please try again.');
+      setSubmitError(
+        typeof navigator !== 'undefined' && navigator.onLine === false
+          ? 'Network disconnected. Please check your internet connection.'
+          : 'Could not reach the server. Please ensure the backend server is running on port 3001.'
+      );
     } finally {
       setSubmitting(false);
     }

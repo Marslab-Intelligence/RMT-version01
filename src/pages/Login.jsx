@@ -111,9 +111,14 @@ export default function Login() {
         credentials: 'include',
         body: JSON.stringify({ email: targetEmail, password: targetPassword }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setErrorMessage(data.error || 'Login failed. Please check your credentials.');
+        setErrorMessage(
+          data.error ||
+          (res.status >= 500
+            ? 'Server is temporarily unavailable. Please verify the backend service is running.'
+            : 'Login failed. Please check your credentials.')
+        );
         return;
       }
 
@@ -131,7 +136,11 @@ export default function Login() {
 
       handleLoginSuccess(data);
     } catch (err) {
-      setErrorMessage('Could not reach the server. Please try again.');
+      setErrorMessage(
+        typeof navigator !== 'undefined' && navigator.onLine === false
+          ? 'Network disconnected. Please check your internet connection.'
+          : 'Could not reach the server. Please ensure the backend server is running on port 3001.'
+      );
     } finally {
       setSubmitting(false);
     }
@@ -156,14 +165,18 @@ export default function Login() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: forgotEmail.trim() }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setForgotError(data.error || 'Failed to request password reset.');
         return;
       }
       setForgotSuccess(true);
     } catch (err) {
-      setForgotError('Could not reach the server. Please check your network connection.');
+      setForgotError(
+        typeof navigator !== 'undefined' && navigator.onLine === false
+          ? 'Network disconnected. Please check your internet connection.'
+          : 'Could not reach the server. Please ensure the backend server is running on port 3001.'
+      );
     } finally {
       setSubmittingForgot(false);
     }
@@ -195,7 +208,7 @@ export default function Login() {
           newPassword
         })
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setFirstLoginError(data.error || 'Failed to update permanent password.');
         return;
@@ -209,7 +222,11 @@ export default function Login() {
         mustChangePassword: false,
       });
     } catch (err) {
-      setFirstLoginError('Could not reach the server. Please try again.');
+      setFirstLoginError(
+        typeof navigator !== 'undefined' && navigator.onLine === false
+          ? 'Network disconnected. Please check your internet connection.'
+          : 'Could not reach the server. Please ensure the backend server is running on port 3001.'
+      );
     } finally {
       setSubmittingFirstLogin(false);
     }
@@ -673,10 +690,14 @@ function LdapSignIn({ provider, onBack, onSuccess, onError }) {
         credentials: 'include',
         body: JSON.stringify({ providerId: provider.id, username, password }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) { onError(data.error || 'Sign-in failed.'); return; }
       onSuccess(data);
-    } catch { onError('Could not reach the server.'); } finally { setBusy(false); }
+    } catch {
+      onError('Could not reach the server. Please ensure the backend server is running on port 3001.');
+    } finally {
+      setBusy(false);
+    }
   };
   return (
     <form onSubmit={submit} className="space-y-4">

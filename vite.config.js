@@ -52,6 +52,19 @@ export default defineConfig({
       '/api': {
         target: 'http://localhost:3001',
         changeOrigin: true,
+        configure: (proxy, _options) => {
+          proxy.on('error', (err, _req, res) => {
+            if (res.writeHead && !res.headersSent) {
+              res.writeHead(503, { 'Content-Type': 'application/json' });
+              res.end(
+                JSON.stringify({
+                  error:
+                    'Backend API server is not running on port 3001. Please run `npm start` in your terminal to start the API.',
+                })
+              );
+            }
+          });
+        },
       },
     },
   },

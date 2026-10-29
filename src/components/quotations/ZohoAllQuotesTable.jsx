@@ -2,9 +2,11 @@ import React, { useState } from 'react';
 import {
   Plus, MoreHorizontal, Filter, Search, ChevronDown,
   Mail, CheckSquare, Square, RefreshCw, Download, FileSpreadsheet,
-  Edit3, Eye, Printer, FileText, Share2, CheckCircle2, MessageSquare, Copy
+  Edit3, Eye, Printer, FileText, Share2, CheckCircle2, MessageSquare, Copy,
+  Sparkles, Clock, ArrowRight, X, Loader2, DollarSign, Building2, Calendar
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { useAuth } from '../../context/AuthContext';
 import { formatDate } from '../../utils/formatters';
 
 export default function ZohoAllQuotesTable({
@@ -15,12 +17,85 @@ export default function ZohoAllQuotesTable({
   onEditQuote,
   onMarkAgreed
 }) {
+  const { token, getValidToken } = useAuth();
   const [viewFilter, setViewFilter] = useState('all');
   const [showViewDropdown, setShowViewDropdown] = useState(false);
   const [showMoreActions, setShowMoreActions] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [showSearchInput, setShowSearchInput] = useState(false);
   const [selectedIds, setSelectedIds] = useState([]);
+
+  // Autonomous AI Quote Builder Modal State
+  const [showAutoDraftModal, setShowAutoDraftModal] = useState(false);
+  const [autoDraftLoading, setAutoDraftLoading] = useState(false);
+  const [draftingId, setDraftingId] = useState(null);
+  const [renewalCandidates, setRenewalCandidates] = useState([]);
+  const [candidateSearch, setCandidateSearch] = useState('');
+  const [customMargin, setCustomMargin] = useState(15);
+
+  const fetchPendingRenewals = async () => {
+    setAutoDraftLoading(true);
+    try {
+      const t = (await getValidToken?.()) || token;
+      const res = await fetch('/api/assistant/proactive-alerts', {
+        headers: { Authorization: `Bearer ${t}` }
+      });
+      const data = await res.json();
+      if (res.ok && data.alerts && data.alerts.length > 0) {
+        setRenewalCandidates(data.alerts);
+      } else {
+        const rRes = await fetch('/api/renewals?limit=30', {
+          headers: { Authorization: `Bearer ${t}` }
+        });
+        const rData = await rRes.json();
+        const list = Array.isArray(rData) ? rData : (rData.data || rData.renewals || []);
+        setRenewalCandidates(list.map(r => ({
+          renewal_id: r.id,
+          unique_id: r.unique_id || `DEMO-${r.id}`,
+          client_name: r.client_name,
+          service_type: r.service_type || 'Annual Maintenance Contract',
+          value: Number(r.renewal_cost || r.contract_value || 50000),
+          days_left: r.renewal_date ? Math.max(1, Math.ceil((new Date(r.renewal_date) - new Date()) / (1000 * 60 * 60 * 24))) : 15,
+          urgency: 'Medium',
+          recommendation: 'Auto-draft quotation with 15% standard margin'
+        })));
+      }
+    } catch (err) {
+      console.error('Error fetching proactive renewal candidates:', err);
+      toast.error('Could not load renewal candidates');
+    } finally {
+      setAutoDraftLoading(false);
+    }
+  };
+
+  const handleAutoDraft = async (candidate) => {
+    const candidateId = candidate.renewal_id || candidate.id;
+    setDraftingId(candidateId);
+    try {
+      const t = (await getValidToken?.()) || token;
+      const res = await fetch(`/api/quotations/auto-draft/${candidateId}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${t}`
+        },
+        body: JSON.stringify({ marginPercent: Number(customMargin) || 15 })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to auto-draft quote');
+
+      toast.success(data.message || `Quotation ${data.quotation?.quotation_number} auto-generated!`, { icon: '⚡' });
+      if (onRefreshQuotes) await onRefreshQuotes();
+      if (onSelectQuote && data.quotation) {
+        onSelectQuote(data.quotation);
+      }
+      setShowAutoDraftModal(false);
+    } catch (err) {
+      toast.error(err.message || 'Auto-draft quotation failed');
+    } finally {
+      setDraftingId(null);
+    }
+  };
 
   // Filtered quotes
   const filtered = quotes.filter(q => {
@@ -162,6 +237,19 @@ export default function ZohoAllQuotesTable({
         </div>
 
         <div className="flex items-center gap-2">
+          {/* Autonomous AI Auto-Draft Button */}
+          <button
+            onClick={() => {
+              setShowAutoDraftModal(true);
+              fetchPendingRenewals();
+            }}
+            className="px-3.5 py-2 bg-gradient-to-r from-purple-600 via-indigo-600 to-brand-600 hover:from-purple-700 hover:to-brand-700 text-white font-bold rounded-xl shadow-sm text-xs flex items-center gap-1.5 transition-all cursor-pointer"
+            title="Auto-draft quote with pricing intelligence and Indian FY sequence"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-amber-300 animate-pulse" />
+            <span>AI Auto-Draft</span>
+          </button>
+
           {/* Prominent "+ New" Button in Application Brand Colors */}
           <button
             onClick={onNewQuote}
@@ -433,6 +521,178 @@ export default function ZohoAllQuotesTable({
           </tbody>
         </table>
       </div>
+
+      {/* ──────────────────────────────────────────────────────────
+          Autonomous AI Quotation Builder Modal
+          ────────────────────────────────────────────────────────── */}
+      {showAutoDraftModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-surface-900 border border-slate-200 dark:border-surface-700 rounded-2xl shadow-2xl w-full max-w-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+            {/* Modal Header */}
+            <div className="px-6 py-4 bg-gradient-to-r from-purple-900/90 via-indigo-900/90 to-surface-900 text-white flex items-center justify-between border-b border-purple-500/20">
+              <div className="flex items-center gap-3">
+                <div className="p-2 rounded-xl bg-purple-500/20 border border-purple-400/30">
+                  <Sparkles className="w-5 h-5 text-amber-300" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="font-bold text-base text-white">AI Autonomous Quote Builder</h3>
+                    <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                      Pricing Intelligence
+                    </span>
+                  </div>
+                  <p className="text-xs text-purple-200/80">
+                    One-click quotation drafting with dynamic margins, GST calculations, and FY sequence
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowAutoDraftModal(false)}
+                className="p-1.5 text-purple-200 hover:text-white rounded-lg hover:bg-white/10 transition"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Controls Bar */}
+            <div className="p-4 bg-slate-50 dark:bg-surface-800/50 border-b border-slate-200 dark:border-surface-700 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-2 flex-1 min-w-[200px]">
+                <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <input
+                  type="text"
+                  placeholder="Filter client, contract code or service..."
+                  value={candidateSearch}
+                  onChange={(e) => setCandidateSearch(e.target.value)}
+                  className="w-full bg-white dark:bg-surface-800 border border-slate-200 dark:border-surface-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-700 dark:text-surface-100 focus:outline-hidden focus:border-purple-500"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-slate-500 dark:text-surface-400">Target Margin:</span>
+                <select
+                  value={customMargin}
+                  onChange={(e) => setCustomMargin(Number(e.target.value))}
+                  className="bg-white dark:bg-surface-800 border border-slate-200 dark:border-surface-700 rounded-lg px-2 py-1 text-xs font-semibold text-purple-600 dark:text-purple-300"
+                >
+                  <option value={10}>10% Conservative</option>
+                  <option value={15}>15% Standard</option>
+                  <option value={20}>20% Recommended</option>
+                  <option value={25}>25% Premium</option>
+                </select>
+                <button
+                  onClick={fetchPendingRenewals}
+                  className="p-1.5 text-slate-500 hover:text-slate-800 dark:hover:text-surface-100 rounded hover:bg-slate-200/50 transition"
+                  title="Refresh candidates"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${autoDraftLoading ? 'animate-spin' : ''}`} />
+                </button>
+              </div>
+            </div>
+
+            {/* Candidates List */}
+            <div className="p-4 max-h-[380px] overflow-y-auto space-y-2.5">
+              {autoDraftLoading ? (
+                <div className="py-12 text-center text-slate-400 flex flex-col items-center gap-2">
+                  <Loader2 className="w-6 h-6 animate-spin text-purple-600" />
+                  <span>Scanning active contracts and pricing intelligence...</span>
+                </div>
+              ) : (
+                (() => {
+                  const filteredCandidates = renewalCandidates.filter(c =>
+                    !candidateSearch ||
+                    (c.client_name && c.client_name.toLowerCase().includes(candidateSearch.toLowerCase())) ||
+                    (c.unique_id && c.unique_id.toLowerCase().includes(candidateSearch.toLowerCase())) ||
+                    (c.service_type && c.service_type.toLowerCase().includes(candidateSearch.toLowerCase()))
+                  );
+
+                  if (filteredCandidates.length === 0) {
+                    return (
+                      <div className="py-8 text-center text-slate-400">
+                        <CheckCircle2 className="w-8 h-8 mx-auto text-emerald-500/70 mb-2" />
+                        <p className="font-semibold text-slate-700 dark:text-surface-200">No overdue unattended renewals</p>
+                        <p className="text-xs text-slate-500">All imminent renewals currently have quotations or are managed.</p>
+                      </div>
+                    );
+                  }
+
+                  return filteredCandidates.map((c) => {
+                    const id = c.renewal_id || c.id;
+                    const isDrafting = draftingId === id;
+                    return (
+                      <div
+                        key={id}
+                        className="p-3.5 rounded-xl border border-slate-200 dark:border-surface-700/80 bg-white dark:bg-surface-800 hover:border-purple-500/50 transition-all flex items-center justify-between gap-3 shadow-xs"
+                      >
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="font-bold text-sm text-slate-900 dark:text-white truncate">
+                              {c.client_name}
+                            </span>
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-surface-700 text-slate-600 dark:text-surface-300 font-mono">
+                              {c.unique_id}
+                            </span>
+                            {c.days_left !== undefined && (
+                              <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium ${
+                                c.days_left <= 7
+                                  ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20'
+                                  : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20'
+                              }`}>
+                                {c.days_left}d left
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-surface-400">
+                            <span>{c.service_type}</span>
+                            <span>•</span>
+                            <span className="font-medium text-slate-700 dark:text-surface-200">
+                              ₹{Number(c.value || 0).toLocaleString('en-IN')}
+                            </span>
+                          </div>
+                          {c.recommendation && (
+                            <p className="text-[11px] text-purple-600 dark:text-purple-300 italic">
+                              💡 {c.recommendation}
+                            </p>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={isDrafting}
+                          onClick={() => handleAutoDraft(c)}
+                          className="shrink-0 px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white font-semibold text-xs flex items-center gap-1.5 transition shadow-xs cursor-pointer"
+                        >
+                          {isDrafting ? (
+                            <>
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              <span>Drafting...</span>
+                            </>
+                          ) : (
+                            <>
+                              <Sparkles className="w-3.5 h-3.5" />
+                              <span>Auto-Draft Quote</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    );
+                  });
+                })()
+              )}
+            </div>
+
+            {/* Footer */}
+            <div className="px-6 py-3 bg-slate-50 dark:bg-surface-800/80 border-t border-slate-200 dark:border-surface-700 flex items-center justify-between text-xs text-slate-500">
+              <span>Sequences automatically into commercial accounting FY (e.g. QT/26-27/XXXX)</span>
+              <button
+                type="button"
+                onClick={() => setShowAutoDraftModal(false)}
+                className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-surface-600 hover:bg-slate-100 dark:hover:bg-surface-700 text-slate-700 dark:text-surface-200"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
     </div>
   );

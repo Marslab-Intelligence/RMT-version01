@@ -13,6 +13,10 @@ const d10 = (v) => (v ? String(v).slice(0, 10) : '');
 
 // Each intent: patterns (any match scores), optional `needs` guard. Highest score wins; ties go to the first listed.
 export const INTENTS = [
+  { key: 'action_delete_renewal', pats: [/\b(delete|remove|trash|drop|cancel contract|discard)\b/i], w: 6 },
+  { key: 'action_build_quote', pats: [/\b(build|draft|generate|create|prepare|make)\b.*\b(quote|quotation|proposal|estimate)\b/i, /\b(quote|quotation)\b.*\b(for|build|draft|make|generate)\b/i], w: 6 },
+  { key: 'action_reschedule_renewal', pats: [/\b(reschedule|postpone|extend|move (the )?date|change (the )?date)\b/i], w: 6 },
+  { key: 'proactive_recommendations', pats: [/\b(proactive|recommend|suggestions?|what should i do|what needs attention|unattended|one step ahead)\b/i], w: 5 },
   { key: 'help', pats: [/\b(what can you|help me|what do you do|how do i ask|examples?)\b/], w: 3 },
   { key: 'helpdesk_quotations', pats: [/\b(how (to|do i|can i)?\b.*(quotation|quote|invoice|proforma)|\bquotation (guide|steps?|help)\b|create quote|make quote|new quote)\b/i], w: 4 },
   { key: 'helpdesk_email_automation', pats: [/\b(how (to|do i|can i)?\b.*(email automation|stop email|resume email|email schedule|send time)|\bwhy\b.*(email|mail).*(send|sent|stop)|\bemail (automation|reminder) (guide|help|work)\b)\b/i], w: 4 },
@@ -45,8 +49,16 @@ export function scoreIntents(q) {
 
 async function findClient(question, ctx) {
   const q = norm(question);
-  const idm = String(question).match(/\b([A-Z]{2,6}-\d{3,6})\b/i);
-  if (idm) { const { rows } = await db.query('SELECT id, unique_id, client_name FROM renewals WHERE upper(unique_id) = upper($1) AND is_deleted = false LIMIT 1', [idm[1]]); if (rows[0]) return { kind: 'renewal', ...rows[0], name: rows[0].client_name }; }
+  const idm = String(question).match(/\b([A-Za-z]{2,6}[ -]?\d{3,6})\b/i);
+  let notFoundId = null;
+  if (idm) {
+    const cleanId = idm[1].replace(/\s+/g, '-');
+    const { rows } = await db.query('SELECT * FROM renewals WHERE upper(unique_id) = upper($1) AND is_deleted = false LIMIT 1', [cleanId]);
+    if (rows[0]) return { kind: 'renewal', ...rows[0], name: rows[0].client_name };
+    const { rows: tRows } = await db.query('SELECT * FROM trash_renewals WHERE upper(unique_id) = upper($1) LIMIT 1', [cleanId]);
+    if (tRows[0]) return { kind: 'trash_renewal', ...tRows[0], name: tRows[0].client_name, inTrash: true };
+    notFoundId = cleanId;
+  }
   const { rows } = await db.query('SELECT id, name, normalized_name FROM clients');
   let best = null;
   for (const c of rows) {
@@ -57,11 +69,27 @@ async function findClient(question, ctx) {
   if (!best) { // first-name style: "acme" for "Acme Corp"
     for (const c of rows) { const first = norm(c.name).split(' ')[0]; if (first.length >= 4 && new RegExp(`\\b${first}\\b`).test(q) && !['renewal', 'client', 'which', 'what', 'total', 'show', 'tell'].includes(first)) { best = { kind: 'client', id: c.id, name: c.name, len: first.length }; break; } }
   }
+  if (!best) {
+    try {
+      const { rows: rRows } = await db.query('SELECT DISTINCT client_name FROM renewals WHERE is_deleted = false AND client_name IS NOT NULL');
+      for (const r of rRows) {
+        const n = norm(r.client_name);
+        if (n.length >= 3 && q.includes(n) && (!best || n.length > best.len)) {
+          best = { kind: 'client_name', name: r.client_name, len: n.length };
+        }
+      }
+    } catch (_) {}
+  }
   if (!best && ctx?.client && /\b(they|their|them|it|its|that (client|customer)|same)\b/.test(q)) return { kind: 'client', id: ctx.client.id, name: ctx.client.name, fromContext: true };
+  if (!best && notFoundId) return { kind: 'unknown_id', unique_id: notFoundId, name: notFoundId };
   return best;
 }
 
 const FOLLOW = {
+  action_delete_renewal: ['Show deleted renewals in trash', 'Which renewals are at high risk?', 'What should I do today?'],
+  action_build_quote: ['How do I send this quotation?', 'What is due in the next 30 days?', 'Which renewals are at high risk?'],
+  action_reschedule_renewal: ['What is due in the next 30 days?', 'Which renewals are at high risk?'],
+  proactive_recommendations: ['Build quotes for all due contracts', 'Which renewals are at high risk?'],
   risk_list: ['How much revenue is at risk?', 'What anomalies are open?', 'What should I do today?'],
   exposure: ['Which renewals are at high risk?', 'What is due in the next 30 days?', 'Which renewals have lapsed?'],
   due_list: ['Which of these are at high risk?', 'What is due next month?', 'What should I do today?'],
@@ -98,8 +126,8 @@ function generateThinkingSteps(intent, q, client, rowsCount = null) {
   return { steps, durationMs: Math.max(14, Date.now() - t0) };
 }
 
-function out(intent, answer, { table = null, evidence = [], follow, context = {}, confidence = 0.8, thinking = null, extra = {} } = {}) {
-  return { handled: true, intent, answer, table, evidence, followUps: follow || FOLLOW[intent] || FOLLOW.help, context, confidence, thinking, ...extra };
+function out(intent, answer, { table = null, evidence = [], follow, context = {}, confidence = 0.8, thinking = null, actionCard = null, extra = {} } = {}) {
+  return { handled: true, intent, answer, table, evidence, followUps: follow || FOLLOW[intent] || FOLLOW.help, context, confidence, thinking, actionCard, ...extra };
 }
 
 export async function recordLearningMemory(tenantId, userId, query, intent, answerPreview) {
@@ -194,6 +222,235 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
   try {
     let result;
     switch (intent) {
+      case 'action_delete_renewal': {
+        if (client?.inTrash) {
+          result = out('action_delete_renewal', `Contract **${client.unique_id}** (${client.name}) is already in Trash. Would you like me to restore it back to your active renewals?`, {
+            actionCard: {
+              type: 'confirm_restore_renewal',
+              tone: 'warning',
+              title: `Restore Renewal ${client.unique_id}`,
+              badge: 'Trash Center',
+              allowed: user.role === 'super_admin' || user.role === 'dept_admin',
+              renewalId: client.original_id || client.id,
+              uniqueId: client.unique_id,
+              clientName: client.name,
+              service: client.service,
+              primaryAction: {
+                label: 'Restore to Active Renewals',
+                endpoint: '/api/assistant/execute-action',
+                payload: { action: 'restore_renewal', renewalId: client.original_id || client.id, uniqueId: client.unique_id }
+              }
+            },
+            context: nextCtx,
+            thinking: generateThinkingSteps('action_delete_renewal', q, client)
+          });
+          break;
+        }
+
+        if (client?.kind === 'unknown_id') {
+          result = out('action_delete_renewal', `I searched your active contracts and the trash center, but could not locate renewal **${client.unique_id}**. Please verify the contract code or specify the client name.`, {
+            context: nextCtx,
+            thinking: generateThinkingSteps('action_delete_renewal', q, null)
+          });
+          break;
+        }
+
+        if (!client) {
+          result = out('action_delete_renewal', 'Please specify which renewal contract you would like to delete (for example: "delete renewal DEMO-0007" or mention the client name).', {
+            context: nextCtx,
+            thinking: generateThinkingSteps('action_delete_renewal', q, null)
+          });
+          break;
+        }
+
+        const isPermitted = user.role === 'super_admin' || user.role === 'dept_admin';
+        if (!isPermitted) {
+          result = out('action_delete_renewal', `🔒 **Permission Denied**: Deleting renewal contracts requires **Department Admin** or **Super Admin** privileges. You are currently logged in with the **${user.role.toUpperCase()}** role. To delete contract **${client.unique_id || client.name}**, please contact your Department Administrator.`, {
+            actionCard: {
+              type: 'permission_denied',
+              tone: 'danger',
+              title: 'Permission Denied',
+              badge: 'Security Restriction',
+              allowed: false,
+              requiredRoles: ['super_admin', 'dept_admin'],
+              currentRole: user.role,
+              target: client.unique_id || client.name,
+              reason: 'Only department administrators and super administrators can archive or remove renewal contracts from live portfolios.'
+            },
+            context: nextCtx,
+            thinking: generateThinkingSteps('action_delete_renewal', q, client)
+          });
+          break;
+        }
+
+        let targetRenewal = client.kind === 'renewal' ? client : null;
+        if (!targetRenewal && client.kind === 'client') {
+          const { rows } = await db.query(`SELECT * FROM renewals WHERE client_id = $1 AND is_deleted = false ORDER BY renewal_date ASC LIMIT 1`, [client.id]);
+          targetRenewal = rows[0] || null;
+        }
+
+        if (!targetRenewal) {
+          result = out('action_delete_renewal', `No active renewal found for "${client.name}".`, { context: nextCtx, thinking: generateThinkingSteps('action_delete_renewal', q, client) });
+          break;
+        }
+
+        let safetyNote = 'This contract will be safely moved to Trash. Scheduled automated emails will be paused immediately. You can restore this contract anytime from the Recovery Center.';
+        if (targetRenewal.payment_status === 'paid') {
+          safetyNote = `⚠️ Caution: This renewal has a recorded payment of ₹${Number(targetRenewal.value).toLocaleString('en-IN')}. Moving to Trash will archive the associated records.`;
+        }
+
+        result = out('action_delete_renewal', `I can help you delete renewal **${targetRenewal.unique_id}** (${targetRenewal.client_name} - ${targetRenewal.service || 'Service'}). Please confirm the action below:`, {
+          actionCard: {
+            type: 'confirm_delete_renewal',
+            tone: 'danger',
+            title: `Delete Renewal ${targetRenewal.unique_id}`,
+            badge: 'Action Confirmation',
+            allowed: true,
+            renewalId: targetRenewal.id,
+            uniqueId: targetRenewal.unique_id,
+            clientName: targetRenewal.client_name,
+            service: targetRenewal.service,
+            value: inr(targetRenewal.value),
+            renewalDate: d10(targetRenewal.renewal_date),
+            warning: safetyNote,
+            primaryAction: {
+              label: 'Confirm & Move to Trash',
+              endpoint: '/api/assistant/execute-action',
+              payload: { action: 'delete_renewal', renewalId: targetRenewal.id, uniqueId: targetRenewal.unique_id }
+            }
+          },
+          context: nextCtx,
+          thinking: generateThinkingSteps('action_delete_renewal', q, client)
+        });
+        break;
+      }
+
+      case 'action_build_quote': {
+        let targetRenewal = client?.kind === 'renewal' ? client : null;
+        if (!targetRenewal && client?.kind === 'client') {
+          const { rows } = await db.query(`SELECT * FROM renewals WHERE (client_id = $1 OR client_name ILIKE $2) AND is_deleted = false ORDER BY renewal_date ASC LIMIT 1`, [client.id, client.name]);
+          targetRenewal = rows[0] || null;
+        } else if (!targetRenewal && client?.kind === 'client_name') {
+          const { rows } = await db.query(`SELECT * FROM renewals WHERE client_name ILIKE $1 AND is_deleted = false ORDER BY renewal_date ASC LIMIT 1`, [client.name]);
+          targetRenewal = rows[0] || null;
+        }
+
+        if (!targetRenewal) {
+          result = out('action_build_quote', 'Please specify which client or contract you would like me to build a quote for (e.g. "build quote for Galaxy Computers" or "draft quote for DEMO-0175").', {
+            context: nextCtx,
+            thinking: generateThinkingSteps('action_build_quote', q, null)
+          });
+          break;
+        }
+
+        const { autoBuildQuotation } = await import('../autoQuoteBuilder.js');
+        const { quote: quotePreview } = await autoBuildQuotation({ renewalId: targetRenewal.id, saveToDb: false }, user);
+
+        result = out('action_build_quote', `I have analyzed **${targetRenewal.client_name}**'s renewal and pre-calculated a professional quotation for **${targetRenewal.service || 'Subscription'}** with ~${quotePreview.items[0]?.margin_percent || 20}% margin. Would you like me to generate this draft quotation in Zoho Books format?`, {
+          actionCard: {
+            type: 'confirm_build_quote',
+            tone: 'primary',
+            title: `Quotation for ${targetRenewal.client_name}`,
+            badge: 'AI Smart Quotation Builder',
+            allowed: true,
+            renewalId: targetRenewal.id,
+            uniqueId: targetRenewal.unique_id,
+            clientName: targetRenewal.client_name,
+            service: targetRenewal.service,
+            subtotal: inr(quotePreview.subtotal),
+            gst: inr(quotePreview.tax_amount),
+            grandTotal: inr(quotePreview.grand_total),
+            margin: `${quotePreview.items[0]?.margin_percent || 20}%`,
+            validUntil: quotePreview.valid_until,
+            quoteNumberPreview: quotePreview.quotation_number,
+            pitchSnippet: quotePreview.ai_pitch?.split('\n')[0],
+            primaryAction: {
+              label: '⚡ Auto-Generate Draft Quotation',
+              endpoint: '/api/assistant/execute-action',
+              payload: { action: 'build_quotation', renewalId: targetRenewal.id, clientName: targetRenewal.client_name }
+            }
+          },
+          context: nextCtx,
+          thinking: generateThinkingSteps('action_build_quote', q, client)
+        });
+        break;
+      }
+
+      case 'action_reschedule_renewal': {
+        const targetRenewal = client?.kind === 'renewal' ? client : null;
+        if (!targetRenewal) {
+          result = out('action_reschedule_renewal', 'Please specify which renewal to reschedule and the new target date (e.g. "reschedule DEMO-0175 to 2026-12-01").', {
+            context: nextCtx,
+            thinking: generateThinkingSteps('action_reschedule_renewal', q, null)
+          });
+          break;
+        }
+        const dateMatch = q.match(/\b(\d{4}-\d{2}-\d{2})\b/) || q.match(/\b(\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4})\b/);
+        const newDate = dateMatch ? dateMatch[1] : null;
+        if (!newDate) {
+          result = out('action_reschedule_renewal', `Contract **${targetRenewal.unique_id}** is currently scheduled for **${d10(targetRenewal.renewal_date)}**. What new date would you like to set? (e.g. "reschedule ${targetRenewal.unique_id} to 2026-12-15")`, {
+            context: nextCtx,
+            thinking: generateThinkingSteps('action_reschedule_renewal', q, targetRenewal)
+          });
+          break;
+        }
+        result = out('action_reschedule_renewal', `Confirm rescheduling renewal **${targetRenewal.unique_id}** (${targetRenewal.client_name}) from ${d10(targetRenewal.renewal_date)} to **${newDate}**:`, {
+          actionCard: {
+            type: 'confirm_reschedule',
+            tone: 'warning',
+            title: `Reschedule ${targetRenewal.unique_id}`,
+            badge: 'Contract Adjustment',
+            allowed: true,
+            renewalId: targetRenewal.id,
+            uniqueId: targetRenewal.unique_id,
+            clientName: targetRenewal.client_name,
+            currentDate: d10(targetRenewal.renewal_date),
+            newDate,
+            primaryAction: {
+              label: `Confirm Date Change to ${newDate}`,
+              endpoint: '/api/assistant/execute-action',
+              payload: { action: 'reschedule_renewal', renewalId: targetRenewal.id, uniqueId: targetRenewal.unique_id, newDate }
+            }
+          },
+          context: nextCtx,
+          thinking: generateThinkingSteps('action_reschedule_renewal', q, targetRenewal)
+        });
+        break;
+      }
+
+      case 'proactive_recommendations': {
+        const proactiveAlerts = await getProactiveRenewalAlerts(tenant?.id || user.tenantId, user);
+        if (proactiveAlerts.length === 0) {
+          result = out('proactive_recommendations', '✨ Everything is up to date! All renewals due in the next 30 days have active quotations and communications established.', {
+            context: nextCtx,
+            thinking: generateThinkingSteps('proactive_recommendations', q, null, 0)
+          });
+        } else {
+          result = out('proactive_recommendations', `I have analyzed your portfolio: **${proactiveAlerts.length} upcoming contracts** are due within 30 days without an official quotation drafted. Would you like me to auto-generate them for you?`, {
+            table: {
+              columns: ['Contract ID', 'Client', 'Service', 'Due Date', 'Value', 'Status'],
+              rows: proactiveAlerts.map(a => [a.uniqueId, a.clientName, a.service, a.renewalDate, inr(a.value), `${a.daysLeft} days left`])
+            },
+            actionCard: {
+              type: 'proactive_batch_quotes',
+              tone: 'primary',
+              title: 'One-Step-Ahead Proactive Quotations',
+              badge: 'Automated Renewal Intelligence',
+              allowed: true,
+              alerts: proactiveAlerts,
+              primaryAction: {
+                label: `Auto-Draft Quotes for ${proactiveAlerts[0]?.clientName || 'Top Renewal'}`,
+                endpoint: '/api/assistant/execute-action',
+                payload: { action: 'build_quotation', renewalId: proactiveAlerts[0]?.renewalId }
+              }
+            },
+            context: nextCtx,
+            thinking: generateThinkingSteps('proactive_recommendations', q, null, proactiveAlerts.length)
+          });
+        }
+        break;
+      }
+
       case 'help': {
         result = out('help', 'I am your intelligent Ask RMT assistant & helpdesk. I answer questions directly from your renewal data — risk, due dates, actions, lapsed contracts, margins and payments — and guide you step-by-step through any RMT feature (quotations, automated emails, CSV imports, security, and restores).', { 
           follow: HELP.slice(0, 6), 
@@ -654,4 +911,44 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
     return { handled: true, intent, answer: 'I understood the question but encountered an unexpected error while retrieving the data. Please try again.', followUps: HELP.slice(0, 3), error: true }; 
   }
 }
+
+export async function getProactiveRenewalAlerts(tenantId, user) {
+  try {
+    const sc = buildScopeClause(user, 1, 'r', { id: tenantId });
+    const { rows } = await db.query(`
+      SELECT r.id, r.unique_id, r.client_name, r.service, r.value, r.renewal_date, r.status,
+             COALESCE(k.score, 50) as risk_score
+      FROM renewals r
+      LEFT JOIN renewal_risk k ON k.renewal_id = r.id
+      WHERE r.is_deleted = false
+        AND r.renewal_confirmation NOT IN ('renewed','lost','cancelled','service_discontinued')
+        AND (r.quotation_number IS NULL OR TRIM(r.quotation_number) = '')
+        AND r.renewal_date BETWEEN CURRENT_DATE AND (CURRENT_DATE + INTERVAL '30 days')
+        ${sc.clause}
+      ORDER BY r.renewal_date ASC, risk_score DESC
+      LIMIT 5
+    `, sc.params);
+
+    return rows.map(r => {
+      const daysLeft = Math.ceil((new Date(r.renewal_date).getTime() - Date.now()) / (1000 * 60 * 60 * 24));
+      return {
+        renewalId: r.id,
+        uniqueId: r.unique_id,
+        clientName: r.client_name,
+        service: r.service,
+        value: Number(r.value) || 0,
+        renewalDate: d10(r.renewal_date),
+        daysLeft: Math.max(0, daysLeft),
+        riskScore: r.risk_score,
+        urgency: daysLeft <= 7 ? 'critical' : daysLeft <= 15 ? 'high' : 'medium',
+        recommendation: `Contract expires in ${daysLeft} days with no quotation drafted. Auto-build quote?`,
+        actionPayload: { action: 'build_quotation', renewalId: r.id }
+      };
+    });
+  } catch (err) {
+    console.error('[proactive_alerts]', err?.message);
+    return [];
+  }
+}
+
 

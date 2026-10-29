@@ -336,3 +336,27 @@
      - Connected immediate state re-sync for `selectedQuoteForView` upon marking agreed or revisions requested.
   5. Verified clean build (`npm run build` in 10.58s, 0 errors) and validated in browser sandbox.
 
+### Task 16: Ask RMT Autonomous AI Action Engine & One-Step-Ahead Quotation Builder
+- Status: COMPLETED
+- Timestamp: 2026-10-29T15:37:00+05:30
+- Output:
+  1. **Autonomous Self-Thinking NLP Engine (`server/services/nlq/engine.js`)**:
+     - Added autonomous action intent recognition for `action_delete_renewal`, `action_build_quote`, `action_reschedule_renewal`, and `proactive_recommendations` with high intent weight (w: 6).
+     - Enhanced `findClient` to extract explicit contract ID tokens (e.g. `DEMO-0007`) and match active contracts, trash bin contracts, and unknown contract IDs.
+     - Enforced strict role-based authorization check: only `super_admin` and `dept_admin` can execute destructive actions (`delete_renewal`), while standard `user` accounts receive a clear `permission_denied` explanation card.
+     - Retained `actionCard` structure in output payloads and wired multi-step autonomous reasoning metrics.
+  2. **Intelligent Auto-Quote Builder Service (`server/services/autoQuoteBuilder.js`)**:
+     - Automatically parses renewal parameters, matches ERP product catalog items, calculates gross margins, applies 18% GST rules, and sequences into the canonical Indian fiscal year (`QT/26-27/XXXX`).
+     - Uses schema-wide collision-free sequence allocation across all tenants.
+     - Auto-generates AI client pitch notes and strategic enterprise pricing rationale.
+  3. **Backend Action Execution & Proactive Alerts Routes (`server/routes/nlq.js` & `server/routes/quotations.js`)**:
+     - Added `POST /api/assistant/execute-action` supporting `delete_renewal` (moves to `trash_renewals`), `restore_renewal`, `build_quotation`, and `reschedule_renewal` with activity logs, audit trail, and real-time SSE broadcasts.
+     - Added `GET /api/assistant/proactive-alerts` to monitor upcoming unattended renewals (< 30 days) and suggest proactive quotation generation.
+     - Added `POST /api/quotations/auto-draft/:renewalId` endpoint for 1-click quote drafting.
+  4. **Interactive Action Cards (`src/components/common/ActionCard.jsx`)**:
+     - Supports interactive action confirmation for `confirm_delete_renewal` (with contract value, renewal date, undo/restore support), `confirm_build_quote` (with subtotal, GST, line items, and view in desk button), `confirm_restore_renewal`, and `permission_denied`.
+     - Integrated inside `src/pages/Ask.jsx` and `src/components/AgentDrawer.jsx`.
+  5. **Quotations Desk 1-Click AI Auto-Draft (`src/components/quotations/ZohoAllQuotesTable.jsx`)**:
+     - Added gradient **"⚡ AI Auto-Draft"** button in the top action bar next to `+ New Quote`.
+     - Added rich **Autonomous AI Quotation Builder Modal** with candidate search, target margin selector (10% to 25%), urgent expiration countdown badges, and 1-click drafting into Zoho Books quotes format.
+  6. Verified production build (`npm run build` in 10.98s, 0 errors) and validated end-to-end action execution (quote drafting, deletion, trash restore, and role rejection) with 100% test success.
