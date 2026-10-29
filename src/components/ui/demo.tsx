@@ -1,83 +1,207 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { BlackHoleHeroSection } from "@/components/ui/blackhole-hero-section";
+import {
+  BellIcon,
+  ChartBarIcon,
+  ChevronRightIcon,
+  CreditCardIcon,
+  FileTextIcon,
+  LayoutDashboardIcon,
+  MessageSquareIcon,
+  SettingsIcon,
+  ShieldIcon,
+  UserIcon,
+} from "lucide-react";
+import { type ReactElement, useState } from "react";
+import {
+  Card,
+  CardContent,
+} from "@/components/ui/multi-level-collapsible-menu-utils/card";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/multi-level-collapsible-menu-utils/collapsible";
+import {
+  Item,
+  ItemMedia,
+  ItemTitle,
+} from "@/components/ui/multi-level-collapsible-menu-utils/item";
 
-/** True while the viewport is narrow. Drives the layout swap below. */
-function useNarrow(query = "(max-width: 767px)") {
-  const [narrow, setNarrow] = useState(false);
-  useEffect(() => {
-    const m = window.matchMedia(query);
-    const sync = () => setNarrow(m.matches);
-    sync();
-    m.addEventListener("change", sync);
-    return () => m.removeEventListener("change", sync);
-  }, [query]);
-  return narrow;
-}
+type NavItem = {
+  id: string;
+  name: string;
+  icon: ReactElement;
+  items?: NavItem[];
+};
 
-/**
- * A hero built around the picture rather than laid on top of it.
- *
- * The hole is pushed off centre with `focus`, so the busy half and the reading
- * half never overlap, and `scrim` darkens only the edge the copy sits on. A
- * flat overlay could not do that without greying the halo as well.
- *
- * A phone has no room to stand the two side by side, so there the whole thing
- * turns through 90°: hole low, copy high, veil from the top — and the ray
- * count drops, because a phone pays for every step.
- */
-export default function BlackHoleHeroSectionDemo() {
-  const narrow = useNarrow();
+const navItems: NavItem[] = [
+  {
+    icon: <LayoutDashboardIcon />,
+    id: "dashboard",
+    items: [
+      {
+        icon: <ChartBarIcon />,
+        id: "analytics",
+        items: [
+          {
+            icon: <FileTextIcon aria-hidden="true" />,
+            id: "real-time",
+            name: "Real-time",
+          },
+          {
+            icon: <FileTextIcon aria-hidden="true" />,
+            id: "historical",
+            name: "Historical",
+          },
+        ],
+        name: "Analytics",
+      },
+      {
+        icon: <MessageSquareIcon aria-hidden="true" />,
+        id: "reports",
+        name: "Reports",
+      },
+    ],
+    name: "Dashboard",
+  },
+  {
+    icon: <UserIcon aria-hidden="true" />,
+    id: "team",
+    items: [
+      { icon: <UserIcon aria-hidden="true" />, id: "members", name: "Members" },
+      {
+        icon: <ShieldIcon aria-hidden="true" />,
+        id: "permissions",
+        name: "Permissions",
+      },
+    ],
+    name: "Team",
+  },
+  {
+    icon: <CreditCardIcon aria-hidden="true" />,
+    id: "billing",
+    name: "Billing",
+  },
+  {
+    icon: <SettingsIcon aria-hidden="true" />,
+    id: "settings",
+    name: "Settings",
+  },
+  {
+    icon: <BellIcon aria-hidden="true" />,
+    id: "notifications",
+    name: "Notifications",
+  },
+];
+
+const defaultOpenIds = new Set(["dashboard", "analytics"]);
+
+function NavMenuItem({
+  item,
+  level = 0,
+  selectedId,
+  onSelect,
+}: {
+  item: NavItem;
+  level?: number;
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+}) {
+  const isFolder = !!item.items && item.items.length > 0;
+  const isSelected = selectedId === item.id;
+
+  if (isFolder) {
+    return (
+      <Collapsible
+        className="group/collapsible"
+        defaultOpen={defaultOpenIds.has(item.id)}
+      >
+        <CollapsibleTrigger
+          nativeButton={false}
+          render={
+            <Item
+              className="group/item cursor-pointer py-1.25 hover:bg-accent data-[state=open]:bg-accent"
+              size="xs"
+              style={{ paddingLeft: `${level * 12 + 8}px` }}
+            />
+          }
+        >
+          <ItemMedia variant="icon">
+            <div className="size-3.5 text-muted-foreground group-hover/item:text-foreground">
+              {item.icon}
+            </div>
+          </ItemMedia>
+          <ItemTitle className="text-sm data-[state=open]/collapsible:font-semibold">
+            {item.name}
+          </ItemTitle>
+          <ChevronRightIcon
+            aria-hidden="true"
+            className="ml-auto size-4 in-data-open:rotate-90 text-muted-foreground transition-transform"
+          />
+        </CollapsibleTrigger>
+        <CollapsibleContent className="overflow-hidden pt-0.5 data-[state=closed]:animate-collapsible-up data-[state=open]:animate-collapsible-down">
+          <div className="flex flex-col gap-0.5">
+            {item.items?.map((child) => (
+              <NavMenuItem
+                item={child}
+                key={child.id}
+                level={level + 1}
+                onSelect={onSelect}
+                selectedId={selectedId}
+              />
+            ))}
+          </div>
+        </CollapsibleContent>
+      </Collapsible>
+    );
+  }
 
   return (
-    <section className="relative min-h-[92svh] w-full md:min-h-[720px]">
-      <BlackHoleHeroSection
-        // A phone has no room to stand the art beside the copy, so the
-        // arrangement turns through 90°: copy at the top under a veil, the
-        // hole low and whole in the bottom third. Not pushed off the edge —
-        // half a hole reads as a mistake, and the empty middle it leaves reads
-        // as a bug. A wider field makes up the room the narrow frame lost.
-        focus={narrow ? [0.5, 0.76] : [0.72, 0.46]}
-        scrim={narrow ? "top" : "left"}
-        scrimStrength={0.9}
-        distance={24}
-        elevation={narrow ? -7 : -5.5}
-        fov={narrow ? 58 : 42}
-        glow={narrow ? 0.85 : 1}
-        steps={narrow ? 200 : 300}
-        resolution={narrow ? 0.6 : 0.7}
-      >
-        <div className="flex h-full min-h-[92svh] items-start px-6 pt-14 sm:px-10 md:min-h-[720px] md:items-center md:pt-0 lg:px-20">
-          <div className="max-w-[34rem]">
-            <h1 className="text-[2.5rem] font-light leading-[1.05] tracking-[-0.03em] text-white sm:text-6xl lg:text-[4.25rem]">
-              Light does not
-              <br />
-              leave here
-            </h1>
-
-            <p className="mt-6 max-w-md text-[0.95rem] leading-relaxed text-white/60 md:mt-7">
-              The ring above the shadow is the far side of the disc, bent over
-              the top. Nothing put it there but gravity.
-            </p>
-
-            <div className="mt-8 flex flex-wrap items-center gap-3 md:mt-10">
-              <a
-                href="#"
-                className="rounded-full bg-white px-6 py-3 text-sm font-medium text-black transition hover:bg-white/90"
-              >
-                Get started
-              </a>
-              <a
-                href="#"
-                className="rounded-full border border-white/20 px-6 py-3 text-sm text-white/80 transition hover:border-white/40 hover:text-white"
-              >
-                Read the maths
-              </a>
-            </div>
-          </div>
+    <Item
+      className="group/item cursor-pointer py-1.25 hover:bg-accent data-[active=true]:bg-accent data-[active=true]:text-foreground"
+      data-active={isSelected}
+      onClick={() => onSelect(item.id)}
+      size="xs"
+      style={{ paddingLeft: `${level * 12 + 8}px` }}
+    >
+      <ItemMedia variant="icon">
+        <div className="size-3.5 text-muted-foreground group-hover/item:text-foreground group-data-[active=true]/item:text-foreground">
+          {item.icon}
         </div>
-      </BlackHoleHeroSection>
-    </section>
+      </ItemMedia>
+      <ItemTitle className="text-sm">{item.name}</ItemTitle>
+    </Item>
+  );
+}
+
+function ExpandedMenu() {
+  const [selectedId, setSelectedId] = useState<string | null>("real-time");
+
+  return (
+    <div className="min-h-64 w-full max-w-56">
+      <Card className="p-0">
+        <CardContent className="p-1">
+          <div className="flex flex-col gap-0.5">
+            {navItems.map((item) => (
+              <NavMenuItem
+                item={item}
+                key={item.id}
+                onSelect={setSelectedId}
+                selectedId={selectedId}
+              />
+            ))}
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+export default function MultiLevelCollapsibleMenuDemo() {
+  return (
+    <div className="flex min-h-96 w-full items-center justify-center p-6">
+      <ExpandedMenu />
+    </div>
   );
 }
