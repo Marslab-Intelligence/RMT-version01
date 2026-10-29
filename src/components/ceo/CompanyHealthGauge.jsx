@@ -1,6 +1,7 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ShieldCheck, Info, ChevronRight, Activity, ArrowUpRight } from 'lucide-react';
+import RollingNumber from '../common/RollingNumber';
 
 export default function CompanyHealthGauge({ healthData, loading = false }) {
   const navigate = useNavigate();
@@ -84,7 +85,7 @@ export default function CompanyHealthGauge({ healthData, loading = false }) {
           </svg>
           <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
             <span className="text-3xl font-black tracking-tight text-surface-950 dark:text-white font-mono">
-              {score}
+              <RollingNumber value={score} />
             </span>
             <span className="text-[11px] font-semibold text-surface-400 dark:text-surface-500 uppercase tracking-wide">
               out of 100

@@ -1,39 +1,26 @@
-# Subscription Plans Grid (Matiz · Moxen)
+# Subscription plans
 
-An interactive, fluid multi-tier pricing and subscription plans showcase adapted from **Matiz · Moxen**.
+The plans section of the Billing page.
 
-## Features
-
-- **Ambient Background Mesh & Aura**: 4 drifting radial gradients with delicate noise grain that subtly animates in the background.
-- **Floating 3D Orbs**: Each tier card displays a custom 3D floating orb and orbital ring (`sp-aro` & `sp-esfera`) with ambient lighting and bobbing animation.
-- **Kinetic Rolling Odometer Digits (`RollingPrice`)**: When switching between Monthly and Yearly billing cycles, prices roll smoothly through digit reels with staggered spring transitions.
-- **Tactile Billing Cycle Switcher**: Interactive segmented switcher with sliding thumb indicator and pulsing "Save 17% (10× mo)" savings chip.
-- **Theme Adaptiveness**: Seamless integration with RMT's light and dark themes using CSS design tokens (`--sp-fondo`, `--sp-tinta`, `--sp-hoja`, `.dark`).
-- **Interactive Cursor Spotlight**: Moving the pointer across a tier card dynamically shifts the inner specular lighting and ambient mesh blobs with gentle parallax.
-- **Multi-State Tier Cards**:
-  - `Active Plan` state for current subscriber tier
-  - `Request Pending Review` with pulse indicator
-  - `Scheduled for Next Cycle` badge
-  - Primary `Upgrade` button with glowing shimmer sweep
-  - Quick `Downgrade` scheduling action
-
-## Usage
+- `SubscriptionPlansGrid` — the section: header, billing-cycle switch and one card per tier (the `trial` plan is hidden).
+  The saving shown on the switch is computed from the plans' monthly and yearly prices.
+- `CycleSwitch` — Monthly / Yearly. The thumb is a copy of the labels in reverse colours clipped to a pill; its two
+  edges are two springs (the leading one stiffer), so the pill stretches as it travels and the text flips where it passes.
+- `PriceDrums` — each price digit is a 0–9 drum repeated three times (monthly on the second turn, yearly on the third), so
+  every change rolls nearly a full turn, staggered left to right and card by card.
+- `PlanCard` — a flat card; the plan you are on is featured in reverse colours. Prices are always per month: in yearly the
+  monthly price is struck through, the billing line shows the yearly total and the tag shows the yearly saving.
+- `plans.css` — all colours are tokens (`--sp-*`) redefined under `.dark`; reduced motion makes everything change at once.
 
 ```jsx
-import { SubscriptionPlansGrid } from '@/components/subscriptionPlans';
-
 <SubscriptionPlansGrid
-  plans={plans}
+  plans={plans}                       // [{ name, display_name, price_monthly, price_yearly, max_renewals, max_users, max_departments, features }]
   currentPlanName={subscription?.plan_name}
-  subscription={subscription}
-  billingCycle={billingCycle}
+  subscription={subscription}         // scheduled_plan_name marks a scheduled downgrade
+  billingCycle={billingCycle}         // 'monthly' | 'yearly'
   onBillingCycleChange={setBillingCycle}
   planChangeRequest={planChangeRequest}
   onUpgrade={handleOpenUpgrade}
   onDowngrade={handleOpenDowngrade}
 />
 ```
-
-## Attribution
-
-Adapted from **Matiz · Moxen** for MarsLab Renewal Management & Intelligence Platform.

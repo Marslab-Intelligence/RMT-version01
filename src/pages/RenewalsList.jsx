@@ -24,23 +24,13 @@ import PageHeader from '../components/common/PageHeader';
 import SmartImportWizard from '../components/import/SmartImportWizard';
 import { useDomain } from '../context/DomainContext';
 import useTableMotion from '../lib/useTableMotion';
-import { runTask } from '../lib/backgroundTasks';
+import ExportPanel from '../components/exportPanel/ExportPanel';
+import { RENEWAL_EXPORT_COLUMNS, TABLE_TO_EXPORT } from '../components/exportPanel/renewalColumns';
 
 // Single-page fetch size. There is no Prev/Next pagination UI yet, so we pull
 // a large batch in one request; if filtered results exceed this, a warning is
 // surfaced (console + on-screen) so silent data loss is at least visible.
 const RENEWALS_FETCH_LIMIT = 10000;
-
-// Prevents CSV/Excel formula injection: if a field value begins with a
-// character Excel/Sheets treats as a formula trigger, prefix it with a
-// single quote so it is imported as literal text.
-const sanitizeCsvField = (value) => {
-  const str = value === null || value === undefined ? '' : String(value);
-  if (/^[=+\-@]/.test(str)) {
-    return `'${str}`;
-  }
-  return str;
-};
 
 const normalizeHeader = (h) => {
   const clean = h.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -763,6 +753,7 @@ export default function RenewalsList() {
   
   // Modals
   const [isFormOpen, setIsFormOpen] = useState(false);
+  const [showExport, setShowExport] = useState(false);
   const [showSmartImport, setShowSmartImport] = useState(() => new URLSearchParams(window.location.search).get('import') === '1');
   const [smartImportMinimized, setSmartImportMinimized] = useState(false);
   const { terms } = useDomain();
@@ -1162,95 +1153,6 @@ export default function RenewalsList() {
     }
   };
 
-  // Builds the CSV as a background task in the task tray: rows are written in chunks (so it can be paused and
-  // cancelled and its bar is real progress), and the finished row offers the file with a Download button.
-  const exportCsvInBackground = ({ title, filename, headers, records, toRow }) => {
-    runTask({
-      kind: 'export',
-      title,
-      meta: `CSV · ${records.length.toLocaleString()} rows`,
-      pausable: true,
-      run: async ({ progress, checkpoint }) => {
-        const lines = [headers.join(',')];
-        const CHUNK = 200;
-        for (let i = 0; i < records.length; i += CHUNK) {
-          await checkpoint();
-          records.slice(i, i + CHUNK).forEach(r => lines.push(toRow(r).join(',')));
-          progress((i + CHUNK) / Math.max(records.length, 1));
-        }
-        const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
-        const kb = blob.size / 1024;
-        return {
-          summary: `Ready · ${records.length.toLocaleString()} rows · ${kb < 1024 ? `${Math.max(1, Math.round(kb))} KB` : `${(kb / 1024).toFixed(1)} MB`}`,
-          action: {
-            label: 'Download',
-            doneLabel: 'Downloaded',
-            onClick: () => {
-              const link = document.createElement('a');
-              link.href = URL.createObjectURL(blob);
-              link.setAttribute('download', filename);
-              document.body.appendChild(link);
-              link.click();
-              document.body.removeChild(link);
-              setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-            },
-          },
-        };
-      },
-    });
-  };
-
-  const handleExportSelected = () => {
-    const selectedRecords = renewals.filter(r => selectedIds.includes(r.id));
-    if (selectedRecords.length === 0) {
-      toast.error('No records selected for export.');
-      return;
-    }
-    const headers = [
-      'Unique ID', 'Client Name', 'Service', 'Quotation No', 'Renewal Date', 'Value', 'Status',
-      'Product', 'Quantity', 'Vendor', 'Description', 'Entity', 'Plan Period',
-      'Purchase Cost', 'Total Purchase Cost', 'Sales Cost', 'Total Sales Cost', 'Profit',
-      'Contact Person', 'Phone', 'Client Email', 'Secondary Email', 'Reference ID', 'Invoice No',
-      'Confirmation', 'Invoice Status', 'Payment Status'
-    ];
-    const toRow = r => [
-      r.unique_id,
-      `"${sanitizeCsvField(r.client_name).replace(/"/g, '""')}"`,
-      `"${sanitizeCsvField(r.service).replace(/"/g, '""')}"`,
-      `"${sanitizeCsvField(r.quotation_number).replace(/"/g, '""')}"`,
-      r.renewal_date ? formatDate(r.renewal_date) : '',
-      r.value || 0,
-      sanitizeCsvField(r.status),
-      `"${sanitizeCsvField(r.product).replace(/"/g, '""')}"`,
-      r.quantity !== null && r.quantity !== undefined ? r.quantity : '',
-      `"${sanitizeCsvField(r.vendor).replace(/"/g, '""')}"`,
-      `"${sanitizeCsvField(r.description).replace(/"/g, '""')}"`,
-      `"${sanitizeCsvField(r.entity).replace(/"/g, '""')}"`,
-      sanitizeCsvField(r.plan_period),
-      r.purchase_cost || 0,
-      r.total_purchase_cost || 0,
-      r.sales_cost || 0,
-      r.total_sales_cost || 0,
-      r.profit || 0,
-      `"${sanitizeCsvField(r.owner).replace(/"/g, '""')}"`,
-      `"${sanitizeCsvField(r.contact_number).replace(/"/g, '""')}"`,
-      `"${sanitizeCsvField(r.client_email).replace(/"/g, '""')}"`,
-      `"${sanitizeCsvField(r.sales_email).replace(/"/g, '""')}"`,
-      `"${sanitizeCsvField(r.reference_id).replace(/"/g, '""')}"`,
-      `"${sanitizeCsvField(r.invoice_number).replace(/"/g, '""')}"`,
-      sanitizeCsvField(r.renewal_confirmation),
-      sanitizeCsvField(r.invoice_status),
-      sanitizeCsvField(r.payment_status)
-    ];
-    exportCsvInBackground({
-      title: `Export ${selectedRecords.length} selected renewal${selectedRecords.length === 1 ? '' : 's'}`,
-      filename: `selected_renewals_${new Date().toISOString().split('T')[0]}.csv`,
-      headers,
-      records: selectedRecords,
-      toRow,
-    });
-  };
-
   const handleExecuteBulkDelete = async () => {
     if (!isAdmin || !selectedIds.length) return;
     try {
@@ -1455,53 +1357,6 @@ export default function RenewalsList() {
   };
 
 
-
-  const handleExportCSV = () => {
-    const headers = [
-      'Unique ID', 'Client', 'Service', 'Quotation No', 'Renewal Date', 'Value', 'Status', 'Days Left',
-      'Product', 'Quantity', 'Vendor', 'Description', 'Entity', 'Plan Period',
-      'Purchase Cost', 'Total Purchase Cost', 'Sales Cost', 'Total Sales Cost', 'Profit',
-      'Contact Person', 'Phone', 'Client Email', 'Secondary Email', 'Reference ID', 'Invoice No',
-      'Confirmation', 'Invoice Status', 'Payment Status'
-    ];
-    const toRow = r => [
-      r.unique_id,
-      `"${sanitizeCsvField(r.client_name).replace(/"/g, '""')}"`,
-      `"${sanitizeCsvField(r.service).replace(/"/g, '""')}"`,
-      `"${sanitizeCsvField(r.quotation_number).replace(/"/g, '""')}"`,
-      r.renewal_date,
-      r.value || 0,
-      sanitizeCsvField(r.status),
-      r.days_left,
-      `"${sanitizeCsvField(r.product).replace(/"/g, '""')}"`,
-      r.quantity !== null && r.quantity !== undefined ? r.quantity : '',
-      `"${sanitizeCsvField(r.vendor).replace(/"/g, '""')}"`,
-      `"${sanitizeCsvField(r.description).replace(/"/g, '""')}"`,
-      `"${sanitizeCsvField(r.entity).replace(/"/g, '""')}"`,
-      sanitizeCsvField(r.plan_period),
-      r.purchase_cost || 0,
-      r.total_purchase_cost || 0,
-      r.sales_cost || 0,
-      r.total_sales_cost || 0,
-      r.profit || 0,
-      `"${sanitizeCsvField(r.owner).replace(/"/g, '""')}"`,
-      `"${sanitizeCsvField(r.contact_number).replace(/"/g, '""')}"`,
-      `"${sanitizeCsvField(r.client_email).replace(/"/g, '""')}"`,
-      `"${sanitizeCsvField(r.sales_email).replace(/"/g, '""')}"`,
-      `"${sanitizeCsvField(r.reference_id).replace(/"/g, '""')}"`,
-      `"${sanitizeCsvField(r.invoice_number).replace(/"/g, '""')}"`,
-      sanitizeCsvField(r.renewal_confirmation),
-      sanitizeCsvField(r.invoice_status),
-      sanitizeCsvField(r.payment_status)
-    ];
-    exportCsvInBackground({
-      title: 'Export renewals',
-      filename: `renewals_export_${new Date().toISOString().split('T')[0]}.csv`,
-      headers,
-      records: renewals,
-      toRow,
-    });
-  };
 
   const handleApproveEdit = useCallback(async (id) => {
     try {
@@ -2459,10 +2314,10 @@ export default function RenewalsList() {
 
 
 
-          <button 
-            onClick={selectedIds.length > 0 ? handleExportSelected : handleExportCSV} 
+          <button
+            onClick={() => setShowExport(true)}
             className="btn-secondary flex-shrink-0 flex items-center gap-1.5 py-1.5 px-2.5 text-xs whitespace-nowrap cursor-pointer"
-            title={selectedIds.length > 0 ? `Export ${selectedIds.length} selected record(s) to CSV` : 'Export all records to CSV'}
+            title={selectedIds.length > 0 ? `Export ${selectedIds.length} selected record(s)` : 'Export the table as CSV, Excel or JSON'}
           >
             <Download className="w-3.5 h-3.5" />
             <span>{selectedIds.length > 0 ? `Export (${selectedIds.length})` : 'Export'}</span>
@@ -3389,6 +3244,34 @@ export default function RenewalsList() {
           </div>
         </div>
       </div>
+
+      {showExport && (
+        <ExportPanel
+          open
+          onClose={() => setShowExport(false)}
+          title="Export renewals"
+          fileBase="renewals"
+          sheetName="Renewals"
+          columns={RENEWAL_EXPORT_COLUMNS}
+          // start from the columns the table shows, in its order
+          initialColumns={allColumnDefs.filter(c => visibleCols[c.key]).flatMap(c => TABLE_TO_EXPORT[c.key] || [])}
+          orderLabel={`${allColumnDefs.find(c => c.key === (sortCol === 'renewal_date' ? 'date' : sortCol))?.label || sortCol || 'Renewal Date'} ${sortDir === 'desc' ? '↓' : '↑'}`}
+          defaultScope={selectedIds.length ? 'selected' : 'view'}
+          scopes={[
+            { id: 'view', label: hasActiveFilters ? 'Filtered view' : 'This view', sub: hasActiveFilters ? 'What the table shows now' : 'Every renewal, sorted as shown', rows: sortedRenewals },
+            { id: 'selected', label: 'Selected', sub: selectedIds.length ? 'The ticked rows' : 'Tick rows in the table', rows: sortedRenewals.filter(r => selectedIds.includes(r.id)), disabled: !selectedIds.length },
+            ...(hasActiveFilters ? [{
+              id: 'all', label: 'Everything', sub: 'Ignores the filters',
+              load: async () => {
+                const t = (await getValidToken?.()) || token;
+                const res = await fetch('/api/renewals?page=1&limit=all', { headers: { Authorization: `Bearer ${t}` } });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                return (await res.json()).data || [];
+              },
+            }] : []),
+          ]}
+        />
+      )}
 
       {showSmartImport && (
         <SmartImportWizard

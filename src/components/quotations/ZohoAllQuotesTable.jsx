@@ -59,21 +59,21 @@ export default function ZohoAllQuotesTable({
   const getStatusColor = (st) => {
     switch (String(st).toLowerCase()) {
       case 'invoiced':
-        return 'text-emerald-700 bg-emerald-50 border-emerald-200';
+        return 'text-emerald-700 bg-emerald-50 border-emerald-200 dark:text-emerald-300 dark:bg-emerald-500/10 dark:border-emerald-500/30';
       case 'sent':
-        return 'text-blue-700 bg-blue-50 border-blue-200';
+        return 'text-blue-700 bg-blue-50 border-blue-200 dark:text-blue-300 dark:bg-blue-500/10 dark:border-blue-500/30';
       case 'accepted':
       case 'agreed':
-        return 'text-emerald-700 bg-emerald-50 border-emerald-200';
+        return 'text-emerald-700 bg-emerald-50 border-emerald-200 dark:text-emerald-300 dark:bg-emerald-500/10 dark:border-emerald-500/30';
       case 'expired':
-        return 'text-slate-600 bg-slate-100 border-slate-200';
+        return 'text-slate-600 bg-slate-100 border-slate-200 dark:text-slate-300 dark:bg-white/10 dark:border-white/10';
       case 'draft':
-        return 'text-amber-700 bg-amber-50 border-amber-200';
+        return 'text-amber-700 bg-amber-50 border-amber-200 dark:text-amber-300 dark:bg-amber-500/10 dark:border-amber-500/30';
       case 'declined':
       case 'disagreed':
         return 'text-surface-700 bg-surface-100 border-surface-300 dark:text-surface-300 dark:bg-surface-800';
       default:
-        return 'text-slate-600 bg-slate-100 border-slate-200';
+        return 'text-slate-600 bg-slate-100 border-slate-200 dark:text-slate-300 dark:bg-white/10 dark:border-white/10';
     }
   };
 
@@ -121,23 +121,23 @@ export default function ZohoAllQuotesTable({
   };
 
   return (
-    <div className="bg-white rounded-md border border-slate-200 shadow-xs overflow-hidden font-sans">
+    <div className="bg-white rounded-md border border-slate-200 shadow-xs overflow-hidden font-sans dark:bg-surface-900 dark:border-white/10">
       
       {/* ──────────────────────────────────────────────────────────
           Top Header Bar (All Quotes ▾, + New Button, More actions)
           ────────────────────────────────────────────────────────── */}
-      <div className="px-6 py-4 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 bg-white">
+      <div className="px-6 py-4 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 bg-white dark:border-white/10 dark:bg-surface-900">
         <div className="relative">
           <button
             onClick={() => setShowViewDropdown(!showViewDropdown)}
-            className="flex items-center gap-2 text-xl font-bold text-slate-900 hover:text-slate-700 transition-colors"
+            className="flex items-center gap-2 text-xl font-bold text-slate-900 hover:text-slate-700 transition-colors dark:text-white dark:hover:text-slate-200"
           >
             <span>{viewFilter === 'all' ? 'All Quotes' : `${viewFilter.charAt(0).toUpperCase() + viewFilter.slice(1)} Quotes`}</span>
-            <ChevronDown className="w-4 h-4 text-blue-600" />
+            <ChevronDown className="w-4 h-4 text-blue-600 dark:text-blue-400" />
           </button>
 
           {showViewDropdown && (
-            <div className="absolute left-0 top-full mt-2 w-48 bg-white border border-slate-200 rounded shadow-xl py-1.5 z-30 text-xs">
+            <div className="absolute left-0 top-full mt-2 w-48 bg-white border border-slate-200 rounded shadow-xl py-1.5 z-30 text-xs dark:bg-surface-900 dark:border-white/10">
               {[
                 { id: 'all', label: 'All Quotes' },
                 { id: 'draft', label: 'Draft' },
@@ -151,7 +151,7 @@ export default function ZohoAllQuotesTable({
                   key={opt.id}
                   onClick={() => { setViewFilter(opt.id); setShowViewDropdown(false); }}
                   className={`w-full text-left px-4 py-2 hover:bg-slate-50 font-medium ${
-                    viewFilter === opt.id ? 'text-brand-700 font-bold bg-brand-50/50' : 'text-slate-700'
+                    viewFilter === opt.id ? 'text-brand-700 font-bold bg-brand-50/50 dark:text-brand-300 dark:bg-brand-500/15' : 'text-slate-700 dark:text-slate-200'
                   }`}
                 >
                   {opt.label}
@@ -174,21 +174,21 @@ export default function ZohoAllQuotesTable({
           <div className="relative">
             <button
               onClick={() => setShowMoreActions(!showMoreActions)}
-              className="p-2 border border-slate-300 rounded hover:bg-slate-50 text-slate-600 transition-colors"
+              className="p-2 border border-slate-300 rounded hover:bg-slate-50 text-slate-600 transition-colors dark:border-white/15 dark:hover:bg-white/5 dark:text-slate-300"
             >
               <MoreHorizontal className="w-4 h-4" />
             </button>
             {showMoreActions && (
-              <div className="absolute right-0 top-full mt-2 w-44 bg-white border border-slate-200 rounded shadow-xl py-1.5 z-30 text-xs">
+              <div className="absolute right-0 top-full mt-2 w-44 bg-white border border-slate-200 rounded shadow-xl py-1.5 z-30 text-xs dark:bg-surface-900 dark:border-white/10">
                 <button
                   onClick={() => { onRefreshQuotes(); setShowMoreActions(false); }}
-                  className="w-full text-left px-3 py-2 hover:bg-slate-50 flex items-center gap-2 text-slate-700 font-medium"
+                  className="w-full text-left px-3 py-2 hover:bg-slate-50 flex items-center gap-2 text-slate-700 font-medium dark:hover:bg-white/5 dark:text-slate-200"
                 >
                   <RefreshCw className="w-3.5 h-3.5 text-slate-400" /> Refresh Quotes
                 </button>
                 <button
                   onClick={() => { handleExportCSV(); setShowMoreActions(false); }}
-                  className="w-full text-left px-3 py-2 hover:bg-slate-50 flex items-center gap-2 text-slate-700 font-medium"
+                  className="w-full text-left px-3 py-2 hover:bg-slate-50 flex items-center gap-2 text-slate-700 font-medium dark:hover:bg-white/5 dark:text-slate-200"
                 >
                   <Download className="w-3.5 h-3.5 text-slate-400" /> Export as CSV
                 </button>
@@ -202,20 +202,20 @@ export default function ZohoAllQuotesTable({
           Table Toolbar (Search toggle, column controls)
           ────────────────────────────────────────────────────────── */}
       {showSearchInput && (
-        <div className="px-6 py-2 bg-slate-50 border-b border-slate-200 flex items-center gap-3">
+        <div className="px-6 py-2 bg-slate-50 border-b border-slate-200 flex items-center gap-3 dark:bg-white/[0.03] dark:border-white/10">
           <Search className="w-4 h-4 text-slate-400" />
           <input
             type="text"
             placeholder="Type quote#, client name, or reference..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="flex-1 px-3 py-1 bg-white border border-slate-300 rounded text-xs focus:outline-none focus:ring-1 focus:ring-blue-500"
+            className="flex-1 px-3 py-1 bg-white border border-slate-300 rounded text-xs focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-surface-900 dark:border-white/15"
             autoFocus
           />
           {searchQuery && (
             <button
               onClick={() => setSearchQuery('')}
-              className="text-xs text-slate-500 hover:text-slate-800"
+              className="text-xs text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white"
             >
               Clear
             </button>
@@ -229,7 +229,7 @@ export default function ZohoAllQuotesTable({
       <div className="overflow-x-auto">
         <table className="w-full text-left border-collapse text-xs">
           <thead>
-            <tr className="bg-slate-50 text-slate-500 font-bold uppercase tracking-wider border-b border-slate-200">
+            <tr className="bg-slate-50 text-slate-500 font-bold uppercase tracking-wider border-b border-slate-200 dark:bg-white/[0.03] dark:text-slate-400 dark:border-white/10">
               <th className="py-3 px-4 w-10">
                 <div className="flex items-center gap-3">
                   <Filter className="w-3.5 h-3.5 text-slate-400" />
@@ -237,7 +237,7 @@ export default function ZohoAllQuotesTable({
                     type="checkbox"
                     checked={isAllSelected}
                     onChange={handleSelectAll}
-                    className="rounded text-blue-600 focus:ring-0"
+                    className="rounded text-blue-600 focus:ring-0 dark:text-blue-400"
                   />
                 </div>
               </th>
@@ -251,7 +251,7 @@ export default function ZohoAllQuotesTable({
               <th className="py-3 px-4 w-36 text-right">ACTIONS</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100 text-slate-800">
+          <tbody className="divide-y divide-slate-100 text-slate-800 dark:divide-white/5 dark:text-slate-100">
             {filtered.map(q => {
               const isSelected = selectedIds.includes(q.id);
               const isSent = String(q.status).toLowerCase() === 'sent';
@@ -271,18 +271,18 @@ export default function ZohoAllQuotesTable({
                         type="checkbox"
                         checked={isSelected}
                         onChange={(e) => handleToggleSelect(q.id, e)}
-                        className="rounded text-brand-600 focus:ring-brand-500"
+                        className="rounded text-brand-600 focus:ring-brand-500 dark:text-brand-300"
                       />
                     </div>
                   </td>
 
                   {/* Date */}
-                  <td className="py-3 px-4 text-slate-600 font-mono">
+                  <td className="py-3 px-4 text-slate-600 font-mono dark:text-slate-300">
                     {formatDate(q.quote_date || q.created_at)}
                   </td>
 
                   {/* Branch */}
-                  <td className="py-3 px-4 text-slate-600">
+                  <td className="py-3 px-4 text-slate-600 dark:text-slate-300">
                     {q.branch || 'Head Office'}
                   </td>
 
@@ -297,12 +297,12 @@ export default function ZohoAllQuotesTable({
                   </td>
 
                   {/* Reference Number */}
-                  <td className="py-3 px-4 text-slate-500 font-mono">
+                  <td className="py-3 px-4 text-slate-500 font-mono dark:text-slate-400">
                     {q.reference_number || '-'}
                   </td>
 
                   {/* Customer Name */}
-                  <td className="py-3 px-4 font-semibold text-slate-900">
+                  <td className="py-3 px-4 font-semibold text-slate-900 dark:text-white">
                     {q.client_name}
                   </td>
 
@@ -311,23 +311,23 @@ export default function ZohoAllQuotesTable({
                     {q.status === 'agreed' ? (
                       <div>
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-300 inline-flex items-center gap-1">
-                          <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Approved &amp; Won
+                          <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400" /> Approved &amp; Won
                         </span>
                         {q.responded_at ? (
                           <span className="text-[10px] text-emerald-700 dark:text-emerald-400 block font-medium mt-0.5">
                             Accepted {formatDate(q.responded_at)}
                           </span>
                         ) : (
-                          <span className="text-[10px] text-emerald-700 block font-medium mt-0.5">Renewals Active</span>
+                          <span className="text-[10px] text-emerald-700 block font-medium mt-0.5 dark:text-emerald-300">Renewals Active</span>
                         )}
                       </div>
                     ) : q.status === 'disagreed' ? (
                       <div>
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-300 inline-flex items-center gap-1">
-                          <MessageSquare className="w-3 h-3 text-amber-600" /> Revision Req.
+                          <MessageSquare className="w-3 h-3 text-amber-600 dark:text-amber-400" /> Revision Req.
                         </span>
                         {q.client_feedback && (
-                          <span className="text-[10px] text-slate-500 italic block truncate max-w-[150px] mt-0.5" title={q.client_feedback}>
+                          <span className="text-[10px] text-slate-500 italic block truncate max-w-[150px] mt-0.5 dark:text-slate-400" title={q.client_feedback}>
                             "{q.client_feedback}"
                           </span>
                         )}
@@ -335,28 +335,28 @@ export default function ZohoAllQuotesTable({
                     ) : q.status === 'invoiced' || q.invoice_number ? (
                       <div>
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-brand-100 text-brand-800 dark:bg-brand-950/60 dark:text-brand-300 border border-brand-300 inline-flex items-center gap-1">
-                          <FileText className="w-3 h-3 text-brand-600" /> Invoiced
+                          <FileText className="w-3 h-3 text-brand-600 dark:text-brand-300" /> Invoiced
                         </span>
-                        <span className="text-[10px] font-mono font-semibold text-slate-500 block mt-0.5">
+                        <span className="text-[10px] font-mono font-semibold text-slate-500 block mt-0.5 dark:text-slate-400">
                           {q.invoice_number || 'INV'} • {q.payment_status === 'paid' ? 'Paid' : 'Due'}
                         </span>
                       </div>
                     ) : q.status === 'sent' ? (
                       <div>
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300 border border-blue-300 inline-flex items-center gap-1">
-                          <Mail className="w-3 h-3 text-blue-600" /> Awaiting Client
+                          <Mail className="w-3 h-3 text-blue-600 dark:text-blue-400" /> Awaiting Client
                         </span>
                         <span className="text-[10px] text-slate-400 block mt-0.5">Portal Active</span>
                       </div>
                     ) : (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200 dark:bg-white/10 dark:text-slate-200 dark:border-white/10">
                         Draft
                       </span>
                     )}
                   </td>
 
                   {/* Amount */}
-                  <td className="py-3 px-4 text-right font-mono font-bold text-slate-900">
+                  <td className="py-3 px-4 text-right font-mono font-bold text-slate-900 dark:text-white">
                     ₹{Number(q.grand_total || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </td>
 
@@ -390,10 +390,10 @@ export default function ZohoAllQuotesTable({
                         <button
                           type="button"
                           onClick={() => onEditQuote(q)}
-                          className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg text-[11px] flex items-center gap-1 transition-colors cursor-pointer"
+                          className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg text-[11px] flex items-center gap-1 transition-colors cursor-pointer dark:bg-white/10 dark:hover:bg-white/15 dark:text-slate-200"
                           title="Edit Quotation"
                         >
-                          <Edit3 className="w-3 h-3 text-slate-500" /> Edit
+                          <Edit3 className="w-3 h-3 text-slate-500 dark:text-slate-400" /> Edit
                         </button>
                       )}
 
@@ -415,8 +415,8 @@ export default function ZohoAllQuotesTable({
               <tr>
                 <td colSpan={9} className="py-12 text-center text-slate-400">
                   <div className="max-w-sm mx-auto space-y-3">
-                    <FileSpreadsheet className="w-10 h-10 mx-auto text-slate-300" />
-                    <p className="font-semibold text-slate-600">No quotes found</p>
+                    <FileSpreadsheet className="w-10 h-10 mx-auto text-slate-300 dark:text-slate-600" />
+                    <p className="font-semibold text-slate-600 dark:text-slate-300">No quotes found</p>
                     <p className="text-xs text-slate-400">
                       Create your first quotation by clicking the "+ New" button above.
                     </p>

@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 import { useAuth } from '../../context/AuthContext';
+import RollingNumber from '../common/RollingNumber';
 
 export const TIER = {
   low:      { label: 'Low',      chip: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300', bar: 'bg-emerald-500', hex: '#10b981' },
@@ -49,7 +50,7 @@ export function RiskRing({ score, tier, size = 88 }) {
         <circle cx="40" cy="40" r={r} fill="none" stroke={t.hex} strokeWidth="7" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - (tier === 'closed' ? 0 : score) / 100)} style={{ transition: 'stroke-dashoffset 0.9s ease' }} />
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center leading-none">
-        <span className="text-xl font-extrabold text-slate-900 dark:text-white">{tier === 'closed' ? '—' : score}</span>
+        <span className="text-xl font-extrabold text-slate-900 dark:text-white"><RollingNumber value={tier === 'closed' ? '—' : score} /></span>
         <span className="text-[9px] uppercase tracking-wide text-slate-500 mt-0.5">{t.label}</span>
       </div>
     </div>

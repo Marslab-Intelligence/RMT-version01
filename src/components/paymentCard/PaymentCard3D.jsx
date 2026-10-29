@@ -250,13 +250,14 @@ export default function PaymentCard3D({
 
   // Clean 16-digit groups
   const digits = useMemo(() => {
-    const raw = (number || '').replace(/\D/g, '').slice(0, 16);
+    // '•' is a masked digit, so "•••• •••• •••• 4242" keeps the last four in the last group
+    const raw = (number || '').replace(/[^\d•]/g, '').slice(0, 16).replace(/•/g, ' ');
     const groups = [];
     for (let g = 0; g < 4; g++) {
       const gDigits = [];
       for (let k = 0; k < 4; k++) {
         const idx = g * 4 + k;
-        gDigits.push(raw[idx] || null);
+        gDigits.push(raw[idx]?.trim() || null);
       }
       groups.push(gDigits);
     }
@@ -331,7 +332,7 @@ export default function PaymentCard3D({
           <div className="rv-pie">
             <p data-zona="name">
               <small>Cardholder</small>
-              <span className="truncate max-w-[28cqw]">
+              <span className="truncate max-w-[52cqw]">
                 {name ? name.toUpperCase() : 'YOUR NAME'}
               </span>
             </p>

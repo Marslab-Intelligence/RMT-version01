@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useCeo } from '../../context/CeoContext';
 import { formatCurrency } from '../../utils/formatters';
 import { Clock, AlertTriangle, Calendar, ChevronRight, CheckCircle2 } from 'lucide-react';
+import RollingNumber from '../common/RollingNumber';
 
 export default function RenewalTimelineBar({ pipeline = {}, atRiskRenewals = [], loading = false }) {
   const { openDrawer } = useCeo();
@@ -73,7 +74,7 @@ export default function RenewalTimelineBar({ pipeline = {}, atRiskRenewals = [],
               </div>
               <div className="flex items-baseline gap-1.5">
                 <span className="text-xl font-bold font-mono text-surface-900 dark:text-white">
-                  {count}
+                  <RollingNumber value={count} />
                 </span>
                 <span className="text-[11px] text-surface-400 font-medium">contracts</span>
               </div>

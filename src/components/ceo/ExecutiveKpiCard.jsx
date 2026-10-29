@@ -1,5 +1,6 @@
 import React from 'react';
 import { TrendingUp, TrendingDown, Minus, ArrowUpRight } from 'lucide-react';
+import RollingNumber from '../common/RollingNumber';
 
 export default function ExecutiveKpiCard({
   title,
@@ -72,7 +73,7 @@ export default function ExecutiveKpiCard({
         {/* Primary Metric Display */}
         <div className="flex items-baseline gap-2 mt-1">
           <span className="text-2xl sm:text-3xl font-extrabold tracking-tight text-surface-950 dark:text-white font-mono">
-            {value}
+            <RollingNumber value={value} />
           </span>
           {isScore && (
             <span className="text-sm font-semibold text-surface-400 dark:text-surface-500">

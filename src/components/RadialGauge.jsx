@@ -1,4 +1,5 @@
 import React from 'react';
+import RollingNumber from './common/RollingNumber';
 
 export default function RadialGauge({
   percent = 0,
@@ -41,7 +42,7 @@ export default function RadialGauge({
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center">
           <span className="text-xl font-black text-slate-900 dark:text-white leading-none">
-            {Math.round(percent)}%
+            <RollingNumber value={`${Math.round(percent)}%`} />
           </span>
           <span className="text-[10px] font-medium text-slate-400 dark:text-slate-500 mt-1">
             of target

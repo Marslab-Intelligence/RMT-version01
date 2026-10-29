@@ -4,6 +4,7 @@ import { Layers, CheckCircle2, Hourglass, XCircle, CalendarClock, AlertTriangle,
 import { useAuth } from '../../context/AuthContext';
 import MetricCard from '../../components/common/MetricCard';
 import { buildDeptColors, formatDate, daysUntil, relativeDays } from '../../components/infra/infraColors';
+import RollingNumber from '../../components/common/RollingNumber';
 
 const greeting = () => {
   const h = new Date().getHours();
@@ -107,7 +108,7 @@ export default function InfraDashboard() {
                       <ArrowUpRight className="w-4 h-4 text-surface-400 group-hover:text-brand-600 transition" />
                     </div>
                     <div className="flex items-baseline gap-2">
-                      <span className="text-2xl font-black tabular-nums text-black dark:text-white">{d.total}</span>
+                      <span className="text-2xl font-black tabular-nums text-black dark:text-white"><RollingNumber value={d.total} /></span>
                       <span className="text-xs text-surface-500">renewals</span>
                     </div>
                     <div className="flex h-1.5 rounded-full overflow-hidden bg-surface-200/70 dark:bg-white/10 my-2">

@@ -7,6 +7,7 @@ import {
   User, Phone, Search, ChevronRight, RefreshCw, ExternalLink, Inbox
 } from 'lucide-react';
 import { formatCurrency, formatDate, formatDateTime, getStatusColor } from '../../utils/formatters';
+import RollingNumber from '../common/RollingNumber';
 
 const BADGE_CONFIGS = {
   '30_day_reminder': { label: '30-Day Reminder', bg: 'bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800' },
@@ -209,7 +210,7 @@ export default function ClientEmailFullScreenView({ clientName, initialEmailId =
               </p>
               <div className="flex items-baseline gap-1.5 mt-0.5">
                 <span className="text-xl sm:text-2xl font-black text-brand-600 dark:text-brand-400 font-mono">
-                  {emails.length}
+                  <RollingNumber value={emails.length} />
                 </span>
                 <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-0.5">
                   <CheckCircle2 className="w-3 h-3" /> {data?.sent_count || emails.length} Delivered

@@ -7,6 +7,7 @@ import { RotateCcw, ChevronLeft, ChevronRight, Printer, Settings2, X, Download, 
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import AppSelect from '../../components/AppSelect';
+import RollingNumber from '../../components/common/RollingNumber';
 
 // ── formatting ──────────────────────────────────────────────────────────────────────────────────────────────
 const inr = (n) => {
@@ -251,7 +252,7 @@ export default function CeoQuarterReview({ embedded = false }) {
           return (
           <div key={h.key} className="rounded-xl border border-surface-200/70 dark:border-white/10 p-2.5">
             <div className="flex items-center gap-1.5"><span className={`w-2.5 h-2.5 rounded-full ${DOT[h.status]}`} /><span className="text-[11px] font-bold text-surface-600 dark:text-surface-300">{h.label}</span></div>
-            <p className="text-xl font-black tabular-nums text-surface-950 dark:text-white mt-0.5">{h.display}</p>
+            <p className="text-xl font-black tabular-nums text-surface-950 dark:text-white mt-0.5"><RollingNumber value={h.display} /></p>
             <div className="relative h-2 rounded-full overflow-hidden flex mt-1.5" title={`Green ${hb ? 'from' : 'up to'} ${g}%, amber ${hb ? 'from' : 'up to'} ${w}%`}>{zones.map(([c, wd], i) => <span key={i} className={c} style={{ width: `${wd}%` }} />)}</div>
             <div className="relative h-2">{v != null && <span className="absolute -top-1.5 w-0.5 h-3 bg-surface-900 dark:bg-white rounded" style={{ left: `calc(${v}% - 1px)` }} />}</div>
             <p className="text-[10px] text-surface-400 truncate" title={h.hint}>{h.value == null ? 'no data yet' : h.status === 'good' ? 'on track' : h.status === 'watch' ? 'keep an eye' : 'needs attention'}</p>
@@ -275,7 +276,7 @@ export default function CeoQuarterReview({ embedded = false }) {
           {data.outcomes.due === 0 ? <p className="text-sm text-surface-500">Nothing was due in this quarter.</p> : (<>
             <div className="flex h-5 rounded-full overflow-hidden bg-surface-200/70 dark:bg-white/10">{[['renewed', 'bg-emerald-500'], ['lost', 'bg-rose-500'], ['overdue', 'bg-amber-500'], ['open', 'bg-sky-400']].map(([k, c]) => data.outcomes[k] > 0 && <span key={k} className={c} style={{ width: `${(data.outcomes[k] / data.outcomes.due) * 100}%` }} title={`${k}: ${data.outcomes[k]}`} />)}</div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mt-3">{[['renewed', 'Renewed', 'text-emerald-600'], ['lost', 'Lost', 'text-rose-600'], ['overdue', 'Overdue', 'text-amber-600'], ['open', 'Still open', 'text-sky-600']].map(([k, l, c]) => (
-              <button key={k} onClick={() => openDrill({ metric: k, from: data.outcomes.from, to: data.outcomes.to }, `${l} · ${data.outcomes.label}`)} className="text-left rounded-xl border border-surface-200/70 dark:border-white/10 p-3 hover:border-brand-400/60 cursor-pointer"><p className={`text-[11px] font-black uppercase ${c}`}>{l}</p><p className="text-xl font-black text-surface-950 dark:text-white">{data.outcomes[k]}</p><p className="text-[11px] text-surface-500">{inr(data.outcomes.values[k])}</p></button>))}</div>
+              <button key={k} onClick={() => openDrill({ metric: k, from: data.outcomes.from, to: data.outcomes.to }, `${l} · ${data.outcomes.label}`)} className="text-left rounded-xl border border-surface-200/70 dark:border-white/10 p-3 hover:border-brand-400/60 cursor-pointer"><p className={`text-[11px] font-black uppercase ${c}`}>{l}</p><p className="text-xl font-black text-surface-950 dark:text-white"><RollingNumber value={data.outcomes[k]} /></p><p className="text-[11px] text-surface-500">{inr(data.outcomes.values[k])}</p></button>))}</div>
             <h3 className="text-xs font-black uppercase tracking-wider text-surface-500 mt-4 mb-1.5">Why contracts were lost</h3>
             {data.outcomes.reasons.length === 0 ? <p className="text-sm text-surface-500">No contract was lost in this quarter.</p> : <div className="space-y-1.5">{data.outcomes.reasons.map((r) => (<div key={r.reason} className="flex items-center gap-3 text-xs"><span className="w-44 shrink-0 font-semibold text-surface-800 dark:text-surface-100 truncate" title={r.reason}>{r.reason}</span><div className="flex-1 h-2.5 rounded-full bg-surface-200/70 dark:bg-white/10 overflow-hidden"><div className="h-full bg-rose-500" style={{ width: `${(r.value / data.outcomes.reasons[0].value) * 100}%` }} /></div><span className="w-28 text-right tabular-nums text-surface-600 dark:text-surface-300">{r.count} · {inr(r.value)}</span></div>))}</div>}
           </>)}

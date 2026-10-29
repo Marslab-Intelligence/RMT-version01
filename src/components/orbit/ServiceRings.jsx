@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Maximize2 } from 'lucide-react';
 import { categorizeService } from '../ServiceDistributionPieChart';
-import RollingFigure from './RollingFigure';
+import RollingNumber from '../common/RollingNumber';
 
 /*
  * ServiceRings — "Client Services Breakdown" as concentric rings drawn on canvas.
@@ -307,12 +307,12 @@ export default function ServiceRings({ rawServiceData = NONE, allRecords = NONE,
           <div className="orb-center" aria-hidden="true">
             <div className="orb-center-total">
               <span className="orb-caption">Total</span>
-              <RollingFigure className="orb-figure-lg" value={total.toLocaleString('en-IN')} delay={300} />
+              <RollingNumber className="orb-figure-lg" value={total.toLocaleString('en-IN')} delay={300} />
               <span className="orb-center-sub">services</span>
             </div>
             <div className="orb-center-one" style={{ '--c': selected ? rgbOf(selected.color) : undefined }}>
               <span className="orb-caption"><i className="orb-dot" /><b>{selected?.label}</b></span>
-              <RollingFigure className="orb-figure-lg" value={(selected?.count || 0).toLocaleString('en-IN')} />
+              <RollingNumber className="orb-figure-lg" value={(selected?.count || 0).toLocaleString('en-IN')} />
               <span className="orb-center-sub">{selected ? `${Math.round(selected.share * 100)}% of services` : ''}</span>
             </div>
           </div>
@@ -339,8 +339,8 @@ export default function ServiceRings({ rawServiceData = NONE, allRecords = NONE,
                 }}
               >
                 <span className="orb-row-name"><i className="orb-dot" aria-hidden="true" />{ring.label}</span>
-                <span className="orb-row-pct"><RollingFigure value={String(Math.round(ring.share * 100))} delay={300 + i * 90} /></span>
-                <span className="orb-row-count"><RollingFigure value={ring.count.toLocaleString('en-IN')} delay={340 + i * 90} /> services</span>
+                <span className="orb-row-pct"><RollingNumber value={String(Math.round(ring.share * 100))} delay={300 + i * 90} /></span>
+                <span className="orb-row-count"><RollingNumber value={ring.count.toLocaleString('en-IN')} delay={340 + i * 90} /> services</span>
                 <span className="orb-row-badge" aria-hidden="true">All</span>
               </button>
             </li>

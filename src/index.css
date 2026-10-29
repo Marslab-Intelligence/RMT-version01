@@ -1515,16 +1515,9 @@ html.dark .master-console-container header {
 }
 
 /* ── Orbit: the Reports charts (components/orbit/*) ──
-   Rolling figures, service rings (canvas), and the volume & revenue bars + line. Brand purple carries the
+   Service rings (canvas), and the volume & revenue bars + line. Brand purple carries the
    revenue bars and the first ring; emerald carries contract volume. .orb-on-dark forces dark styling inside
    the always-dark full-screen modal. */
-.orb-figure { display: inline-flex; vertical-align: top; font-variant-numeric: tabular-nums; line-height: 1.12; white-space: nowrap; }
-.orb-wheels { display: inline-flex; height: 1.12em; }
-.orb-digit { display: block; height: 1.12em; overflow: hidden; margin-right: -.012em;
-  -webkit-mask-image: linear-gradient(180deg, transparent, #000 14%, #000 86%, transparent); mask-image: linear-gradient(180deg, transparent, #000 14%, #000 86%, transparent); }
-.orb-strip { display: flex; flex-direction: column; transform: translateY(calc(var(--d, 0) * -1.12em)); transition: transform 1.05s var(--orb-roll, cubic-bezier(.34, 1.3, .64, 1)); }
-.orb-strip b { display: block; height: 1.12em; font-weight: inherit; }
-.orb-sep { display: block; height: 1.12em; white-space: pre; }
 
 /* ── service rings ── */
 .orb-rings-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); align-items: center; gap: 14px; padding-top: 8px; }
@@ -1607,7 +1600,7 @@ html.dark .master-console-container header {
 .dark .orb-tip-dot, .orb-on-dark .orb-tip-dot { stroke: #1e293b; }
 
 @media (prefers-reduced-motion: reduce) {
-  .orb-strip, .orb-bar-fill, .orb-bars.is-leaving .orb-bar-fill, .orb-row, .orb-row::before, .orb-center > div, .orb-tip, .orb-row-badge { transition-duration: .01s !important; transition-delay: 0s !important; }
+  .orb-bar-fill, .orb-bars.is-leaving .orb-bar-fill, .orb-row, .orb-row::before, .orb-center > div, .orb-tip, .orb-row-badge { transition-duration: .01s !important; transition-delay: 0s !important; }
   .orb-line.is-drawing, .orb-line-area, .orb-pulse { animation: none !important; }
 }
 
@@ -1776,14 +1769,33 @@ html.dark .master-console-container header {
 }
 
 /* the launcher */
-.ask-launcher { position: fixed; right: 24px; bottom: 24px; z-index: 40; display: inline-flex; align-items: center; gap: 9px; height: 42px; padding: 0 18px 0 14px; border-radius: 99px; color: #fff; cursor: pointer;
-  font-size: 11px; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; background: linear-gradient(135deg, #611c69, #4b154c); box-shadow: 0 10px 26px -8px rgba(97, 28, 105, .6);
-  transition: transform .35s cubic-bezier(.34, 1.56, .64, 1); animation: ask-pop .5s var(--ask-grow, cubic-bezier(.34, 1.56, .64, 1)) both; }
-.ask-launcher:hover { transform: translateY(-2px) scale(1.03); }
-.ask-launcher:active { transform: scale(.96); }
-.ask-launcher svg { color: #e7d1ea; }
-.ask-launcher-dot { position: relative; width: 9px; height: 9px; border-radius: 50%; background: var(--ask-ok); }
-.ask-launcher-dot i { position: absolute; inset: 0; border-radius: 50%; background: var(--ask-ok); animation: ask-breathe 2.4s var(--ask-curve) infinite; }
+/* the dock: a small free-floating globe of dots with the MarsLab mark at its centre; "Ask RMT" slides out on hover.
+   Light theme: brand-purple dots. Dark theme: light dots. */
+.ask-dock { --globe-dot: 97, 28, 105; --ask-dock-bg: #ffffff; --ask-dock-ring: rgba(97, 28, 105, .14);
+  position: fixed; right: 24px; bottom: 24px; z-index: 40; display: flex; align-items: center; padding: 0; border: 0; background: none; cursor: pointer;
+  animation: ask-pop .5s var(--ask-grow, cubic-bezier(.34, 1.56, .64, 1)) both; }
+.dark .ask-dock { --globe-dot: 255, 246, 255; --ask-dock-bg: #1a0f24; --ask-dock-ring: rgba(236, 214, 240, .14); }
+.ask-dock-orb { position: relative; display: block; width: 64px; height: 64px; border-radius: 50%; transition: transform .45s cubic-bezier(.34, 1.56, .64, 1); }
+/* only the mark grows on hover: scaling the canvas would resample, and blur, the dots */
+.ask-dock:hover .ask-dock-logo { transform: translate(-50%, -50%) scale(1.14); }
+.ask-dock:active .ask-dock-orb { transform: scale(.95); }
+.ask-dock:focus-visible { outline: none; }
+.ask-dock:focus-visible .ask-dock-orb { outline: 2px solid #a559a5; outline-offset: 2px; }
+.globe-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ask-avatar .globe-canvas { border-radius: 50%; }
+/* the dock canvas overhangs the orb so the orbit ring is never cut at the edge */
+.ask-dock-orb .globe-canvas { inset: -12px; width: calc(100% + 24px); height: calc(100% + 24px); pointer-events: none; }
+/* the mark sits on a soft disc of the orb's colour so the dots behind it don't fight it */
+.ask-dock-logo { position: absolute; left: 50%; top: 50%; width: 30%; height: 30%; transform: translate(-50%, -50%); pointer-events: none; transition: transform .45s cubic-bezier(.34, 1.56, .64, 1);
+  filter: drop-shadow(0 0 5px var(--ask-dock-bg)) drop-shadow(0 0 2px var(--ask-dock-bg)) drop-shadow(0 2px 4px rgba(204, 0, 0, .25)); }
+/* the red mark in light theme, the white one in dark */
+.ask-logo-dark, .dark .ask-logo-light { display: none; }
+.dark .ask-logo-dark { display: block; filter: drop-shadow(0 0 5px var(--ask-dock-bg)) drop-shadow(0 0 2px var(--ask-dock-bg)); }
+.ask-dock .ask-online { right: 12px; bottom: auto; top: 12px; width: 10px; height: 10px; box-shadow: 0 0 0 2px var(--ask-dock-bg); }
+.ask-dock-label { position: absolute; right: calc(100% + 10px); padding: 7px 13px; border-radius: 99px; white-space: nowrap; font-size: 11px; font-weight: 900; letter-spacing: .08em; text-transform: uppercase;
+  color: var(--ask-ink); background: var(--ask-dock-bg); box-shadow: 0 0 0 1px var(--ask-dock-ring), 0 10px 22px -10px rgba(61, 18, 64, .4);
+  opacity: 0; transform: translateX(10px) scale(.92); transform-origin: 100% 50%; pointer-events: none; transition: opacity .25s var(--ask-curve), transform .4s cubic-bezier(.34, 1.56, .64, 1); }
+.ask-dock:hover .ask-dock-label, .ask-dock:focus-visible .ask-dock-label { opacity: 1; transform: none; }
 
 /* the window */
 .ask-window { position: fixed; right: 24px; bottom: 24px; z-index: 9990; width: min(460px, calc(100vw - 48px)); height: min(720px, calc(100vh - 48px)); display: grid;
@@ -1798,8 +1810,9 @@ html.dark .master-console-container header {
 .ask-window button { font-family: inherit; cursor: pointer; }
 
 .ask-head { position: relative; z-index: 2; display: flex; align-items: center; gap: 10px; height: 68px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--ask-line); }
-.ask-avatar { position: relative; display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 50%; color: #fff; background: linear-gradient(135deg, #a559a5, #611c69); }
-.ask-avatar svg { width: 20px; height: 20px; }
+.ask-avatar { --globe-dot: 97, 28, 105; --ask-dock-bg: var(--ask-window); position: relative; display: block; flex: none; width: 40px; height: 40px; border-radius: 50%; background: var(--ask-raised); box-shadow: inset 0 0 0 1px var(--ask-line); }
+.dark .ask-avatar { --globe-dot: 255, 246, 255; }
+.ask-avatar .ask-dock-logo { width: 36%; height: 36%; }
 /* online: a green dot that breathes */
 .ask-online { position: absolute; right: -1px; bottom: -1px; width: 12px; height: 12px; border-radius: 50%; background: var(--ask-ok); box-shadow: 0 0 0 3px var(--ask-window); }
 .ask-online::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--ask-ok); animation: ask-breathe 2.4s var(--ask-curve) infinite; }
@@ -1996,9 +2009,9 @@ html.dark .master-console-container header {
   .ask-chip { flex: none; white-space: nowrap; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .ask-window, .ask-window.is-closing, .ask-launcher, .ask-row.is-fresh .ask-block, .ask-row.is-fresh .ask-text, .ask-row.is-fresh .ask-card-part, .ask-row.is-fresh .ask-av, .ask-row.is-fresh .ask-meta,
+  .ask-window, .ask-window.is-closing, .ask-dock, .ask-dock-orb, .ask-dock-label, .ask-row.is-fresh .ask-block, .ask-row.is-fresh .ask-text, .ask-row.is-fresh .ask-card-part, .ask-row.is-fresh .ask-av, .ask-row.is-fresh .ask-meta,
   .ask-dots, .ask-typing .ask-av, .ask-chip, .ask-rate, .ask-rate button, .ask-pill, .ask-pill::after, .ask-send.is-launch svg, .ask-steps { animation: none !important; }
-  .ask-online::after, .ask-launcher-dot i { animation: none; opacity: 0; }
+  .ask-online::after { animation: none; opacity: 0; }
   .ask-dots i { animation: none; opacity: .6; }
   .ask-drum .is-in, .ask-drum .is-out { animation: none; }
   .ask-drum .is-out { display: none; }

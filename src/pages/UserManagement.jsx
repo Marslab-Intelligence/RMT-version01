@@ -43,6 +43,7 @@ import {
 import NotificationBell from '../components/common/NotificationBell';
 import EmptyState from '../components/common/EmptyState';
 import ViewState from '../components/common/ViewState';
+import RollingNumber from '../components/common/RollingNumber';
 
 function getInitials(name = '') {
   return name
@@ -668,7 +669,7 @@ export default function UserManagement() {
             </div>
             <div className="mt-2 flex items-baseline gap-2">
               <span className="text-2xl font-black text-slate-900 dark:text-white">
-                {roleCounts.super_admin}
+                <RollingNumber value={roleCounts.super_admin} />
               </span>
               <span className="text-[11px] text-slate-400 font-medium">Lead & Owner (Max 1)</span>
             </div>
@@ -693,7 +694,7 @@ export default function UserManagement() {
             </div>
             <div className="mt-2 flex items-baseline gap-2">
               <span className="text-2xl font-black text-slate-900 dark:text-white">
-                {roleCounts.ceo}
+                <RollingNumber value={roleCounts.ceo} />
               </span>
               <span className="text-[11px] text-slate-400 font-medium">Executive Suite (Max 1)</span>
             </div>
@@ -718,7 +719,7 @@ export default function UserManagement() {
             </div>
             <div className="mt-2 flex items-baseline gap-2">
               <span className="text-2xl font-black text-slate-900 dark:text-white">
-                {roleCounts.dept_admin}
+                <RollingNumber value={roleCounts.dept_admin} />
               </span>
               <span className="text-[11px] text-slate-400">Divisional Leadership</span>
             </div>
@@ -743,7 +744,7 @@ export default function UserManagement() {
             </div>
             <div className="mt-2 flex items-baseline gap-2">
               <span className="text-2xl font-black text-slate-900 dark:text-white">
-                {roleCounts.user}
+                <RollingNumber value={roleCounts.user} />
               </span>
               <span className="text-[11px] text-slate-400">Service Line Handlers</span>
             </div>
@@ -768,7 +769,7 @@ export default function UserManagement() {
             </div>
             <div className="mt-2 flex items-baseline gap-2">
               <span className="text-2xl font-black text-slate-900 dark:text-white">
-                {roleCounts.infra_manager}
+                <RollingNumber value={roleCounts.infra_manager} />
               </span>
               <span className="text-[11px] text-slate-400">Technical Observer (Max 1)</span>
             </div>

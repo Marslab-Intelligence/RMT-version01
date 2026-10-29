@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { formatCurrency } from '../../utils/formatters';
 import { TrendingUp, TrendingDown, Minus, ShieldCheck, Cpu, Sliders, HelpCircle } from 'lucide-react';
 import ForecastModelRegistryModal from './ForecastModelRegistryModal';
+import RollingNumber from '../common/RollingNumber';
 
 export default function CompanyOutlookSection({ forecast = null, loading = false }) {
   const [isRegistryOpen, setIsRegistryOpen] = useState(false);
@@ -137,7 +138,7 @@ export default function CompanyOutlookSection({ forecast = null, loading = false
           <div>
             <span className="text-xs text-surface-500">Projected Revenue</span>
             <p className="text-xl font-black font-mono text-surface-950 dark:text-white mt-0.5">
-              {formatCurrency(scenarios.baseCase?.revenue || 0)}
+              <RollingNumber value={formatCurrency(scenarios.baseCase?.revenue || 0)} />
             </p>
           </div>
           <div className="grid grid-cols-2 gap-2 pt-2 border-t border-brand-200 dark:border-brand-800/60 text-xs">

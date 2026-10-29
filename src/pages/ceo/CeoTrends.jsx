@@ -25,6 +25,7 @@ import {
   CartesianGrid,
   Legend,
 } from 'recharts';
+import RollingNumber from '../../components/common/RollingNumber';
 
 export default function CeoTrends() {
   const { token } = useAuth();
@@ -154,7 +155,7 @@ export default function CeoTrends() {
               </span>
               <div className="flex items-baseline gap-1.5 mt-1">
                 <span className="text-2xl font-black font-mono text-surface-900 dark:text-white">
-                  {t.renewalCount}
+                  <RollingNumber value={t.renewalCount} />
                 </span>
                 <span className="text-[11px] text-surface-400 font-medium">maturing</span>
               </div>

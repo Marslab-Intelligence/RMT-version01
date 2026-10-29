@@ -52,6 +52,7 @@ import EmptyState from '../components/common/EmptyState';
 import RenewalForm from '../components/RenewalForm';
 import GlassSelect from '../components/GlassSelect';
 import NotificationBell from '../components/common/NotificationBell';
+import RollingNumber from '../components/common/RollingNumber';
 
 function getInitials(name = '') {
   return name
@@ -790,7 +791,7 @@ export default function Departments() {
               </div>
             </div>
             <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white">{stats.totalDepts}</span>
+              <span className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white"><RollingNumber value={stats.totalDepts} /></span>
               <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
                 ({stats.activeDepts} active)
               </span>
@@ -809,7 +810,7 @@ export default function Departments() {
               </div>
             </div>
             <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white">{stats.totalServices}</span>
+              <span className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white"><RollingNumber value={stats.totalServices} /></span>
               <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
                 Unlimited
               </span>
@@ -828,7 +829,7 @@ export default function Departments() {
               </div>
             </div>
             <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white">{stats.totalUsers}</span>
+              <span className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white"><RollingNumber value={stats.totalUsers} /></span>
               <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
                 / {planQuota?.isUnlimitedUsers ? '∞' : (planQuota?.plan?.maxUsers || stats.totalUsers)} seats
               </span>
@@ -847,7 +848,7 @@ export default function Departments() {
               </div>
             </div>
             <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white">{stats.healthPercent}%</span>
+              <span className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white"><RollingNumber value={`${stats.healthPercent}%`} /></span>
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
             </div>
             <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-1">

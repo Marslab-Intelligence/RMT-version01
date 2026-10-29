@@ -21,6 +21,7 @@ import ClientDetailsModal from '../components/ClientDetailsModal';
 import GlassSelect from '../components/GlassSelect';
 import GlassDatePicker from '../components/GlassDatePicker';
 import NotificationBell from '../components/common/NotificationBell';
+import RollingNumber from '../components/common/RollingNumber';
 
 const STATUS_COLORS = {
   'Active': '#611c69',          // Blue
@@ -1677,19 +1678,19 @@ export default function Reports() {
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 my-4 flex-shrink-0">
                 <div className="p-3.5 rounded-xl bg-white/5 border border-white/10 backdrop-blur-md">
                   <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Matching Contracts</p>
-                  <p className="text-xl font-black text-white mt-1">{modalSummary.totalCount}</p>
+                  <p className="text-xl font-black text-white mt-1"><RollingNumber value={modalSummary.totalCount} /></p>
                 </div>
                 <div className="p-3.5 rounded-xl bg-white/5 border border-white/10 backdrop-blur-md">
                   <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Total Portfolio Value</p>
-                  <p className="text-xl font-black text-emerald-400 mt-1">{formatCurrency(modalSummary.totalVal)}</p>
+                  <p className="text-xl font-black text-emerald-400 mt-1"><RollingNumber value={formatCurrency(modalSummary.totalVal)} /></p>
                 </div>
                 <div className="p-3.5 rounded-xl bg-white/5 border border-white/10 backdrop-blur-md">
                   <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Total Net Profit</p>
-                  <p className="text-xl font-black text-indigo-300 mt-1">{formatCurrency(modalSummary.totalProfit)}</p>
+                  <p className="text-xl font-black text-indigo-300 mt-1"><RollingNumber value={formatCurrency(modalSummary.totalProfit)} /></p>
                 </div>
                 <div className="p-3.5 rounded-xl bg-white/5 border border-white/10 backdrop-blur-md">
                   <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Unique Clients</p>
-                  <p className="text-xl font-black text-amber-400 mt-1">{modalSummary.uniqueClients}</p>
+                  <p className="text-xl font-black text-amber-400 mt-1"><RollingNumber value={modalSummary.uniqueClients} /></p>
                 </div>
               </div>
             )}

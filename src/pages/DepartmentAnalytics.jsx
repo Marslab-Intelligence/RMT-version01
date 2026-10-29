@@ -34,6 +34,7 @@ import { formatCurrency, formatDateTime } from '../utils/formatters';
 import EmptyState from '../components/common/EmptyState';
 import MetricCard from '../components/common/MetricCard';
 import AreaGraphVisualizer from '../components/AreaGraphVisualizer';
+import RollingNumber from '../components/common/RollingNumber';
 
 const TRAFFIC_LIGHT = {
   stalled: { label: 'Stalled', dot: 'bg-rose-500', text: 'text-rose-700 dark:text-rose-300', bg: 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800' },
@@ -601,7 +602,7 @@ export default function DepartmentAnalytics() {
               <div className="glass p-5 rounded-2xl shadow-xs">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total Dept Revenue</span>
                 <div className="text-xl font-black text-slate-900 dark:text-white mt-1">
-                  {formatCurrency(departments.reduce((s, d) => s + (d.revenue || 0), 0))}
+                  <RollingNumber value={formatCurrency(departments.reduce((s, d) => s + (d.revenue || 0), 0))} />
                 </div>
                 <p className="text-[11px] text-slate-500 mt-1">Combined corporate renewals</p>
               </div>
@@ -609,7 +610,7 @@ export default function DepartmentAnalytics() {
               <div className="glass p-5 rounded-2xl shadow-xs">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total Dept Profit</span>
                 <div className="text-xl font-black text-emerald-600 dark:text-emerald-400 mt-1">
-                  {formatCurrency(departments.reduce((s, d) => s + (d.profit || 0), 0))}
+                  <RollingNumber value={formatCurrency(departments.reduce((s, d) => s + (d.profit || 0), 0))} />
                 </div>
                 <p className="text-[11px] text-slate-500 mt-1">Net earnings generated</p>
               </div>
@@ -617,7 +618,7 @@ export default function DepartmentAnalytics() {
               <div className="glass p-5 rounded-2xl shadow-xs">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Operating Units</span>
                 <div className="text-xl font-black text-slate-900 dark:text-white mt-1">
-                  {departments.length}
+                  <RollingNumber value={departments.length} />
                 </div>
                 <p className="text-[11px] text-slate-500 mt-1">Active departmental divisions</p>
               </div>
@@ -625,7 +626,7 @@ export default function DepartmentAnalytics() {
               <div className="glass p-5 rounded-2xl shadow-xs">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Overdue SLA Risk</span>
                 <div className="text-xl font-black text-rose-600 dark:text-rose-400 mt-1">
-                  {departments.reduce((s, d) => s + (d.overdueCount || 0), 0)}
+                  <RollingNumber value={departments.reduce((s, d) => s + (d.overdueCount || 0), 0)} />
                 </div>
                 <p className="text-[11px] text-slate-500 mt-1">Expired accounts requiring attention</p>
               </div>
@@ -735,7 +736,7 @@ export default function DepartmentAnalytics() {
               <div className="glass p-5 rounded-2xl shadow-xs">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total Vendor Revenue</span>
                 <div className="text-xl font-black text-slate-900 dark:text-white mt-1">
-                  {formatCurrency(vendorConcentration?.totalRevenue || 0)}
+                  <RollingNumber value={formatCurrency(vendorConcentration?.totalRevenue || 0)} />
                 </div>
                 <p className="text-[11px] text-slate-500 mt-1">Portfolio revenue generated</p>
               </div>
@@ -743,7 +744,7 @@ export default function DepartmentAnalytics() {
               <div className="glass p-5 rounded-2xl shadow-xs">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total Vendor Profit</span>
                 <div className="text-xl font-black text-emerald-600 dark:text-emerald-400 mt-1">
-                  {formatCurrency(vendorConcentration?.totalProfit || 0)}
+                  <RollingNumber value={formatCurrency(vendorConcentration?.totalProfit || 0)} />
                 </div>
                 <p className="text-[11px] text-slate-500 mt-1">Partner procurement margin</p>
               </div>
@@ -751,7 +752,7 @@ export default function DepartmentAnalytics() {
               <div className="glass p-5 rounded-2xl shadow-xs">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Top Supplier Footprint</span>
                 <div className="text-xl font-black text-amber-500 mt-1">
-                  {vendorConcentration?.vendors?.[0]?.revenueSharePct || 0}%
+                  <RollingNumber value={`${vendorConcentration?.vendors?.[0]?.revenueSharePct || 0}%`} />
                 </div>
                 <p className="text-[11px] text-slate-500 mt-1">{vendorConcentration?.vendors?.[0]?.vendor || 'None'}</p>
               </div>
@@ -759,7 +760,7 @@ export default function DepartmentAnalytics() {
               <div className="glass p-5 rounded-2xl shadow-xs">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Tracked Partners</span>
                 <div className="text-xl font-black text-slate-900 dark:text-white mt-1">
-                  {vendorConcentration?.vendors?.length || 0}
+                  <RollingNumber value={vendorConcentration?.vendors?.length || 0} />
                 </div>
                 <p className="text-[11px] text-slate-500 mt-1">Active OEM / software vendors</p>
               </div>
@@ -878,7 +879,7 @@ export default function DepartmentAnalytics() {
               <div className="glass p-5 rounded-2xl shadow-xs">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Top Rep Generated Profit</span>
                 <div className="text-xl font-black text-emerald-600 dark:text-emerald-400 mt-1">
-                  {formatCurrency(companyLeaderboard?.byProfit?.[0]?.totalProfit || 0)}
+                  <RollingNumber value={formatCurrency(companyLeaderboard?.byProfit?.[0]?.totalProfit || 0)} />
                 </div>
                 <p className="text-[11px] text-slate-500 mt-1">{companyLeaderboard?.byProfit?.[0]?.fullName || 'Specialist'}</p>
               </div>
@@ -886,7 +887,7 @@ export default function DepartmentAnalytics() {
               <div className="glass p-5 rounded-2xl shadow-xs">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total Active Reps</span>
                 <div className="text-xl font-black text-slate-900 dark:text-white mt-1">
-                  {companyLeaderboard?.byProfit?.length || 0}
+                  <RollingNumber value={companyLeaderboard?.byProfit?.length || 0} />
                 </div>
                 <p className="text-[11px] text-slate-500 mt-1">Across all operating departments</p>
               </div>
@@ -894,7 +895,7 @@ export default function DepartmentAnalytics() {
               <div className="glass p-5 rounded-2xl shadow-xs">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total Contracts Managed</span>
                 <div className="text-xl font-black text-slate-900 dark:text-white mt-1">
-                  {companyLeaderboard?.byProfit?.reduce((s, u) => s + (u.ownedCount || 0), 0) || 0}
+                  <RollingNumber value={companyLeaderboard?.byProfit?.reduce((s, u) => s + (u.ownedCount || 0), 0) || 0} />
                 </div>
                 <p className="text-[11px] text-slate-500 mt-1">Assigned renewal accounts</p>
               </div>
@@ -902,7 +903,7 @@ export default function DepartmentAnalytics() {
               <div className="glass p-5 rounded-2xl shadow-xs">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total Follow-ups Due</span>
                 <div className="text-xl font-black text-brand-600 dark:text-brand-400 mt-1">
-                  {companyLeaderboard?.byProfit?.reduce((s, u) => s + (u.followupsDue || 0), 0) || 0}
+                  <RollingNumber value={companyLeaderboard?.byProfit?.reduce((s, u) => s + (u.followupsDue || 0), 0) || 0} />
                 </div>
                 <p className="text-[11px] text-slate-500 mt-1">Outreach tasks pending execution</p>
               </div>

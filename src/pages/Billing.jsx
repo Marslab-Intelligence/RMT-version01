@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import AppSelect from '../components/AppSelect';
 import { useAuth } from '../context/AuthContext';
-import { PaymentCardModal } from '../components/paymentCard';
+import { PaymentCardModal, PaymentCard3D } from '../components/paymentCard';
 import { SubscriptionPlansGrid } from '../components/subscriptionPlans';
 import toast from 'react-hot-toast';
 import {
@@ -551,27 +551,17 @@ export default function Billing() {
             </button>
           </div>
 
-          <div
-            onClick={() => setShowCardModal(true)}
-            className="group flex items-center justify-between p-3 rounded-xl bg-surface-50 dark:bg-surface-800/60 border border-surface-200/80 dark:border-surface-700/80 hover:border-brand-500/50 hover:bg-brand-50/20 dark:hover:bg-brand-950/20 transition-all cursor-pointer shadow-2xs mt-1"
-            title="Click to interact with 3D Payment Card"
-          >
-            <div className="flex items-center gap-3">
-              <div className="w-12 h-8 rounded-lg bg-gradient-to-tr from-surface-800 to-surface-950 border border-surface-700 flex items-center justify-center font-bold text-xs text-white shadow-xs group-hover:scale-105 transition-transform">
-                {subscription?.payment_network || 'Card'}
-              </div>
-              <div>
-                <div className="text-sm font-semibold text-surface-800 dark:text-surface-200 font-mono tracking-wider">
-                  •••• •••• •••• {subscription?.last_four || '4242'}
-                </div>
-                <div className="text-[11px] text-surface-400">Razorpay Subscriptions (Zero-CVV Stored)</div>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-brand-600 dark:text-brand-400 group-hover:translate-x-0.5 transition-transform">
-              <span className="hidden sm:inline">Interactive 3D</span>
-              <Sparkles className="w-3.5 h-3.5 text-brand-500" />
-            </div>
+          {/* the card itself, live in 3D: tilt to look, click to flip; Update opens the editor */}
+          <div className="flex flex-col items-center">
+            <PaymentCard3D
+              number={`•••• •••• •••• ${subscription?.last_four || '4242'}`}
+              name={subscription?.card_holder || 'COMPANY ACCOUNT'}
+              expiry={subscription?.card_expiry || '12/28'}
+              network={subscription?.payment_network || 'Visa'}
+              width="100%"
+              className="max-w-[300px]"
+            />
+            <div className="mt-3 text-[11px] text-surface-400 text-center">Razorpay Subscriptions (Zero-CVV Stored) · tilt or click to flip</div>
           </div>
 
           <div className="mt-6 pt-4 border-t border-surface-200/60 dark:border-surface-800/60 flex items-center justify-between">
@@ -746,7 +736,7 @@ export default function Billing() {
         </div>
       )}
 
-      {/* ── Plans Selection Grid (Matiz · Moxen) ──────────────────── */}
+      {/* ── Plans Selection Grid ──────────────────────────────────── */}
       <SubscriptionPlansGrid
         plans={plans}
         currentPlanName={currentPlanName}
