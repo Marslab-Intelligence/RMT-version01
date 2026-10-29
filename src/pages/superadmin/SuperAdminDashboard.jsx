@@ -27,6 +27,7 @@ import {
   ChevronRight,
   ExternalLink
 } from 'lucide-react';
+import RollingNumber from '../../components/common/RollingNumber';
 
 export default function SuperAdminDashboard() {
   const { token, user } = useAuth();
@@ -151,7 +152,7 @@ export default function SuperAdminDashboard() {
               </div>
             </div>
             <div className="text-2xl font-black text-[var(--text-primary)] tracking-tight">
-              {usersList.length}
+              <RollingNumber value={usersList.length} />
             </div>
             <div className="flex items-center gap-2 mt-2 text-[11px] text-[var(--text-muted)] font-medium">
               <span className="text-[var(--success)] font-bold">{activeUsersCount} Active</span>
@@ -174,7 +175,7 @@ export default function SuperAdminDashboard() {
               </div>
             </div>
             <div className="text-2xl font-black text-[var(--text-primary)] tracking-tight">
-              {formatCurrency(stats?.revenue || 0)}
+              <RollingNumber value={formatCurrency(stats?.revenue || 0)} />
             </div>
             <div className="flex items-center gap-2 mt-2 text-[11px] text-[var(--text-muted)] font-medium">
               <span className="text-[var(--success)] font-bold">{stats?.active || 0} Active</span>
@@ -219,7 +220,7 @@ export default function SuperAdminDashboard() {
               </div>
             </div>
             <div className="text-2xl font-black text-[var(--text-primary)] tracking-tight">
-              {trashCount}
+              <RollingNumber value={trashCount} />
             </div>
             <div className="flex items-center gap-2 mt-2 text-[11px] text-[var(--text-muted)] font-medium">
               <span>Protected in soft-delete vault</span>

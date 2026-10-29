@@ -51,6 +51,7 @@ import {
 } from 'lucide-react';
 import GlassSelect from '../components/GlassSelect';
 import NotificationBell from '../components/common/NotificationBell';
+import RollingNumber from '../components/common/RollingNumber';
 
 const PALETTE = [
   '#a559a5', // Indigo
@@ -593,7 +594,7 @@ export default function Pricing() {
               <div className="px-3">
                 <p className="text-[10px] font-extrabold text-[var(--text-muted)] uppercase tracking-wider">Net Profit Generated</p>
                 <p className="text-xl sm:text-2xl font-black text-[var(--text-primary)] mt-0.5">
-                  {formatINR(analytics.total_profit)}
+                  <RollingNumber value={formatINR(analytics.total_profit)} />
                 </p>
               </div>
             </div>
@@ -627,7 +628,7 @@ export default function Pricing() {
               </div>
               <div>
                 <p className="text-xl sm:text-2xl font-black text-[var(--text-primary)] tracking-tight">
-                  {formatINR(analytics.total_revenue)}
+                  <RollingNumber value={formatINR(analytics.total_revenue)} />
                 </p>
                 <div className="flex items-center gap-1.5 mt-1.5 text-[11px] text-[var(--text-secondary)] font-semibold">
                   <span className="w-2 h-2 rounded-full bg-[var(--accent-primary)]" />
@@ -646,7 +647,7 @@ export default function Pricing() {
               </div>
               <div>
                 <p className="text-xl sm:text-2xl font-black text-[var(--text-primary)] tracking-tight">
-                  {formatINR(analytics.total_purchase_cost)}
+                  <RollingNumber value={formatINR(analytics.total_purchase_cost)} />
                 </p>
                 <div className="flex items-center gap-1.5 mt-1.5 text-[11px] text-[var(--text-secondary)] font-semibold">
                   <span className="text-[var(--text-muted)]">Cost of Goods (COGS):</span>
@@ -667,7 +668,7 @@ export default function Pricing() {
               </div>
               <div>
                 <p className="text-xl sm:text-2xl font-black text-[var(--accent-success)] tracking-tight">
-                  {analytics.catalog_avg_margin_percent}%
+                  <RollingNumber value={`${analytics.catalog_avg_margin_percent}%`} />
                 </p>
                 <div className="flex items-center gap-1.5 mt-1.5 text-[11px] text-[var(--text-secondary)] font-semibold">
                   <CheckCircle2 className="w-3.5 h-3.5 text-[var(--accent-success)]" />
@@ -686,7 +687,7 @@ export default function Pricing() {
               </div>
               <div>
                 <p className="text-xl sm:text-2xl font-black text-[var(--accent-danger)] tracking-tight">
-                  {formatINR(analytics.total_loss_value)}
+                  <RollingNumber value={formatINR(analytics.total_loss_value)} />
                 </p>
                 <div className="flex items-center gap-1.5 mt-1.5 text-[11px] text-[var(--text-secondary)] font-semibold">
                   <span className="font-bold text-[var(--accent-danger)]">{analytics.expired_contracts_count} accounts</span>

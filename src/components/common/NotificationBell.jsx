@@ -4,7 +4,7 @@ import { useNotifications } from '../../context/NotificationContext';
 import { Bell, Mail } from 'lucide-react';
 import { formatTimeAgo } from '../../utils/formatters';
 import NoticeStack from '../notify/NoticeStack';
-import RollingFigure from '../orbit/RollingFigure';
+import RollingNumber from './RollingNumber';
 
 // notification type → stack icon and tone
 const NOTICE_LOOK = {
@@ -125,7 +125,7 @@ export default function NotificationBell({ className = '', isFloating = false })
         <div className="ns-panel absolute right-0 top-full mt-2 z-50 animate-in fade-in zoom-in-95" role="dialog" aria-label="Notifications">
           <div className="ns-panel-head">
             <h3>Notifications</h3>
-            {(stackCount ?? unread.length) > 0 && <span className="ns-count"><RollingFigure value={String(stackCount ?? unread.length)} /></span>}
+            {(stackCount ?? unread.length) > 0 && <span className="ns-count"><RollingNumber value={String(stackCount ?? unread.length)} /></span>}
             {unread.length > 0 && handleMarkAllAsRead && (
               <button type="button" className="ns-panel-link" onClick={() => handleMarkAllAsRead()}>Mark all read</button>
             )}

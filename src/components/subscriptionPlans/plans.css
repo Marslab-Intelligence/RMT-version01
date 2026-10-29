@@ -1,0 +1,116 @@
+/* Subscription plans — the Billing page's plans section (SubscriptionPlansGrid, CycleSwitch, PriceDrums, PlanCard).
+   Theme-adaptive: every colour is a token here, redefined under .dark. The plan you are on is the featured card,
+   in reverse colours (ink background, card-coloured text). Emerald only ever means the yearly saving. */
+:root {
+  --sp-card: #ffffff;
+  --sp-ink: #1a0f24;
+  --sp-soft: rgba(26, 15, 36, .56);
+  --sp-line: rgba(26, 15, 36, .09);
+  --sp-track: #efe9f2;
+  --sp-accent: #611c69;
+  --sp-ok: #059669;
+  --sp-ok-on: #ffffff;
+  --sp-shadow: 0 30px 60px -30px rgba(61, 18, 64, .5);
+  --sp-curve: cubic-bezier(.22, 1, .36, 1);
+  --sp-spring: cubic-bezier(.34, 1.56, .64, 1);
+}
+.dark {
+  --sp-card: #221729;
+  --sp-ink: #f4f0f7;
+  --sp-soft: rgba(244, 240, 247, .58);
+  --sp-line: rgba(244, 240, 247, .1);
+  --sp-track: #2d2333;
+  --sp-accent: #d4add9;
+  --sp-ok: #34d399;
+  --sp-ok-on: #052e1f;
+  --sp-shadow: 0 30px 60px -30px rgba(0, 0, 0, .8);
+}
+
+.sp-section { display: grid; gap: 22px; padding: 24px; border-radius: 26px; color: var(--sp-ink); background: color-mix(in srgb, var(--sp-card) 55%, transparent); border: 1px solid var(--sp-line); }
+.sp-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
+.sp-head h2 { margin: 0; font-size: 20px; font-weight: 800; letter-spacing: -.02em; }
+.sp-head p { margin: 4px 0 0; font-size: 12.5px; color: var(--sp-soft); }
+
+/* ── the switch: the thumb is the labels in reverse, clipped to a pill whose two edges ride two springs ── */
+.sp-cycle { position: relative; display: inline-flex; padding: 5px; border-radius: 99px; background: var(--sp-track); isolation: isolate; }
+.sp-cycle button, .sp-thumb > span { display: inline-flex; align-items: center; gap: 8px; padding: 9px 20px; font: inherit; font-size: 13.5px; font-weight: 600; white-space: nowrap; }
+.sp-cycle button { position: relative; border: 0; border-radius: 99px; background: none; color: var(--sp-soft); cursor: pointer; transition: color .35s var(--sp-curve); }
+.sp-cycle button:focus-visible { outline: 2px solid var(--sp-accent); outline-offset: 3px; }
+.sp-thumb { position: absolute; inset: 0; z-index: 1; display: flex; padding: 5px; border-radius: 99px; pointer-events: none; background: var(--sp-ink); color: var(--sp-card);
+  clip-path: inset(5px calc(var(--sp-r, 50%) + 5px) 5px calc(var(--sp-l, 0%) + 5px) round 99px); }
+.sp-cycle em { font-style: normal; font-size: 11px; font-weight: 800; padding: 2px 7px; border-radius: 99px; background: var(--sp-ok); color: var(--sp-ok-on); }
+
+/* ── the cards ── */
+.sp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); align-items: center; gap: 18px; }
+.sp-plan { position: relative; display: flex; flex-direction: column; gap: 11px; padding: 26px 24px 24px; border-radius: 24px; background: var(--sp-card); border: 1px solid var(--sp-line); }
+.sp-plan h3 { margin: 0; font-size: 18px; font-weight: 800; letter-spacing: -.02em; }
+.sp-plan ul { margin: 6px 0 2px; padding: 16px 0 0; list-style: none; display: grid; gap: 10px; font-size: 13px; border-top: 1px solid var(--sp-line); }
+.sp-plan li { display: flex; align-items: center; gap: 10px; }
+.sp-plan li strong { font-weight: 800; }
+.sp-plan li::before { content: ""; flex: none; width: 13px; height: 7px; border-left: 1.8px solid currentColor; border-bottom: 1.8px solid currentColor; transform: translateY(-3px) rotate(-45deg); opacity: .7; }
+/* the plan you are on: reverse colours, a little taller */
+.sp-plan--featured { background: var(--sp-ink); color: var(--sp-card); border-color: transparent; padding-top: 36px; padding-bottom: 30px; box-shadow: var(--sp-shadow); }
+.sp-plan--featured ul { border-color: color-mix(in srgb, var(--sp-card) 14%, transparent); }
+.sp-badge { position: absolute; top: 15px; right: 16px; padding: 4px 10px; border-radius: 99px; font-size: 11px; font-weight: 800; background: var(--sp-card); color: var(--sp-ink); }
+.sp-badge--soft { background: color-mix(in srgb, #d97706 16%, transparent); color: #b45309; }
+.dark .sp-badge--soft { color: #fbbf24; }
+
+/* the price: drums for the digits, a quieter currency sign */
+.sp-price { display: flex; flex-wrap: wrap; align-items: baseline; row-gap: 4px; margin: 0; font-size: clamp(34px, 3vw, 44px); line-height: 1; letter-spacing: -.045em; }
+.sp-price small { margin: 0 10px 0 5px; font-size: 13.5px; font-weight: 600; letter-spacing: 0; color: var(--sp-soft); }
+.sp-drums { display: inline-flex; font-weight: 800; }
+.sp-custom { font-weight: 800; }
+.sp-sign { opacity: .55; font-weight: 600; margin-right: .04em; }
+.sp-drum { position: relative; display: inline-block; max-width: 1em; height: 1em; overflow: hidden; font-variant-numeric: tabular-nums;
+  -webkit-mask: linear-gradient(transparent, #000 18%, #000 82%, transparent); mask: linear-gradient(transparent, #000 18%, #000 82%, transparent);
+  transition: max-width .5s var(--sp-curve), opacity .3s; }
+.sp-drum > span { display: flex; flex-direction: column; transition: transform .9s var(--sp-spring); transition-delay: var(--sp-delay, 0ms); }
+.sp-drum i { display: block; height: 1em; line-height: 1em; font-style: normal; text-align: center; }
+.sp-comma { display: inline-block; max-width: .4em; overflow: hidden; transition: max-width .5s var(--sp-curve), opacity .3s; }
+.sp-drum.is-empty, .sp-comma.is-empty { max-width: 0; opacity: 0; }
+.sp-drums.is-still .sp-drum > span, .sp-drums.is-still .sp-drum, .sp-drums.is-still .sp-comma { transition: none; }
+
+/* yearly: the monthly price struck through, the yearly total, and the saving */
+.sp-was { position: relative; align-self: center; margin-left: auto; font-size: 15px; font-weight: 600; letter-spacing: -.01em; color: var(--sp-soft); opacity: 0; transform: translateY(6px); transition: opacity .4s var(--sp-curve), transform .4s var(--sp-curve); }
+.sp-was::after { content: ""; position: absolute; left: -2px; right: -2px; top: 52%; height: 1.5px; background: currentColor; transform: scaleX(0); transform-origin: 0 50%; transition: transform .35s var(--sp-curve); }
+.is-yearly .sp-was { opacity: 1; transform: none; transition-delay: .25s; }
+.is-yearly .sp-was::after { transform: none; transition-delay: .55s; }
+.sp-billing { position: relative; height: 1.45em; margin: -3px 0 0; overflow: hidden; font-size: 12px; color: var(--sp-soft); }
+.sp-billing span { position: absolute; left: 0; top: 0; white-space: nowrap; transition: transform .5s var(--sp-curve), opacity .5s var(--sp-curve); }
+.sp-billing [data-yearly] { transform: translateY(100%); opacity: 0; }
+.is-yearly .sp-billing [data-monthly] { transform: translateY(-100%); opacity: 0; }
+.is-yearly .sp-billing [data-yearly] { transform: none; opacity: 1; }
+.sp-tag { position: relative; height: 25px; margin: 0; }
+.sp-free, .sp-save { position: absolute; left: 0; top: 0; padding: 4px 10px; border-radius: 99px; font-size: 11.5px; white-space: nowrap; }
+.sp-free { font-weight: 600; color: var(--sp-soft); border: 1px solid var(--sp-line); transition: opacity .3s var(--sp-curve), transform .3s var(--sp-curve); }
+.is-yearly .sp-free:not(:only-child) { opacity: 0; transform: translateY(-6px); }
+.sp-save { font-weight: 800; color: var(--sp-ok); background: color-mix(in srgb, var(--sp-ok) 14%, transparent); opacity: 0; transform: scale(.6) translateY(4px); transform-origin: 0 50%;
+  transition: opacity .3s var(--sp-curve), transform .3s var(--sp-curve); }
+.is-yearly .sp-save { opacity: 1; transform: none; transition: opacity .4s var(--sp-curve) var(--sp-save-delay, .5s), transform .6s var(--sp-spring) var(--sp-save-delay, .5s); }
+.sp-plan--featured .sp-price small, .sp-plan--featured .sp-billing, .sp-plan--featured .sp-was { color: color-mix(in srgb, var(--sp-card) 58%, transparent); }
+.sp-plan--featured .sp-free { color: color-mix(in srgb, var(--sp-card) 62%, transparent); border-color: color-mix(in srgb, var(--sp-card) 16%, transparent); }
+
+/* actions */
+.sp-actions { display: flex; gap: 8px; margin-top: 8px; }
+.sp-btn { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 42px; padding: 0 16px; border-radius: 99px; border: 1px solid var(--sp-line);
+  font: inherit; font-size: 13.5px; font-weight: 700; color: var(--sp-ink); background: none; cursor: pointer; transition: background-color .3s var(--sp-curve), transform .3s var(--sp-spring); }
+.sp-btn svg { width: 16px; height: 16px; }
+button.sp-btn:hover { background: var(--sp-line); }
+button.sp-btn:active { transform: scale(.97); }
+.sp-btn:focus-visible { outline: 2px solid var(--sp-accent); outline-offset: 3px; }
+.sp-btn--icon { flex: none; width: 42px; padding: 0; }
+.sp-btn--quiet { cursor: default; color: var(--sp-soft); background: var(--sp-line); border-color: transparent; font-size: 12.5px; }
+.sp-btn--pending { color: #b45309; background: color-mix(in srgb, #d97706 14%, transparent); }
+.sp-btn--pending svg { animation: sp-pulse 1.6s ease-in-out infinite; }
+.sp-btn--ok { color: var(--sp-ok); background: color-mix(in srgb, var(--sp-ok) 14%, transparent); }
+.dark .sp-btn--pending { color: #fbbf24; }
+@keyframes sp-pulse { 50% { opacity: .4; } }
+.sp-plan--featured .sp-btn--quiet { background: color-mix(in srgb, var(--sp-card) 12%, transparent); color: color-mix(in srgb, var(--sp-card) 70%, transparent); }
+
+@media (max-width: 640px) {
+  .sp-section { padding: 18px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sp-drum, .sp-drum > span, .sp-comma, .sp-was, .sp-was::after, .sp-billing span, .sp-free, .sp-save { transition-duration: .01s !important; transition-delay: 0s !important; }
+  .sp-btn--pending svg { animation: none; }
+}

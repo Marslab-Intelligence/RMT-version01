@@ -42,6 +42,7 @@ import {
 } from 'recharts';
 
 import { useTheme } from '../../context/ThemeContext';
+import RollingNumber from '../common/RollingNumber';
 
 const ACCENT_COLORS = {
   brand: {
@@ -265,7 +266,7 @@ export default function CustomDashboardView({ customConfig, onSwitchToStandard }
                 Scoped Revenue
               </span>
               <p className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white mt-1">
-                {formatCurrency(stats.revenue || 0)}
+                <RollingNumber value={formatCurrency(stats.revenue || 0)} />
               </p>
               <span className="text-xs text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-0.5 mt-1.5">
                 <ArrowUpRight className="w-3.5 h-3.5" /> All active contracts
@@ -277,7 +278,7 @@ export default function CustomDashboardView({ customConfig, onSwitchToStandard }
                 This Month Revenue
               </span>
               <p className="text-xl sm:text-2xl font-black text-brand-600 dark:text-brand-400 mt-1">
-                {formatCurrency(stats.revenueThisMonth || 0)}
+                <RollingNumber value={formatCurrency(stats.revenueThisMonth || 0)} />
               </p>
               <span className="text-xs text-slate-600 dark:text-slate-300 font-medium mt-1.5 block">
                 Closed in current cycle
@@ -289,7 +290,7 @@ export default function CustomDashboardView({ customConfig, onSwitchToStandard }
                 Expected Pipeline
               </span>
               <p className="text-xl sm:text-2xl font-black text-indigo-600 dark:text-indigo-400 mt-1">
-                {formatCurrency(stats.expectedRevenue || 0)}
+                <RollingNumber value={formatCurrency(stats.expectedRevenue || 0)} />
               </p>
               <span className="text-xs text-indigo-600 dark:text-indigo-400 font-semibold mt-1.5 block">
                 Pending renewal value
@@ -301,7 +302,7 @@ export default function CustomDashboardView({ customConfig, onSwitchToStandard }
                 Conversion Rate
               </span>
               <p className="text-xl sm:text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-1">
-                {stats.conversionRate || 0}%
+                <RollingNumber value={`${stats.conversionRate || 0}%`} />
               </p>
               <span className="text-xs text-slate-600 dark:text-slate-300 font-medium mt-1.5 block">
                 Renewed vs expired ratio
@@ -345,7 +346,7 @@ export default function CustomDashboardView({ customConfig, onSwitchToStandard }
                   <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse shadow-xs shadow-amber-500/50" />
                   Due Today
                 </span>
-                <p className="text-3xl font-black text-slate-900 dark:text-white mt-1.5 tracking-tight">{stats.dueToday || 0}</p>
+                <p className="text-3xl font-black text-slate-900 dark:text-white mt-1.5 tracking-tight"><RollingNumber value={stats.dueToday || 0} /></p>
                 <p className="text-xs font-semibold text-slate-700 dark:text-slate-200 mt-1.5 flex items-center gap-1.5">
                   <span className="w-1.5 h-1.5 rounded-full bg-amber-500 dark:bg-amber-400 shrink-0" />
                   Expires before business end
@@ -362,7 +363,7 @@ export default function CustomDashboardView({ customConfig, onSwitchToStandard }
                   <Clock className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                   Due This Week (7 Days)
                 </span>
-                <p className="text-3xl font-black text-slate-900 dark:text-white mt-1.5 tracking-tight">{stats.dueThisWeek || 0}</p>
+                <p className="text-3xl font-black text-slate-900 dark:text-white mt-1.5 tracking-tight"><RollingNumber value={stats.dueThisWeek || 0} /></p>
                 <p className="text-xs font-semibold text-slate-700 dark:text-slate-200 mt-1.5 flex items-center gap-1.5">
                   <span className="w-1.5 h-1.5 rounded-full bg-blue-500 dark:bg-blue-400 shrink-0" />
                   Upcoming renewal deadlines
@@ -379,7 +380,7 @@ export default function CustomDashboardView({ customConfig, onSwitchToStandard }
                   <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping shadow-xs shadow-rose-500/50" />
                   Overdue Escalations
                 </span>
-                <p className="text-3xl font-black text-rose-600 dark:text-rose-400 mt-1.5 tracking-tight">{stats.overdue || 0}</p>
+                <p className="text-3xl font-black text-rose-600 dark:text-rose-400 mt-1.5 tracking-tight"><RollingNumber value={stats.overdue || 0} /></p>
                 <p className="text-xs font-semibold text-slate-700 dark:text-slate-200 mt-1.5 flex items-center gap-1.5">
                   <span className="w-1.5 h-1.5 rounded-full bg-rose-500 dark:bg-rose-400 shrink-0" />
                   Requires urgent client salvage
@@ -398,7 +399,7 @@ export default function CustomDashboardView({ customConfig, onSwitchToStandard }
             <div className="card p-5 border-2 border-slate-200/90 dark:border-zinc-700/80 bg-white/70 dark:bg-zinc-900/80 shadow-md hover:shadow-lg transition-all rounded-2xl flex items-center justify-between group">
               <div>
                 <span className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider block">Quotes Sent</span>
-                <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">{stats.quotesSent || 0}</p>
+                <p className="text-2xl font-black text-slate-900 dark:text-white mt-1"><RollingNumber value={stats.quotesSent || 0} /></p>
                 <p className="text-xs font-semibold text-slate-700 dark:text-slate-200 mt-1.5">Awaiting commercial confirmation</p>
               </div>
               <div className="w-12 h-12 rounded-2xl bg-brand-500/15 dark:bg-brand-400/20 border border-brand-500/30 dark:border-brand-400/30 flex items-center justify-center text-brand-600 dark:text-brand-300 shrink-0 shadow-xs group-hover:scale-105 transition-transform">
@@ -410,7 +411,7 @@ export default function CustomDashboardView({ customConfig, onSwitchToStandard }
               <div>
                 <span className="text-xs font-bold text-indigo-700 dark:text-indigo-300 uppercase tracking-wider block">Client Approvals Pending</span>
                 <p className="text-2xl font-black text-indigo-600 dark:text-indigo-400 mt-1">
-                  {stats.pendingClientApproval || 0}
+                  <RollingNumber value={stats.pendingClientApproval || 0} />
                 </p>
                 <p className="text-xs font-semibold text-slate-700 dark:text-slate-200 mt-1.5">Proposal under client review</p>
               </div>
@@ -423,7 +424,7 @@ export default function CustomDashboardView({ customConfig, onSwitchToStandard }
               <div>
                 <span className="text-xs font-bold text-amber-700 dark:text-amber-300 uppercase tracking-wider block">Follow-ups Required</span>
                 <p className="text-2xl font-black text-amber-600 dark:text-amber-400 mt-1">
-                  {stats.pendingFollowups || 0}
+                  <RollingNumber value={stats.pendingFollowups || 0} />
                 </p>
                 <p className="text-xs font-semibold text-slate-700 dark:text-slate-200 mt-1.5">Scheduled client touches</p>
               </div>
@@ -442,7 +443,7 @@ export default function CustomDashboardView({ customConfig, onSwitchToStandard }
                 Net Profit Contribution
               </span>
               <p className="text-2xl sm:text-3xl font-black text-emerald-600 dark:text-emerald-400 mt-1">
-                {formatCurrency(stats.profit || 0)}
+                <RollingNumber value={formatCurrency(stats.profit || 0)} />
               </p>
               <p className="text-xs font-semibold text-slate-700 dark:text-slate-200 mt-1.5">
                 Authorized leadership margin insights
@@ -454,7 +455,7 @@ export default function CustomDashboardView({ customConfig, onSwitchToStandard }
                 Expired Contract Value Loss
               </span>
               <p className="text-2xl sm:text-3xl font-black text-rose-600 dark:text-rose-400 mt-1">
-                {formatCurrency(stats.loss || 0)}
+                <RollingNumber value={formatCurrency(stats.loss || 0)} />
               </p>
               <p className="text-xs font-semibold text-slate-700 dark:text-slate-200 mt-1.5">
                 Unrecovered expired contracts

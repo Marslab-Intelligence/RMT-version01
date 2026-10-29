@@ -10,6 +10,7 @@ import toast from 'react-hot-toast';
 import ZohoQuotePaper from './ZohoQuotePaper';
 import InvoiceSenderModal from './InvoiceSenderModal';
 import { formatDate } from '../../utils/formatters';
+import RollingNumber from '../common/RollingNumber';
 
 export default function InvoicesDesk({
   apiToken,
@@ -226,7 +227,7 @@ export default function InvoicesDesk({
             </span>
           </div>
           <div className="text-2xl font-black font-mono text-slate-900 dark:text-white">
-            {stats.totalInvoiced > 0 ? Math.round((stats.totalPaid / stats.totalInvoiced) * 100) : 0}%
+            <RollingNumber value={`${stats.totalInvoiced > 0 ? Math.round((stats.totalPaid / stats.totalInvoiced) * 100) : 0}%`} />
           </div>
           <div className="w-full bg-slate-100 dark:bg-surface-700 h-1.5 rounded-full mt-2 overflow-hidden">
             <div

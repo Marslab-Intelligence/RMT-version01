@@ -42,6 +42,7 @@ import {
   ExternalLink
 } from 'lucide-react';
 import ViewState from '../components/common/ViewState';
+import RollingNumber from '../components/common/RollingNumber';
 
 // Classify log actions into semantic categories & colors
 function categorizeAction(log) {
@@ -442,7 +443,7 @@ export default function ActivityLogs() {
               Total Logged Events
             </div>
             <div className="text-2xl font-black text-[var(--text-primary)] mt-1">
-              {logs.length.toLocaleString()}
+              <RollingNumber value={logs.length.toLocaleString()} />
             </div>
             <div className="text-[10px] text-[var(--text-muted)] mt-0.5">
               Across all operating divisions
@@ -459,7 +460,7 @@ export default function ActivityLogs() {
               Active Operators
             </div>
             <div className="text-2xl font-black text-[var(--text-primary)] mt-1">
-              {usersList.length || analytics.topUsers.length}
+              <RollingNumber value={usersList.length || analytics.topUsers.length} />
             </div>
             <div className="text-[10px] text-[var(--success)] font-bold mt-0.5">
               Verified identity accounts
@@ -476,7 +477,7 @@ export default function ActivityLogs() {
               Filtered Records
             </div>
             <div className="text-2xl font-black text-[var(--text-primary)] mt-1">
-              {filteredLogs.length.toLocaleString()}
+              <RollingNumber value={filteredLogs.length.toLocaleString()} />
             </div>
             <div className="text-[10px] text-[var(--text-muted)] mt-0.5">
               Matching active query filters
@@ -493,7 +494,7 @@ export default function ActivityLogs() {
               Risk & Audit Signals
             </div>
             <div className="text-2xl font-black text-[var(--danger)] mt-1">
-              {analytics.riskSignals.length}
+              <RollingNumber value={analytics.riskSignals.length} />
             </div>
             <div className="text-[10px] text-[var(--danger)] font-bold mt-0.5">
               Deletions / price adjustments
@@ -669,7 +670,7 @@ export default function ActivityLogs() {
                   User Audit Count
                 </div>
                 <div className="text-xl font-black text-[var(--text-primary)] mt-0.5">
-                  {filteredLogs.length}
+                  <RollingNumber value={filteredLogs.length} />
                 </div>
               </div>
               <div>

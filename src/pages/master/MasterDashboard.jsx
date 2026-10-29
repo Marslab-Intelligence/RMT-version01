@@ -53,6 +53,7 @@ import {
   X,
   Trash2
 } from 'lucide-react';
+import RollingNumber from '../../components/common/RollingNumber';
 
 const PLAN_COLORS = {
   trial: 'bg-slate-100 text-slate-700 border-slate-300 dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700',
@@ -507,7 +508,7 @@ function MasterDashboardInner({ initialTab }) {
                 </div>
                 <div className="mt-3">
                   <div className="text-2xl font-black text-slate-900 dark:text-white font-mono tracking-tight">
-                    {formatCurrency(totalMRR)}
+                    <RollingNumber value={formatCurrency(totalMRR)} />
                   </div>
                   <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-1 flex items-center gap-1">
                     <span className={`${theme.text} font-semibold`}>ARR: {formatCurrency(totalMRR * 12)}</span>
@@ -524,7 +525,7 @@ function MasterDashboardInner({ initialTab }) {
                 </div>
                 <div className="mt-3">
                   <div className="text-2xl font-black text-slate-900 dark:text-white font-mono tracking-tight">
-                    {customers.length}
+                    <RollingNumber value={customers.length} />
                   </div>
                   <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-1">
                     {customers.filter(c => c.sub_status === 'active').length} paid active | {customers.filter(c => c.sub_status === 'trialing').length} trialing
@@ -541,7 +542,7 @@ function MasterDashboardInner({ initialTab }) {
                 </div>
                 <div className="mt-3">
                   <div className="text-2xl font-black text-slate-900 dark:text-white font-mono tracking-tight">
-                    {totalRenewalsTracked.toLocaleString()}
+                    <RollingNumber value={totalRenewalsTracked.toLocaleString()} />
                   </div>
                   <div className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-1 flex items-center gap-1">
                     <CheckCircle2 className="w-3 h-3" />

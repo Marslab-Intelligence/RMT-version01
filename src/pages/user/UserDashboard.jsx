@@ -21,6 +21,7 @@ import {
   PhoneCall,
   Send
 } from 'lucide-react';
+import RollingNumber from '../../components/common/RollingNumber';
 
 const getImmediateAction = (item) => {
   if (!item) return { text: 'Review Contract', subtext: 'Pending check', badgeClass: 'bg-surface-500/15 text-surface-600 dark:text-surface-300 border-surface-500/30', dotClass: 'bg-surface-400' };
@@ -204,7 +205,7 @@ export default function UserDashboard() {
               <AlertTriangle className="w-4 h-4" />
             </div>
             <div className="text-2xl font-black text-rose-700 dark:text-rose-300">
-              {overdueCount}
+              <RollingNumber value={overdueCount} />
             </div>
             <span className="text-[11px] text-surface-500">Requires follow-up</span>
           </div>
@@ -219,7 +220,7 @@ export default function UserDashboard() {
               <Clock className="w-4 h-4" />
             </div>
             <div className="text-2xl font-black text-surface-900 dark:text-white">
-              {dueTodayCount}
+              <RollingNumber value={dueTodayCount} />
             </div>
             <span className="text-[11px] text-surface-500">Expiring today</span>
           </div>
@@ -234,7 +235,7 @@ export default function UserDashboard() {
               <PhoneCall className="w-4 h-4" />
             </div>
             <div className="text-2xl font-black text-surface-900 dark:text-white">
-              {pendingFollowups}
+              <RollingNumber value={pendingFollowups} />
             </div>
             <span className="text-[11px] text-surface-500">Calls / Emails logged</span>
           </div>
@@ -249,7 +250,7 @@ export default function UserDashboard() {
               <Send className="w-4 h-4" />
             </div>
             <div className="text-2xl font-black text-surface-900 dark:text-white">
-              {quotesSent}
+              <RollingNumber value={quotesSent} />
             </div>
             <span className="text-[11px] text-surface-500">Awaiting payment</span>
           </div>
@@ -264,7 +265,7 @@ export default function UserDashboard() {
           <div className="glass p-5 rounded-2xl shadow-xs">
             <span className="text-[11px] font-bold uppercase tracking-wider text-surface-500">My Total Assigned</span>
             <div className="text-2xl font-black text-surface-950 dark:text-white mt-1">
-              {stats?.total || 0}
+              <RollingNumber value={stats?.total || 0} />
             </div>
             <div className="text-xs text-surface-500 mt-2">
               <span className="font-bold text-emerald-600 dark:text-emerald-400">{stats?.active || 0}</span> active contracts
@@ -274,7 +275,7 @@ export default function UserDashboard() {
           <div className="glass p-5 rounded-2xl shadow-xs">
             <span className="text-[11px] font-bold uppercase tracking-wider text-surface-500">My Renewed Accounts</span>
             <div className="text-2xl font-black text-surface-950 dark:text-white mt-1">
-              {stats?.renewed || 0}
+              <RollingNumber value={stats?.renewed || 0} />
             </div>
             <div className="text-xs text-surface-500 mt-2">
               Conversion rate: <span className="font-bold text-brand-600 dark:text-brand-400">{stats?.conversionRate || 0}%</span>
@@ -284,7 +285,7 @@ export default function UserDashboard() {
           <div className="glass p-5 rounded-2xl shadow-xs">
             <span className="text-[11px] font-bold uppercase tracking-wider text-surface-500">Maturing in 30 Days</span>
             <div className="text-2xl font-black text-surface-950 dark:text-white mt-1">
-              {stats?.upcoming || 0}
+              <RollingNumber value={stats?.upcoming || 0} />
             </div>
             <div className="text-xs text-surface-500 mt-2">
               Immediate client outreach window
@@ -294,7 +295,7 @@ export default function UserDashboard() {
           <div className="glass p-5 rounded-2xl shadow-xs">
             <span className="text-[11px] font-bold uppercase tracking-wider text-surface-500">My Portfolio Revenue</span>
             <div className="text-2xl font-black text-surface-950 dark:text-white mt-1">
-              {formatCurrency(stats?.revenue || 0)}
+              <RollingNumber value={formatCurrency(stats?.revenue || 0)} />
             </div>
             <div className="text-xs text-surface-500 mt-2">
               Contract value under your care

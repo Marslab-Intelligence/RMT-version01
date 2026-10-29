@@ -24,6 +24,7 @@ import ZohoAllQuotesTable from '../components/quotations/ZohoAllQuotesTable';
 import ZohoQuoteSplitView from '../components/quotations/ZohoQuoteSplitView';
 import InvoicesDesk from '../components/quotations/InvoicesDesk';
 import UnifiedMspQuoteBuilder from '../components/quotations/UnifiedMspQuoteBuilder';
+import RollingNumber from '../components/common/RollingNumber';
 
 // Standard Indian Rupee Number to Words Formatter
 function numberToIndianWords(num) {
@@ -946,7 +947,7 @@ export default function QuotationsPage() {
             <FileSpreadsheet className="w-4 h-4 text-surface-400" />
           </div>
           <div className="text-xl font-bold text-surface-900 dark:text-white">
-            {stats.totalQuotes}
+            <RollingNumber value={stats.totalQuotes} />
           </div>
           <div className="text-[11px] text-surface-400 mt-0.5 font-medium truncate">
             Pipeline: {formatCurrency(stats.totalValue)}
@@ -960,7 +961,7 @@ export default function QuotationsPage() {
             <CheckCircle2 className="w-4 h-4 text-emerald-500" />
           </div>
           <div className="text-xl font-bold text-emerald-600 dark:text-emerald-400">
-            {stats.agreedCount}
+            <RollingNumber value={stats.agreedCount} />
           </div>
           <div className="text-[11px] text-emerald-700 dark:text-emerald-300 font-medium truncate">
             {formatCurrency(stats.agreedValue)} won
@@ -974,7 +975,7 @@ export default function QuotationsPage() {
             <Users className="w-4 h-4 text-indigo-500" />
           </div>
           <div className="text-xl font-bold text-surface-900 dark:text-white">
-            {stats.activeSendersCount || 1}
+            <RollingNumber value={stats.activeSendersCount || 1} />
           </div>
           <div className="text-[11px] text-surface-400 mt-0.5 font-medium truncate">
             {adminFilterData.isDeptAdmin ? 'Inside Dept' : 'Across Company'}
@@ -988,7 +989,7 @@ export default function QuotationsPage() {
             <MessageSquare className="w-4 h-4 text-brand-600 dark:text-brand-400" />
           </div>
           <div className="text-xl font-bold text-brand-700 dark:text-brand-300">
-            {stats.disagreedCount}
+            <RollingNumber value={stats.disagreedCount} />
           </div>
           <div className="text-[11px] text-brand-600 dark:text-brand-400 font-medium truncate">
             Ready for AI counter
@@ -1992,7 +1993,7 @@ export default function QuotationsPage() {
               <div className="space-y-0.5">
                 <span className="text-[10px] text-surface-400 uppercase font-bold tracking-wider">Net Commercial Value</span>
                 <div className="text-xl font-black font-mono text-purple-700 dark:text-purple-300">
-                  {formatCurrency(auditModalQuote.grand_total)}
+                  <RollingNumber value={formatCurrency(auditModalQuote.grand_total)} />
                 </div>
                 <div className="text-[10px] text-surface-500 italic font-serif">
                   {numberToIndianWords(auditModalQuote.grand_total)}

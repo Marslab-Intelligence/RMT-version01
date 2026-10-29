@@ -1,8 +1,9 @@
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Sparkles, X, ArrowRight, ArrowUp, ArrowDown, BrainCircuit, ChevronDown, Database, ThumbsUp, ThumbsDown, SquarePen, Link2 } from 'lucide-react';
+import { X, ArrowRight, ArrowUp, ArrowDown, BrainCircuit, ChevronDown, Database, ThumbsUp, ThumbsDown, SquarePen, Link2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import ActionCard from './common/ActionCard';
+import DotGlobe from './assistant/DotGlobe';
 
 /*
  * Ask RMT — the assistant chat window.
@@ -543,17 +544,20 @@ export default function AgentDrawer() {
     <>
       {/* Floating launcher */}
       {!open && (
-        <button type="button" onClick={show} className="ask-launcher" title="Open Ask RMT">
-          <span className="ask-launcher-dot"><i /></span>
-          <Sparkles className="w-4 h-4" />
-          <span>Ask RMT</span>
+        <button type="button" onClick={show} className="ask-dock" aria-label="Open Ask RMT">
+          <span className="ask-dock-label" aria-hidden="true">Ask RMT</span>
+          <span className="ask-dock-orb">
+            <DotGlobe points={340} radius={.3} />
+            <img className="ask-dock-logo ask-logo-light" src="/Marslab_RLogo_Alpha_BG.svg" alt="" /><img className="ask-dock-logo ask-logo-dark" src="/Marslab_RLogo_White.svg" alt="" />
+            <i className="ask-online" />
+          </span>
         </button>
       )}
 
       {open && (
         <section ref={winRef} className={`ask-window ${closing ? 'is-closing' : ''}`} role="dialog" aria-label="Ask RMT assistant">
           <header className="ask-head">
-            <span className="ask-avatar" aria-hidden="true"><SupportIcon /><i className="ask-online" /></span>
+            <span className="ask-avatar" aria-hidden="true"><DotGlobe points={240} orbit={false} radius={.44} /><img className="ask-dock-logo ask-logo-light" src="/Marslab_RLogo_Alpha_BG.svg" alt="" /><img className="ask-dock-logo ask-logo-dark" src="/Marslab_RLogo_White.svg" alt="" /><i className="ask-online" /></span>
             <div className="ask-who">
               <h2>Ask RMT</h2>
               <p className="ask-sub"><Drum text={thinking ? 'Thinking…' : 'Online · Self-learning assistant'} /></p>

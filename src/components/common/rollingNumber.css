@@ -1,0 +1,12 @@
+/* RollingNumber — digits on drums, the same roll as the subscription plan prices (see plans.css .sp-drum).
+   Colour, size and weight come from wherever the number sits; the drums only move. */
+.rn { display: inline-flex; align-items: baseline; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rn-wheels { display: inline-flex; align-items: baseline; }
+.rn-drum { display: inline-flex; flex-direction: column; height: 1.15em; overflow: hidden;
+  -webkit-mask: linear-gradient(transparent, #000 18%, #000 82%, transparent); mask: linear-gradient(transparent, #000 18%, #000 82%, transparent); }
+.rn-drum > span { display: flex; flex-direction: column; transition: transform .9s cubic-bezier(.34, 1.56, .64, 1); }
+.rn-drum i { display: block; height: 1em; padding: .075em 0; box-sizing: content-box; line-height: 1em; font-style: normal; text-align: center; }
+.rn-sep { white-space: pre; }
+@media (prefers-reduced-motion: reduce) {
+  .rn-drum > span { transition: none; }
+}

@@ -27,6 +27,7 @@ import {
   PhoneCall,
   Tag
 } from 'lucide-react';
+import RollingNumber from '../../components/common/RollingNumber';
 
 const getImmediateAction = (item) => {
   if (!item) return { text: 'Review Contract', subtext: 'Pending review', badgeClass: 'bg-slate-500/15 text-slate-600 dark:text-slate-400 border-slate-500/30', dotClass: 'bg-slate-400' };
@@ -240,7 +241,7 @@ export default function AdminDashboard() {
               <AlertTriangle className="w-4 h-4 text-[var(--danger)]" />
             </div>
             <div className="text-2xl font-black text-[var(--danger)]">
-              {overdueCount}
+              <RollingNumber value={overdueCount} />
             </div>
             <p className="text-[11px] text-[var(--text-muted)] mt-1 truncate">Expired accounts</p>
           </div>
@@ -257,7 +258,7 @@ export default function AdminDashboard() {
               <Clock className="w-4 h-4 text-[var(--warning)]" />
             </div>
             <div className="text-2xl font-black text-[var(--text-primary)]">
-              {dueTodayCount}
+              <RollingNumber value={dueTodayCount} />
             </div>
             <p className="text-[11px] text-[var(--text-muted)] mt-1 truncate">Expiring today</p>
           </div>
@@ -274,7 +275,7 @@ export default function AdminDashboard() {
               <CalendarClock className="w-4 h-4 text-[var(--info)]" />
             </div>
             <div className="text-2xl font-black text-[var(--text-primary)]">
-              {pendingFollowups}
+              <RollingNumber value={pendingFollowups} />
             </div>
             <p className="text-[11px] text-[var(--text-muted)] mt-1 truncate">Pending contact</p>
           </div>
@@ -291,7 +292,7 @@ export default function AdminDashboard() {
               <Send className="w-4 h-4 text-[var(--brand)]" />
             </div>
             <div className="text-2xl font-black text-[var(--text-primary)]">
-              {pendingApproval}
+              <RollingNumber value={pendingApproval} />
             </div>
             <p className="text-[11px] text-[var(--text-muted)] mt-1 truncate">Response awaited</p>
           </div>
@@ -308,7 +309,7 @@ export default function AdminDashboard() {
               <CheckCircle2 className="w-4 h-4 text-[var(--success)]" />
             </div>
             <div className="text-2xl font-black text-[var(--text-primary)]">
-              {quotesSent}
+              <RollingNumber value={quotesSent} />
             </div>
             <p className="text-[11px] text-[var(--text-muted)] mt-1 truncate">Invoiced / Quoted</p>
           </div>
@@ -325,7 +326,7 @@ export default function AdminDashboard() {
               Department Revenue
             </span>
             <div className="text-2xl font-black text-[var(--text-primary)] mt-1">
-              {formatCurrency(stats?.revenue || 0)}
+              <RollingNumber value={formatCurrency(stats?.revenue || 0)} />
             </div>
             <div className="text-xs text-[var(--text-muted)] mt-2">
               <span className="font-bold text-[var(--success)]">+{formatCurrency(stats?.profit || 0)}</span> gross margin
@@ -337,7 +338,7 @@ export default function AdminDashboard() {
               Renewal Conversion Rate
             </span>
             <div className="text-2xl font-black text-[var(--text-primary)] mt-1">
-              {stats?.conversionRate || 0}%
+              <RollingNumber value={`${stats?.conversionRate || 0}%`} />
             </div>
             <div className="text-xs text-[var(--text-muted)] mt-2">
               <span className="font-bold text-[var(--brand)]">{stats?.renewed || 0}</span> accounts completed
@@ -349,7 +350,7 @@ export default function AdminDashboard() {
               30-Day Expiry Horizon
             </span>
             <div className="text-2xl font-black text-[var(--text-primary)] mt-1">
-              {stats?.upcoming || 0}
+              <RollingNumber value={stats?.upcoming || 0} />
             </div>
             <div className="text-xs text-[var(--text-muted)] mt-2">
               Maturing within 30 days
@@ -361,7 +362,7 @@ export default function AdminDashboard() {
               Pipeline at Stake
             </span>
             <div className="text-2xl font-black text-[var(--text-primary)] mt-1">
-              {formatCurrency(stats?.expectedRevenue || 0)}
+              <RollingNumber value={formatCurrency(stats?.expectedRevenue || 0)} />
             </div>
             <div className="text-xs text-[var(--text-muted)] mt-2">
               Unclosed pipeline exposure

@@ -47,6 +47,7 @@ const escapeHtml = (value) => {
 
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import RollingNumber from '../components/common/RollingNumber';
 
 // Local self-hosted Leaflet loader (fixes D-22 runtime CDN dependency)
 const loadLeaflet = () => Promise.resolve(L);
@@ -1411,7 +1412,7 @@ function AdminVisitModule({ token, user }) {
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
               <div className="card p-6 border-t-2 border-brand-500">
                 <h3 className="text-surface-500 text-xs font-semibold uppercase tracking-wider mb-2">Total Visits Initiated</h3>
-                <p className="text-3xl font-black text-surface-900 dark:text-white">{metrics.summary.total}</p>
+                <p className="text-3xl font-black text-surface-900 dark:text-white"><RollingNumber value={metrics.summary.total} /></p>
                 <div className="flex items-center gap-1.5 mt-2 text-xs text-brand-650 font-medium">
                   <Activity className="w-3.5 h-3.5" /> Ongoing visits: {metrics.summary.ongoing}
                 </div>
@@ -1419,7 +1420,7 @@ function AdminVisitModule({ token, user }) {
 
               <div className="card p-6 border-t-2 border-emerald-500">
                 <h3 className="text-surface-500 text-xs font-semibold uppercase tracking-wider mb-2">Completed Visits</h3>
-                <p className="text-3xl font-black text-emerald-600 dark:text-emerald-400">{metrics.summary.success}</p>
+                <p className="text-3xl font-black text-emerald-600 dark:text-emerald-400"><RollingNumber value={metrics.summary.success} /></p>
                 <div className="flex items-center gap-1.5 mt-2 text-xs text-emerald-700 font-medium">
                   <CheckCircle className="w-3.5 h-3.5" /> Visits completed successfully
                 </div>
@@ -1427,7 +1428,7 @@ function AdminVisitModule({ token, user }) {
 
               <div className="card p-6 border-t-2 border-amber-500">
                 <h3 className="text-surface-500 text-xs font-semibold uppercase tracking-wider mb-2">Ongoing Visits</h3>
-                <p className="text-3xl font-black text-amber-600 dark:text-amber-400">{metrics.summary.ongoing}</p>
+                <p className="text-3xl font-black text-amber-600 dark:text-amber-400"><RollingNumber value={metrics.summary.ongoing} /></p>
                 <div className="flex items-center gap-1.5 mt-2 text-xs text-amber-700 font-medium">
                   <Clock className="w-3.5 h-3.5" /> Sessions currently active
                 </div>
@@ -1435,7 +1436,7 @@ function AdminVisitModule({ token, user }) {
 
               <div className="card p-6 border-t-2 border-purple-500">
                 <h3 className="text-surface-500 text-xs font-semibold uppercase tracking-wider mb-2">Active CST Tracking</h3>
-                <p className="text-3xl font-black text-purple-600 dark:text-purple-400">{activeVisits.length}</p>
+                <p className="text-3xl font-black text-purple-600 dark:text-purple-400"><RollingNumber value={activeVisits.length} /></p>
                 <div className="flex items-center gap-1.5 mt-2 text-xs text-purple-700 font-medium">
                   <Users className="w-3.5 h-3.5" /> Executives currently in field
                 </div>
@@ -1627,7 +1628,7 @@ function AdminVisitModule({ token, user }) {
           <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
             <div className="card p-6 border-t-2 border-emerald-500">
               <h3 className="text-surface-500 text-xs font-semibold uppercase tracking-wider mb-2">Total Sessions Logged</h3>
-              <p className="text-3xl font-black text-surface-900 dark:text-white">{loginLogs.length}</p>
+              <p className="text-3xl font-black text-surface-900 dark:text-white"><RollingNumber value={loginLogs.length} /></p>
               <div className="flex items-center gap-1.5 mt-2 text-xs text-emerald-600 font-medium">
                 <Globe className="w-3.5 h-3.5" /> Verified IP Geolocation logs
               </div>
@@ -1636,7 +1637,7 @@ function AdminVisitModule({ token, user }) {
             <div className="card p-6 border-t-2 border-blue-500">
               <h3 className="text-surface-500 text-xs font-semibold uppercase tracking-wider mb-2">Login Events</h3>
               <p className="text-3xl font-black text-blue-600 dark:text-blue-400">
-                {loginLogs.filter(l => l.action === 'login').length}
+                <RollingNumber value={loginLogs.filter(l => l.action === 'login').length} />
               </p>
               <div className="flex items-center gap-1.5 mt-2 text-xs text-blue-600 font-medium">
                 <LogIn className="w-3.5 h-3.5" /> Authenticated logins
@@ -1646,7 +1647,7 @@ function AdminVisitModule({ token, user }) {
             <div className="card p-6 border-t-2 border-amber-500">
               <h3 className="text-surface-500 text-xs font-semibold uppercase tracking-wider mb-2">Logout Events</h3>
               <p className="text-3xl font-black text-amber-600 dark:text-amber-400">
-                {loginLogs.filter(l => l.action === 'logout').length}
+                <RollingNumber value={loginLogs.filter(l => l.action === 'logout').length} />
               </p>
               <div className="flex items-center gap-1.5 mt-2 text-xs text-amber-600 font-medium">
                 <LogOut className="w-3.5 h-3.5" /> Closed session signouts
@@ -1656,7 +1657,7 @@ function AdminVisitModule({ token, user }) {
             <div className="card p-6 border-t-2 border-purple-500">
               <h3 className="text-surface-500 text-xs font-semibold uppercase tracking-wider mb-2">Distinct IP Cities</h3>
               <p className="text-3xl font-black text-purple-600 dark:text-purple-400">
-                {new Set(loginLogs.map(l => l.city).filter(Boolean)).size}
+                <RollingNumber value={new Set(loginLogs.map(l => l.city).filter(Boolean)).size} />
               </p>
               <div className="flex items-center gap-1.5 mt-2 text-xs text-purple-600 font-medium">
                 <MapPin className="w-3.5 h-3.5" /> Geographically mapped

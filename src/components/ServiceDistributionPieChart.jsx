@@ -4,6 +4,7 @@ import { scaleOrdinal } from '@visx/scale';
 import { Group } from '@visx/group';
 import { animated, useTransition, to } from '@react-spring/web';
 import { Maximize2 } from 'lucide-react';
+import RollingNumber from './common/RollingNumber';
 
 // Vibrant glassmorphic palette
 const CATEGORY_COLORS = [
@@ -313,7 +314,7 @@ export default function ServiceDistributionPieChart({
         {/* Center Pill Display - Compact HUD */}
         <div className="absolute text-center pointer-events-none flex flex-col items-center justify-center w-[90px] h-[90px] rounded-full bg-white/90 dark:bg-slate-900/90 border border-slate-200/80 dark:border-white/20 shadow-xl backdrop-blur-md p-1">
           <span className="text-xl font-mono font-black text-black dark:text-white leading-none">
-            {activeCount}
+            <RollingNumber value={activeCount} />
           </span>
           {!(selectedSubProduct || selectedService) && (
             <span className="text-[9px] text-slate-500 dark:text-slate-400 font-bold uppercase tracking-wider block mt-0.5">

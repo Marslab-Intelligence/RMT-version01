@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import { Send, Target, TrendingDown, ListChecks, Gauge } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { TierChip, PRIORITY, dueLabel } from './intelUi';
+import RollingNumber from '../common/RollingNumber';
 
 const inr = (n) => `₹${Math.round(Number(n) || 0).toLocaleString('en-IN')}`;
 const lakh = (n) => (n >= 1e7 ? `₹${(n / 1e7).toFixed(2)} Cr` : n >= 1e5 ? `₹${(n / 1e5).toFixed(1)} L` : inr(n));
@@ -26,7 +27,7 @@ export default function ExecutiveSummary({ base = '/renewals', canEdit = false, 
       </div>
 
       <div className="grid md:grid-cols-4 gap-3">
-        {[['Open value', ex.open, `${ex.openCount} contracts`], ['Due in 30 days', ex.dueIn30, `60d ${lakh(ex.dueIn60)} · 90d ${lakh(ex.dueIn90)}`], ['At high / critical risk', ex.atRisk, `${ex.atRiskPct}% of open value`], ['Already lapsed', ex.lapsed, `${ex.lapsedCount} contracts`]].map(([l, v, sub]) => <div key={l} className="card p-3"><div className="text-xl font-extrabold text-slate-900 dark:text-white">{lakh(v)}</div><div className="text-xs text-slate-500">{l}</div><div className="text-[11px] text-slate-400 mt-0.5">{sub}</div></div>)}
+        {[['Open value', ex.open, `${ex.openCount} contracts`], ['Due in 30 days', ex.dueIn30, `60d ${lakh(ex.dueIn60)} · 90d ${lakh(ex.dueIn90)}`], ['At high / critical risk', ex.atRisk, `${ex.atRiskPct}% of open value`], ['Already lapsed', ex.lapsed, `${ex.lapsedCount} contracts`]].map(([l, v, sub]) => <div key={l} className="card p-3"><div className="text-xl font-extrabold text-slate-900 dark:text-white"><RollingNumber value={lakh(v)} /></div><div className="text-xs text-slate-500">{l}</div><div className="text-[11px] text-slate-400 mt-0.5">{sub}</div></div>)}
       </div>
 
       <div className="grid lg:grid-cols-2 gap-4">
