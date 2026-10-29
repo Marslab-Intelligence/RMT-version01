@@ -1,9 +1,11 @@
 // Natural-language analytics: understands a question, answers it from RMT's own data (never from a model's memory),
 // shows its evidence, respects what the asker may see, and suggests sensible follow-ups.
 import db from '../../db.js';
-import { buildScopeClause } from '../../utils/scope.js';
+import { buildScopeClause, isAdminLike } from '../../utils/scope.js';
 import { parseNaturalTimeRange } from '../../agent/timeParser.js';
 import { marginOf, pct, round } from '../renewalIntel/financeIntel.js';
+import { createDot, setDotStatus } from '../../agent/dotEngine.js';
+import { TOOLS } from '../../agent/tools/registry.js';
 
 const inr = (n) => `₹${Math.round(Number(n) || 0).toLocaleString('en-IN')}`;
 const lakh = (n) => (n >= 1e7 ? `₹${(n / 1e7).toFixed(2)} crore` : n >= 1e5 ? `₹${(n / 1e5).toFixed(1)} lakh` : inr(n));
@@ -39,6 +41,12 @@ export const INTENTS = [
   { key: 'top_n', pats: [/\btop \d+\b/, /\btop (clients?|customers?|services?|vendors?|products?)\b/, /\b(biggest|largest|highest|most valuable)\b/, /\bbest\b.*\b(client|customer|service|vendor)\b/], w: 3 },
   { key: 'client_summary', pats: [/\btell me about\b/, /\babout\b.*\b(client|customer)\b/, /\bsummary (of|for)\b/, /\boverview (of|for)\b/, /\bhow is\b.*\bdoing\b/], w: 2, needsClient: true },
   { key: 'count_value', pats: [/\bhow many\b/, /\bnumber of\b/, /\bcount\b/, /\btotal (value|renewals|contracts|revenue)\b/], w: 1 },
+  { key: 'approve_step', pats: [/\bapprove\b.*\bstep\b/i], w: 5 },
+  { key: 'reject_step', pats: [/\b(reject|deny)\b.*\bstep\b/i], w: 5 },
+  { key: 'pending_approvals', pats: [/\bpending approvals?\b/i, /\bneeds? my approval\b/i, /\bapproval queue\b/i, /\bwaiting for (my )?approval\b/i, /\bthings waiting for me\b/i, /\bwhat (do you want me|should i) approve\b/i], w: 4 },
+  { key: 'dot_control', pats: [/\b(pause|resume|cancel|delete)\b.*\b(dot|goal)\b/i, /\bstop watching\b.*\b(dot|goal)?\b/i], w: 4 },
+  { key: 'list_dots', pats: [/\bwhat dots\b/i, /\bmy dots\b/i, /\blist (my )?dots\b/i, /\bshow (my )?(dots|goals)\b/i, /\bwhat (goals|things) (am i|are you) (watching|tracking)\b/i, /\bwhat are you (watching|monitoring|tracking) for me\b/i], w: 4 },
+  { key: 'create_dot', pats: [/\bkeep (a |an )?eye on\b/i, /\bwatch\b/i, /\bcreate (a |new )?(dot|goal)\b/i, /\bset (a |new )?(standing )?goal\b/i, /\bmonitor\b/i, /\balert me (if|when)\b/i, /\bnotify me (if|when)\b/i, /\blet me know (if|when)\b/i, /\bkeep (me |us )?posted (on|about)\b/i], w: 4 },
 ];
 
 export function scoreIntents(q) {
@@ -110,9 +118,15 @@ const FOLLOW = {
   helpdesk_integrations: ['How do I configure email automation?', 'What should I do today?'],
   system_health_diagnosis: ['Which renewals are at high risk?', 'What anomalies are open?', 'What should I do today?'],
   help: ['Which renewals are at high risk?', 'How much revenue is at risk?', 'What should I do today?', 'What is due in the next 30 days?'],
+  create_dot: ['What dots do I have?', 'What needs my approval?', 'Which renewals are at high risk?'],
+  list_dots: ['What needs my approval?', 'Pause the dot I created', 'Which renewals are at high risk?'],
+  dot_control: ['What dots do I have?', 'What needs my approval?'],
+  pending_approvals: ['Approve step 1', 'Reject step 1', 'What dots do I have?'],
+  approve_step: ['What needs my approval?', 'What dots do I have?'],
+  reject_step: ['What needs my approval?', 'What dots do I have?'],
 };
 
-const HELP = ['Which renewals are at high risk?', 'How much revenue is at risk?', 'What is due in the next 30 days?', 'What should I do today?', 'Any anomalies I should look at?', 'Which renewals have lapsed?', 'Why is Acme at risk?', 'How do I create a quotation?', 'How does email automation work?', 'Analyze system health'];
+const HELP = ['Which renewals are at high risk?', 'How much revenue is at risk?', 'What is due in the next 30 days?', 'What should I do today?', 'Any anomalies I should look at?', 'Which renewals have lapsed?', 'Why is Acme at risk?', 'How do I create a quotation?', 'How does email automation work?', 'Analyze system health', 'Watch overdue payments above ₹5 lakh', 'What needs my approval?'];
 
 function generateThinkingSteps(intent, q, client, rowsCount = null) {
   const t0 = Date.now();
@@ -452,7 +466,7 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
       }
 
       case 'help': {
-        result = out('help', 'I am your intelligent Ask RMT assistant & helpdesk. I answer questions directly from your renewal data — risk, due dates, actions, lapsed contracts, margins and payments — and guide you step-by-step through any RMT feature (quotations, automated emails, CSV imports, security, and restores).', { 
+        result = out('help', 'I am your intelligent Ask RMT assistant & helpdesk. I answer questions directly from your renewal data — risk, due dates, actions, lapsed contracts, margins and payments — guide you step-by-step through any RMT feature, and act as your standing agent: tell me to "watch overdue payments above ₹5 lakh" and I will keep checking and proposing actions for your approval.', {
           follow: HELP.slice(0, 6), 
           context: nextCtx,
           thinking: generateThinkingSteps('help', q, client)
@@ -888,10 +902,97 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
         break;
       }
 
+      case 'create_dot': {
+        const title = q.length > 60 ? `${q.slice(0, 57)}...` : q;
+        const { dot, understood } = await createDot(user.tenantId, user.id, title, q);
+        const note = understood
+          ? "I'll keep checking this and propose actions for your approval — I will never send or delete anything on my own."
+          : 'I saved this as a standing goal, but could not find a specific number to watch for in that sentence, so it will stay visible without acting on its own yet. Try a form like "keep renewal rate above 90%" or "watch overdue payments above ₹5 lakh".';
+        result = out('create_dot', `Created a new Dot: "${dot.title}". ${note}`, {
+          context: nextCtx,
+          extra: { dot: { id: dot.id, title: dot.title, status: dot.status, authorityLevel: dot.authority_level, understood } },
+          thinking: generateThinkingSteps('create_dot', q, client)
+        });
+        break;
+      }
+
+      case 'list_dots': {
+        const { rows } = await db.query('SELECT id, title, status, authority_level, last_heartbeat_at, created_at FROM agent_dots WHERE tenant_id = $1 AND created_by = $2 ORDER BY created_at DESC LIMIT 20', [user.tenantId, user.id]);
+        if (!rows.length) {
+          result = out('list_dots', 'You have not created any Dots (standing goals) yet. Try something like "watch overdue payments above ₹5 lakh" and I will keep an eye on it for you.', { context: nextCtx });
+        } else {
+          result = out('list_dots', `You have ${rows.length} Dot${rows.length === 1 ? '' : 's'}.`, {
+            table: { columns: ['Title', 'Status', 'Authority', 'Last check'], rows: rows.map(d => [d.title, d.status, d.authority_level, d.last_heartbeat_at ? d10(d.last_heartbeat_at) : 'not yet']) },
+            context: nextCtx,
+            extra: { dots: rows },
+            thinking: generateThinkingSteps('list_dots', q, client, rows.length)
+          });
+        }
+        break;
+      }
+
+      case 'dot_control': {
+        const m = q.match(/\b(pause|resume|cancel|delete|stop)\b[^a-z0-9]*(?:watching\s+)?(?:the\s+)?(?:dot|goal)?\s*(?:called|named|titled)?\s*["']?([^"'.?!]*)/i);
+        const action = (m?.[1] || '').toLowerCase();
+        const target = (m?.[2] || '').replace(/\b(dot|goal)s?\b\s*$/i, '').trim();
+        const statusMap = { pause: 'paused', stop: 'paused', resume: 'active', cancel: 'cancelled', delete: 'cancelled' };
+        const status = statusMap[action];
+        if (!status) { result = out('dot_control', 'Tell me which dot to pause, resume, or cancel — e.g. "pause the overdue payments dot".', { context: nextCtx }); break; }
+        const { rows } = await db.query('SELECT * FROM agent_dots WHERE tenant_id = $1 AND created_by = $2 AND status != $3', [user.tenantId, user.id, status]);
+        const match = target ? rows.find(d => norm(d.title).includes(norm(target)) || norm(target).includes(norm(d.title))) : (rows.length === 1 ? rows[0] : null);
+        if (!match) {
+          result = out('dot_control', target ? `I could not find a dot matching "${target}". Try "What dots do I have?" to see exact titles.` : 'Which dot do you mean? Try "What dots do I have?" to see titles, then say e.g. "pause the <title> dot".', { context: nextCtx });
+          break;
+        }
+        const updated = await setDotStatus(user.tenantId, match.id, user.id, status);
+        result = out('dot_control', `"${updated.title}" is now ${updated.status}.`, { context: nextCtx, extra: { dot: updated } });
+        break;
+      }
+
+      case 'pending_approvals': {
+        const { rows } = await db.query(`SELECT * FROM agent_dot_steps WHERE tenant_id = $1 AND status = 'pending' ORDER BY requested_at DESC LIMIT 20`, [user.tenantId]);
+        if (!rows.length) {
+          result = out('pending_approvals', 'Nothing is waiting on your approval right now.', { context: nextCtx });
+        } else {
+          result = out('pending_approvals', `${rows.length} item${rows.length === 1 ? '' : 's'} waiting for your approval.`, {
+            table: { columns: ['Step', 'Tool', 'Risk', 'Why'], rows: rows.map(s => [s.id, s.tool, s.risk, s.explanation || '—']) },
+            context: nextCtx,
+            extra: { pendingSteps: rows },
+            thinking: generateThinkingSteps('pending_approvals', q, client, rows.length)
+          });
+        }
+        break;
+      }
+
+      case 'approve_step':
+      case 'reject_step': {
+        const id = parseInt((q.match(/\bstep\s*#?(\d+)\b/i) || [])[1], 10);
+        if (!Number.isFinite(id)) { result = out(intent, `Tell me which step to ${intent === 'approve_step' ? 'approve' : 'reject'} by its number, e.g. "${intent === 'approve_step' ? 'approve' : 'reject'} step 12" — see "What needs my approval?" for the list.`, { context: nextCtx }); break; }
+        const { rows: [step] } = await db.query('SELECT * FROM agent_dot_steps WHERE id = $1 AND tenant_id = $2', [id, user.tenantId]);
+        if (!step) { result = out(intent, `No pending step with id ${id}.`, { context: nextCtx }); break; }
+        if (step.status !== 'pending') { result = out(intent, `Step ${id} was already ${step.status}.`, { context: nextCtx }); break; }
+        if (intent === 'reject_step') {
+          await db.query(`UPDATE agent_dot_steps SET status = 'rejected', decided_by = $2, decided_at = NOW() WHERE id = $1`, [step.id, user.id]);
+          result = out(intent, `Rejected step ${id}.`, { context: nextCtx });
+          break;
+        }
+        const tool = TOOLS[step.tool];
+        if (!tool) { result = out(intent, 'That tool no longer exists.', { context: nextCtx }); break; }
+        if (tool.risk === 'external_send' && !isAdminLike(user.role)) { result = out(intent, 'Only an admin can approve sending something to a client.', { context: nextCtx }); break; }
+        const toolResult = await tool.run(step.args, { user, tenant, db });
+        await db.query(`UPDATE agent_dot_steps SET status = 'done', result = $2, decided_by = $3, decided_at = NOW() WHERE id = $1`, [step.id, JSON.stringify(toolResult), user.id]);
+        if (toolResult?.entityTable && toolResult.ok) {
+          await db.query(`INSERT INTO agent_write_log (tenant_id, dot_id, step_id, user_id, tool, entity_table, entity_id, before_data, after_data) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+            [user.tenantId, step.dot_id, step.id, user.id, step.tool, toolResult.entityTable, String(toolResult.entityId), JSON.stringify(toolResult.before), JSON.stringify(toolResult.after)]);
+        }
+        result = out(intent, `Approved. ${step.tool} ran successfully.`, { context: nextCtx, extra: { result: toolResult } });
+        break;
+      }
+
       default: {
-        result = { 
-          handled: false, 
-          intent: 'none', 
+        result = {
+          handled: false,
+          intent: 'none',
           answer: 'I am not sure how to answer that yet. Try asking about renewals risk, due dates, actions, or ask helpdesk questions like “How do I create a quotation?”', 
           followUps: HELP.slice(0, 4),
           thinking: generateThinkingSteps('none', q, client, 0)
