@@ -1,7 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { confirmDialog } from '../components/ConfirmHost';
-import { paletteAt } from '../components/infra/infraColors';
-import AppSelect from '../components/AppSelect';
 import { createPortal } from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -16,7 +14,6 @@ import {
   Crown,
   Search,
   Filter,
-  MoreVertical,
   Edit2,
   Trash2,
   Power,
@@ -25,15 +22,11 @@ import {
   ExternalLink,
   Sparkles,
   Lock,
-  Mail,
-  Layers,
   LayoutGrid,
   List,
   Loader2,
   X,
-  RefreshCw,
   KeyRound,
-  Shield,
   Briefcase,
   ArrowRight,
   Plus,
@@ -44,6 +37,8 @@ import NotificationBell from '../components/common/NotificationBell';
 import EmptyState from '../components/common/EmptyState';
 import ViewState from '../components/common/ViewState';
 import RollingNumber from '../components/common/RollingNumber';
+import MemberSetupDialog from '../components/memberSetup/MemberSetupDialog';
+import '../components/memberSetup/userAccess.css';
 
 function getInitials(name = '') {
   return name
@@ -87,36 +82,6 @@ const ROLE_METRICS = {
     desc: 'Read-only view of renewal facts (no commercials) for the departments you choose.'
   }
 };
-
-/** Checkbox list of departments, coloured exactly as the Infra Manager will see them. */
-function InfraDeptPicker({ departments, value, onChange }) {
-  const sorted = [...departments].filter((d) => d.is_active !== false).sort((a, b) => a.id - b.id);
-  const toggle = (id) => onChange(value.includes(id) ? value.filter((v) => v !== id) : [...value, id]);
-  return (
-    <div className="p-3 rounded-xl bg-sky-500/5 border border-sky-500/25">
-      <div className="flex items-center justify-between mb-2">
-        <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Departments the Infra Manager can see <span className="text-red-500">*</span></label>
-        <button type="button" onClick={() => onChange(value.length === sorted.length ? [] : sorted.map((d) => d.id))} className="text-[11px] font-semibold text-sky-600 hover:underline cursor-pointer">
-          {value.length === sorted.length ? 'Clear all' : 'Select all'}
-        </button>
-      </div>
-      <div className="grid sm:grid-cols-2 gap-2">
-        {sorted.map((d, i) => {
-          const c = paletteAt(i);
-          const on = value.includes(d.id);
-          return (
-            <label key={d.id} className="flex items-center gap-2.5 px-3 py-2 rounded-lg border text-xs font-semibold cursor-pointer transition" style={on ? { background: c.soft, borderColor: c.border } : { borderColor: 'rgba(148,163,184,0.35)' }}>
-              <input type="checkbox" className="w-4 h-4" style={{ accentColor: c.solid }} checked={on} onChange={() => toggle(d.id)} />
-              <span className="w-2.5 h-2.5 rounded-full" style={{ background: c.solid }} />
-              <span className="text-slate-800 dark:text-slate-200 truncate">{d.name}</span>
-            </label>
-          );
-        })}
-      </div>
-      <p className="text-[10px] text-slate-500 mt-2">Read-only. They see RMT-ID, client, renewal date, quantity, service, vendor and status — never values, profit or pricing. One Infra Manager per organization.</p>
-    </div>
-  );
-}
 
 export default function UserManagement() {
   const navigate = useNavigate();
@@ -280,8 +245,18 @@ export default function UserManagement() {
   }, [users, roleFilter, statusFilter, searchQuery]);
 
   // Add user handler
+  const pendingCredentials = React.useRef(null);
+  const finishAddUser = () => {
+    setAddUserOpen(false);
+    setUserForm({ full_name: '', email: '', role: 'user', department_id: '', temp_password: '' });
+    setInfraDepts([]);
+    const c = pendingCredentials.current;
+    pendingCredentials.current = null;
+    if (c) setCredentialsModal({ open: true, user: { full_name: c.full_name, email: c.email }, tempPassword: c.tempPassword, isReset: false });
+  };
+
   const handleAddUser = async (e) => {
-    e.preventDefault();
+    e?.preventDefault?.();
     if (!userForm.full_name.trim() || !userForm.email.trim()) {
       toast.error('Name and email are required');
       return;
@@ -338,19 +313,11 @@ export default function UserManagement() {
       }
 
       toast.success(`User "${data.full_name}" registered successfully`);
-      setAddUserOpen(false);
-      setUserForm({ full_name: '', email: '', role: 'user', department_id: '', temp_password: '' });
       fetchUsers();
       fetchPlanQuota();
-
-      if (data.tempPassword) {
-        setCredentialsModal({
-          open: true,
-          user: { full_name: data.full_name, email: data.email },
-          tempPassword: data.tempPassword,
-          isReset: false,
-        });
-      }
+      // the dialog plays its ✓ first; the credentials open when it closes (finishAddUser)
+      pendingCredentials.current = data.tempPassword ? { full_name: data.full_name, email: data.email, tempPassword: data.tempPassword } : null;
+      return true;
     } catch {
       toast.error('Network error creating user');
     } finally {
@@ -484,7 +451,7 @@ export default function UserManagement() {
 
   // Edit user handler
   const handleEditUser = async (e) => {
-    e.preventDefault();
+    e?.preventDefault?.();
     if (!editUser) return;
     setSubmittingEdit(true);
     try {
@@ -505,8 +472,8 @@ export default function UserManagement() {
         return;
       }
       toast.success(`User updated successfully`);
-      setEditUser(null);
       fetchUsers();
+      return true;
     } catch {
       toast.error('Network error updating user');
     } finally {
@@ -568,261 +535,104 @@ export default function UserManagement() {
     }
   };
 
+  const ROLE_TONE = { super_admin: '#a855f7', ceo: '#6366f1', dept_admin: '#d97706', user: '#059669', infra_manager: '#0284c7' };
+  const ROLE_CARDS = [
+    { id: 'super_admin', label: 'Super Admin', note: 'Lead & owner · max 1' },
+    { id: 'ceo', label: 'CEO / Executive', note: 'Executive suite · max 1' },
+    { id: 'dept_admin', label: 'Department Admins', note: 'Divisional leadership' },
+    { id: 'user', label: 'Team Users', note: 'Service line handlers' },
+    { id: 'infra_manager', label: 'Infra Managers', note: 'Read-only observer · max 1' },
+  ];
+  const openEdit = (u) => {
+    setEditUser(u);
+    setEditForm({ full_name: u.full_name || '', role: u.role || 'user', department_id: u.department_id ? String(u.department_id) : '' });
+  };
+  const deptLabel = (u) => (u.role === 'infra_manager'
+    ? (u.infra_department_ids?.length ? `${u.infra_department_ids.length} department${u.infra_department_ids.length === 1 ? '' : 's'}` : 'None chosen')
+    : (u.department_name || (u.role === 'ceo' ? 'Whole organization' : 'Organization core')));
+  const seatsUsed = planQuota ? Math.max(users.length, planQuota.usage.users) : 0;
+  const seatsFull = planQuota && !planQuota.canAddUser;
+
   return (
-    <div className="min-h-screen bg-slate-50/70 dark:bg-slate-950 text-slate-900 dark:text-slate-100 p-4 sm:p-6 lg:p-8 space-y-6 text-left">
-      {/* ── 1. Top Executive Plan & Seat Capacity Banner ── */}
-      <div className="bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl border border-slate-200/80 dark:border-white/10 rounded-3xl p-6 shadow-xl space-y-5">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-          <div className="space-y-1.5 max-w-2xl">
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-indigo-500/10 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30">
-                <Crown className="w-3 h-3 text-indigo-500" />
-                {planQuota?.plan?.displayName || 'Active'} Tier Organization
-              </span>
-              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" /> Multi-Role Access Control
-              </span>
-            </div>
-
-            <h1 className="text-2xl sm:text-3xl font-black text-slate-950 dark:text-white tracking-tight leading-tight flex items-center gap-3">
-              User & Access Matrix
-            </h1>
-
-            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-              Supervise credentialed members across all operational roles, enforce plan-governed seat limits, and delegate departmental authorizations.
+    <div className="ua">
+      {/* ── 1. Hero: title, seats and the add button, then the role cards (they filter the roster) ── */}
+      <section className="ua-hero">
+        <div className="ua-top">
+          <div>
+            <p className="ua-kicker">
+              <Crown />{planQuota?.plan?.displayName || 'Active'} plan
+              <span><ShieldCheck />Multi-role access control</span>
             </p>
+            <h1>User &amp; Access Matrix</h1>
+            <p className="ua-sub">Supervise members across every role, keep within your plan’s seats, and choose which departments each person works in.</p>
           </div>
-
-          {/* Action Toolbar & Plan Meter */}
-          <div className="flex flex-wrap items-center gap-3">
-            {/* Live Seat Quota Meter */}
+          <div className="ua-actions">
             {planQuota && (
-              <div className="flex items-center gap-2 bg-slate-100/80 dark:bg-slate-800/60 p-2 rounded-2xl border border-slate-200/70 dark:border-white/10 text-xs">
-                <div className="px-3 py-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/60 dark:border-white/10 flex items-center gap-2 shadow-xs">
-                  <Users className="w-4 h-4 text-indigo-500" />
-                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Team Users:</span>
-                  <span className="font-black text-slate-900 dark:text-white">
-                    {Math.max(users.length, planQuota.usage.users)} / {planQuota.isUnlimitedUsers ? '∞' : planQuota.plan.maxUsers}
-                  </span>
-                  {!planQuota.isUnlimitedUsers && (
-                    <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold bg-emerald-500/10 px-1.5 py-0.5 rounded-md">
-                      {Math.max(0, (planQuota.plan.maxUsers || 10) - Math.max(users.length, planQuota.usage.users))} free
-                    </span>
-                  )}
-                </div>
-
-                <Link
-                  to="/billing"
-                  className="px-2.5 py-1 text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 flex items-center gap-1 hover:underline"
-                >
-                  <span>Expand Seats</span>
-                  <ExternalLink className="w-3 h-3" />
-                </Link>
+              <div className="ua-seats">
+                <Users />
+                <span>Seats <b>{seatsUsed} / {planQuota.isUnlimitedUsers ? '∞' : planQuota.plan.maxUsers}</b></span>
+                {!planQuota.isUnlimitedUsers && <span className="ua-free">{Math.max(0, (planQuota.plan.maxUsers || 10) - seatsUsed)} free</span>}
+                <Link to="/billing">Expand<ExternalLink /></Link>
               </div>
             )}
-
             {isSuperAdmin && (
-              <>
-                <button
-                  onClick={() => {
-                    if (planQuota && !planQuota.canAddUser) {
-                      toast.error(`Team seat limit (${planQuota.plan.maxUsers}) reached. Please upgrade to add more users.`);
-                      return;
-                    }
-                    setUserForm({ full_name: '', email: '', role: 'user', department_id: '' });
-                    setAddUserOpen(true);
-                  }}
-                  className={`h-10 flex items-center gap-2 px-5 text-xs font-bold rounded-2xl shadow-lg transition-all ${
-                    planQuota && !planQuota.canAddUser
-                      ? 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed'
-                      : 'bg-indigo-600 hover:bg-indigo-500 text-white shadow-indigo-500/25 hover:shadow-indigo-500/35 hover:scale-[1.02] active:scale-[0.98]'
-                  }`}
-                >
-                  <UserPlus className="w-4 h-4" />
-                  <span>Add Team Member</span>
-                </button>
-              </>
+              <button
+                type="button"
+                className="ua-go"
+                disabled={seatsFull}
+                title={seatsFull ? `Team seat limit (${planQuota.plan.maxUsers}) reached` : 'Add a team member'}
+                onClick={() => {
+                  if (seatsFull) { toast.error(`Team seat limit (${planQuota.plan.maxUsers}) reached. Please upgrade to add more users.`); return; }
+                  setUserForm({ full_name: '', email: '', role: 'user', department_id: '' });
+                  setAddUserOpen(true);
+                }}
+              >
+                <UserPlus /><span>Add team member</span><ArrowRight className="ua-arrow" />
+              </button>
             )}
-
             <NotificationBell />
           </div>
         </div>
 
-        {/* ── 2. Role Architecture Matrix Cards ── */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4 pt-5 border-t border-slate-200/60 dark:border-white/10">
-          {/* Super Admin Tier */}
-          <div
-            onClick={() => setRoleFilter(roleFilter === 'super_admin' ? 'all' : 'super_admin')}
-            className={`p-4 rounded-2xl border transition-all cursor-pointer ${
-              roleFilter === 'super_admin'
-                ? 'bg-purple-500/10 border-purple-500/50 shadow-md ring-2 ring-purple-500/30'
-                : 'bg-slate-50/70 dark:bg-slate-800/40 border-slate-200/70 dark:border-white/10 hover:border-purple-500/30'
-            }`}
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-black uppercase tracking-wider text-purple-700 dark:text-purple-300">
-                Super Admin
-              </span>
-              <div className="p-2 rounded-xl bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20">
-                <Crown className="w-4 h-4" />
-              </div>
-            </div>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-2xl font-black text-slate-900 dark:text-white">
-                <RollingNumber value={roleCounts.super_admin} />
-              </span>
-              <span className="text-[11px] text-slate-400 font-medium">Lead & Owner (Max 1)</span>
-            </div>
-          </div>
-
-          {/* CEO / Executive Tier */}
-          <div
-            onClick={() => setRoleFilter(roleFilter === 'ceo' ? 'all' : 'ceo')}
-            className={`p-4 rounded-2xl border transition-all cursor-pointer ${
-              roleFilter === 'ceo'
-                ? 'bg-indigo-500/10 border-indigo-500/50 shadow-md ring-2 ring-indigo-500/30'
-                : 'bg-slate-50/70 dark:bg-slate-800/40 border-slate-200/70 dark:border-white/10 hover:border-indigo-500/30'
-            }`}
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-black uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
-                CEO / Executive
-              </span>
-              <div className="p-2 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
-                <Briefcase className="w-4 h-4" />
-              </div>
-            </div>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-2xl font-black text-slate-900 dark:text-white">
-                <RollingNumber value={roleCounts.ceo} />
-              </span>
-              <span className="text-[11px] text-slate-400 font-medium">Executive Suite (Max 1)</span>
-            </div>
-          </div>
-
-          {/* Department Admin Tier */}
-          <div
-            onClick={() => setRoleFilter(roleFilter === 'dept_admin' ? 'all' : 'dept_admin')}
-            className={`p-4 rounded-2xl border transition-all cursor-pointer ${
-              roleFilter === 'dept_admin'
-                ? 'bg-amber-500/10 border-amber-500/50 shadow-md ring-2 ring-amber-500/30'
-                : 'bg-slate-50/70 dark:bg-slate-800/40 border-slate-200/70 dark:border-white/10 hover:border-amber-500/30'
-            }`}
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-black uppercase tracking-wider text-amber-700 dark:text-amber-300">
-                Department Admins
-              </span>
-              <div className="p-2 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
-                <Building2 className="w-4 h-4" />
-              </div>
-            </div>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-2xl font-black text-slate-900 dark:text-white">
-                <RollingNumber value={roleCounts.dept_admin} />
-              </span>
-              <span className="text-[11px] text-slate-400">Divisional Leadership</span>
-            </div>
-          </div>
-
-          {/* Team User Tier */}
-          <div
-            onClick={() => setRoleFilter(roleFilter === 'user' ? 'all' : 'user')}
-            className={`p-4 rounded-2xl border transition-all cursor-pointer ${
-              roleFilter === 'user'
-                ? 'bg-emerald-500/10 border-emerald-500/50 shadow-md ring-2 ring-emerald-500/30'
-                : 'bg-slate-50/70 dark:bg-slate-800/40 border-slate-200/70 dark:border-white/10 hover:border-emerald-500/30'
-            }`}
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
-                Team Users / Specialists
-              </span>
-              <div className="p-2 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-                <User className="w-4 h-4" />
-              </div>
-            </div>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-2xl font-black text-slate-900 dark:text-white">
-                <RollingNumber value={roleCounts.user} />
-              </span>
-              <span className="text-[11px] text-slate-400">Service Line Handlers</span>
-            </div>
-          </div>
-
-          {/* Infrastructure Manager Tier */}
-          <div
-            onClick={() => setRoleFilter(roleFilter === 'infra_manager' ? 'all' : 'infra_manager')}
-            className={`p-4 rounded-2xl border transition-all cursor-pointer ${
-              roleFilter === 'infra_manager'
-                ? 'bg-sky-500/10 border-sky-500/50 shadow-md ring-2 ring-sky-500/30'
-                : 'bg-slate-50/70 dark:bg-slate-800/40 border-slate-200/70 dark:border-white/10 hover:border-sky-500/30'
-            }`}
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-black uppercase tracking-wider text-sky-700 dark:text-sky-300">
-                Infra Managers
-              </span>
-              <div className="p-2 rounded-xl bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20">
-                <Eye className="w-4 h-4" />
-              </div>
-            </div>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-2xl font-black text-slate-900 dark:text-white">
-                <RollingNumber value={roleCounts.infra_manager} />
-              </span>
-              <span className="text-[11px] text-slate-400">Technical Observer (Max 1)</span>
-            </div>
-          </div>
+        <div className="ua-roles" role="group" aria-label="Filter by role">
+          {ROLE_CARDS.map(rc => {
+            const Icon = (ROLE_METRICS[rc.id] || ROLE_METRICS.user).icon, on = roleFilter === rc.id;
+            return (
+              <button key={rc.id} type="button" className="ua-role" aria-pressed={on} style={{ '--ua-role': ROLE_TONE[rc.id] }} onClick={() => setRoleFilter(on ? 'all' : rc.id)}>
+                <span className="ms-ico"><Icon /></span>
+                <span className="ua-role-t"><b>{rc.label}</b><small>{rc.note}</small></span>
+                <span className="ua-role-n"><RollingNumber value={roleCounts[rc.id]} /></span>
+                <i className="ms-tick"><Check /></i>
+              </button>
+            );
+          })}
         </div>
-      </div>
+      </section>
 
-      {/* ── 2.5 Setup Notice when No Departments Exist ── */}
+      {/* ── 2. Notice when no departments exist ── */}
       {!loading && departments.length === 0 && (
-        <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
-          <div className="flex items-center gap-3.5">
-            <div className="p-2.5 rounded-xl bg-amber-500/20 text-amber-600 dark:text-amber-400 shrink-0">
-              <Building2 className="w-5 h-5" />
-            </div>
+        <div className="ua-notice">
+          <div>
+            <Building2 />
             <div>
-              <h4 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <span>Organization Setup: No Departments Created Yet</span>
-              </h4>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
-                Team Users and Department Admins must be assigned to an operational department. Please create your organization's departments first.
-              </p>
+              <h4>No departments yet</h4>
+              <p>Team users and department admins belong to a department. Create your organization’s departments first.</p>
             </div>
           </div>
-          <button
-            onClick={() => {
-              setDeptName('');
-              setAddDeptOpen(true);
-            }}
-            className="shrink-0 flex items-center justify-center gap-2 px-4 py-2 text-xs font-bold rounded-xl bg-amber-500 hover:bg-amber-600 text-white shadow-md shadow-amber-500/20 transition cursor-pointer"
-          >
-            <Building2 className="w-4 h-4" />
-            <span>Create Department</span>
-            <Plus className="w-3.5 h-3.5" />
+          <button type="button" className="ms-btn" style={{ padding: '0 14px' }} onClick={() => { setDeptName(''); setAddDeptOpen(true); }}>
+            <Plus />Create department
           </button>
         </div>
       )}
 
-      {/* ── 3. Search & Control Bar ── */}
-      <div className="bg-white/70 dark:bg-slate-900/70 backdrop-blur-xl border border-slate-200/80 dark:border-white/10 rounded-2xl p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={e => setSearchQuery(e.target.value)}
-            placeholder="Search by user name, email, department..."
-            className="w-full pl-10 pr-4 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-white/10 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-          />
-        </div>
-
-        <div className="flex items-center gap-2.5 flex-wrap">
-          {/* Role Filter Pills */}
-          <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200/70 dark:border-white/5 text-xs">
+      {/* ── 3. Search, role pills and view switch ── */}
+      <div className="ua-bar">
+        <label className="ua-search">
+          <Search />
+          <input type="text" value={searchQuery} onChange={e => setSearchQuery(e.target.value)} placeholder="Search by name, email or department…" aria-label="Search members" />
+        </label>
+        <div className="ua-right">
+          <div className="ua-seg" role="group" aria-label="Role">
             {[
               { id: 'all', label: `All (${roleCounts.all})` },
               { id: 'super_admin', label: `Super Admin (${roleCounts.super_admin})` },
@@ -831,324 +641,106 @@ export default function UserManagement() {
               { id: 'user', label: `User (${roleCounts.user})` },
               { id: 'infra_manager', label: `Infra Manager (${roleCounts.infra_manager})` },
             ].map(r => (
-              <button
-                key={r.id}
-                onClick={() => setRoleFilter(r.id)}
-                className={`px-3 py-1 rounded-lg font-bold transition-all ${
-                  roleFilter === r.id
-                    ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
-                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900'
-                }`}
-              >
-                {r.label}
-              </button>
+              <button key={r.id} type="button" aria-pressed={roleFilter === r.id} onClick={() => setRoleFilter(r.id)}>{r.label}</button>
             ))}
           </div>
-
-          {/* View switcher */}
-          <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200/70 dark:border-white/5">
-            <button
-              onClick={() => setViewMode('cards')}
-              className={`p-1.5 rounded-lg transition-all ${
-                viewMode === 'cards'
-                  ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-400 shadow-xs'
-                  : 'text-slate-400 hover:text-slate-600'
-              }`}
-              title="Profile Cards Grid"
-            >
-              <LayoutGrid className="w-4 h-4" />
-            </button>
-            <button
-              onClick={() => setViewMode('table')}
-              className={`p-1.5 rounded-lg transition-all ${
-                viewMode === 'table'
-                  ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-400 shadow-xs'
-                  : 'text-slate-400 hover:text-slate-600'
-              }`}
-              title="Compact Roster Table"
-            >
-              <List className="w-4 h-4" />
-            </button>
+          <div className="ua-seg" role="group" aria-label="Layout">
+            <button type="button" className="ua-icon" aria-pressed={viewMode === 'cards'} onClick={() => setViewMode('cards')} title="Cards"><LayoutGrid /></button>
+            <button type="button" className="ua-icon" aria-pressed={viewMode === 'table'} onClick={() => setViewMode('table')} title="Compact list"><List /></button>
           </div>
         </div>
       </div>
 
-      {/* ── 4. Main Body: Profile Cards or Compact Roster ── */}
+      {/* ── 4. The roster: cards or a compact table ── */}
       {loading ? (
         <ViewState kind="loading" title="Loading organization roster…" description="" />
       ) : filteredUsers.length === 0 ? (
-        <div className="bg-white/80 dark:bg-slate-900/80 rounded-3xl p-12 border border-slate-200/80 dark:border-white/10 text-center">
-          <EmptyState
-            icon={Users}
-            title="No users match your filter"
-            description="Try adjusting your role or search parameters."
-          />
+        <div className="ua-empty">
+          <EmptyState icon={Users} title="No users match your filter" description="Try adjusting your role or search parameters." />
         </div>
       ) : viewMode === 'cards' ? (
-        /* ── PROFILE CARDS GRID ── */
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+        <div className="ua-grid">
           {filteredUsers.map(u => {
             const roleMeta = ROLE_METRICS[u.role] || ROLE_METRICS.user;
             const RoleIcon = roleMeta.icon;
-
+            const others = isSuperAdmin && u.id !== currentUser?.id;
             return (
-              <div
-                key={u.id}
-                className="bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl border border-slate-200/80 dark:border-white/10 rounded-3xl p-5 shadow-lg hover:shadow-xl transition-all space-y-4 relative group"
-              >
-                {/* Header: Avatar, Name, Email, Role */}
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3 truncate">
-                    <div
-                      className="w-12 h-12 rounded-2xl flex items-center justify-center font-black text-base text-white shadow-md flex-shrink-0"
-                      style={{ backgroundColor: u.avatar_color || '#6366f1' }}
-                    >
-                      {getInitials(u.full_name)}
-                    </div>
-                    <div className="truncate">
-                      <div className="flex items-center gap-2">
-                        <h3 className="text-sm font-black text-slate-900 dark:text-white truncate">
-                          {u.full_name}
-                        </h3>
-                        <span
-                          className={`w-2 h-2 rounded-full ${
-                            u.is_active ? 'bg-emerald-500' : 'bg-slate-400'
-                          }`}
-                        />
-                      </div>
-                      <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
-                        <p className="text-xs text-slate-500 dark:text-slate-400 truncate">{u.email}</p>
-                        {u.is_locked && (
-                          <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-red-500/15 text-red-500 border border-red-500/30 flex items-center gap-0.5">
-                            <Lock className="w-2.5 h-2.5" /> Locked
-                          </span>
-                        )}
-                        {u.must_change_password && !u.is_locked && (
-                          <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-500/15 text-amber-500 border border-amber-500/30 flex items-center gap-0.5">
-                            <KeyRound className="w-2.5 h-2.5" /> Temp Pwd
-                          </span>
-                        )}
-                        {u.mfa_enrolled && (
-                          <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-emerald-500/15 text-emerald-600 border border-emerald-500/30 flex items-center gap-0.5" title="Authenticator app is set up">
-                            <ShieldCheck className="w-2.5 h-2.5" /> 2-step
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  <span
-                    className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border flex items-center gap-1 flex-shrink-0 ${roleMeta.badgeClass}`}
-                  >
-                    <RoleIcon className="w-3 h-3" />
-                    <span>{roleMeta.label}</span>
+              <article key={u.id} className={`ua-card ${u.is_active ? '' : 'is-off'}`} style={{ '--ua-role': ROLE_TONE[u.role] }}>
+                <div className="ua-who">
+                  <span className="ua-avatar" style={{ backgroundColor: u.avatar_color || '#611c69' }}>
+                    {getInitials(u.full_name)}<i className={u.is_active ? '' : 'is-off'} title={u.is_active ? 'Active' : 'Inactive'} />
                   </span>
+                  <div className="ua-name"><h3>{u.full_name}</h3><p>{u.email}</p><span className="ua-tag"><RoleIcon />{roleMeta.label}</span></div>
                 </div>
 
-                {/* Assignment tags */}
-                <div className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-white/5 text-xs">
-                  <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
-                    <span className="flex items-center gap-1.5">
-                      <Building2 className="w-3.5 h-3.5 text-indigo-500" />
-                      <span>Department:</span>
-                    </span>
-                    <span className="font-semibold text-slate-800 dark:text-slate-200">
-                      {u.role === 'infra_manager' ? (u.infra_department_ids?.length ? `${u.infra_department_ids.length} department${u.infra_department_ids.length === 1 ? '' : 's'}` : 'None chosen') : (u.department_name || 'Organization Core')}
-                    </span>
+                <div className="ua-facts">
+                  <p><span><Building2 />Department</span><b>{deptLabel(u)}</b></p>
+                  <p><span><Power />Status</span><b>{u.is_active ? 'Active' : 'Inactive'}</b></p>
+                </div>
+
+                {(u.is_locked || u.must_change_password || u.mfa_enrolled) && (
+                  <div className="ua-flags">
+                    {u.is_locked && <span className="ua-flag is-bad"><Lock />Locked</span>}
+                    {u.must_change_password && !u.is_locked && <span className="ua-flag is-warn"><KeyRound />Temporary password</span>}
+                    {u.mfa_enrolled && <span className="ua-flag" title="Authenticator app is set up"><ShieldCheck />2-step</span>}
                   </div>
+                )}
 
-                </div>
-
-                {/* Card footer with actions */}
-                <div className="pt-2 border-t border-slate-100 dark:border-white/5 flex items-center justify-between">
-                  <span className="text-[10px] font-mono text-slate-400">ID #{u.id}</span>
-
-                  <div className="flex items-center gap-1">
-                    {u.is_locked && (
-                      <button
-                        onClick={() => handleUnlockUser(u)}
-                        className="px-2 py-1 rounded-lg text-[10px] font-bold bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 border border-red-500/30 flex items-center gap-1 cursor-pointer transition"
-                        title="Unlock Locked Account"
-                      >
-                        <ShieldCheck className="w-3 h-3 text-red-500" />
-                        <span>Unlock</span>
-                      </button>
-                    )}
-
-                    {isSuperAdmin && u.mfa_enrolled && u.id !== currentUser?.id && (
-                      <button
-                        onClick={() => handleResetMfa(u)}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 cursor-pointer transition"
-                        title="Reset authenticator (lost phone)"
-                      >
-                        <ShieldCheck className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-
-                    {isSuperAdmin && u.id !== currentUser?.id && (
-                      <button
-                        onClick={() => handleOpenResetPassword(u)}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-purple-600 hover:bg-purple-50 dark:hover:bg-purple-950/30 cursor-pointer transition"
-                        title="Reset / Generate Temporary Password"
-                      >
-                        <KeyRound className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-
-                    <button
-                      onClick={() => {
-                        setEditUser(u);
-                        setEditForm({
-                          full_name: u.full_name || '',
-                          role: u.role || 'user',
-                          department_id: u.department_id ? String(u.department_id) : '',
-                        });
-                      }}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/30"
-                      title="Edit Profile"
-                    >
-                      <Edit2 className="w-3.5 h-3.5" />
-                    </button>
-
-                    {isSuperAdmin && u.id !== currentUser?.id && (
+                <div className="ua-foot">
+                  <span className="ua-id">ID #{u.id}</span>
+                  <div className="ua-tools">
+                    {u.is_locked && <button type="button" className="ua-tool is-text" onClick={() => handleUnlockUser(u)} title="Unlock account"><ShieldCheck />Unlock</button>}
+                    {isSuperAdmin && u.mfa_enrolled && u.id !== currentUser?.id && <button type="button" className="ua-tool" onClick={() => handleResetMfa(u)} title="Reset authenticator (lost phone)" aria-label={`Reset authenticator for ${u.full_name}`}><ShieldCheck /></button>}
+                    {others && <button type="button" className="ua-tool" onClick={() => handleOpenResetPassword(u)} title="Reset / generate temporary password" aria-label={`Reset password for ${u.full_name}`}><KeyRound /></button>}
+                    <button type="button" className="ua-tool" onClick={() => openEdit(u)} title="Edit profile" aria-label={`Edit ${u.full_name}`}><Edit2 /></button>
+                    {others && (
                       <>
-                        <button
-                          onClick={() => handleToggleActive(u)}
-                          className={`p-1.5 rounded-lg ${
-                            u.is_active
-                              ? 'text-slate-400 hover:text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/30'
-                              : 'text-emerald-500 hover:bg-emerald-50 dark:hover:bg-emerald-950/30'
-                          }`}
-                          title={u.is_active ? 'Deactivate User' : 'Reactivate User'}
-                        >
-                          <Power className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          onClick={() => handleDeleteUser(u)}
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
-                          title="Delete User"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        <button type="button" className="ua-tool" onClick={() => handleToggleActive(u)} title={u.is_active ? 'Deactivate user' : 'Reactivate user'} aria-label={`${u.is_active ? 'Deactivate' : 'Reactivate'} ${u.full_name}`}><Power /></button>
+                        <button type="button" className="ua-tool is-danger" onClick={() => handleDeleteUser(u)} title="Delete user" aria-label={`Delete ${u.full_name}`}><Trash2 /></button>
                       </>
                     )}
                   </div>
                 </div>
-              </div>
+              </article>
             );
           })}
         </div>
       ) : (
-        /* ── COMPACT ROSTER TABLE ── */
-        <div className="bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl border border-slate-200/80 dark:border-white/10 rounded-3xl overflow-hidden shadow-lg">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200/80 dark:border-white/10 text-slate-500 uppercase tracking-wider text-[10px]">
-              <tr>
-                <th className="px-5 py-3 font-bold">User Identity</th>
-                <th className="px-5 py-3 font-bold">Role</th>
-                <th className="px-5 py-3 font-bold">Department</th>
-                <th className="px-5 py-3 font-bold">Status</th>
-                <th className="px-5 py-3 font-bold text-right">Actions</th>
-              </tr>
+        <div className="ua-table-wrap">
+          <table className="ua-table">
+            <thead>
+              <tr><th>Member</th><th>Role</th><th>Department</th><th>Status</th><th style={{ textAlign: 'right' }}>Actions</th></tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-white/5">
+            <tbody>
               {filteredUsers.map(u => {
                 const roleMeta = ROLE_METRICS[u.role] || ROLE_METRICS.user;
+                const RoleIcon = roleMeta.icon;
                 return (
-                  <tr key={u.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
-                    <td className="px-5 py-3.5">
-                      <div className="flex items-center gap-3">
-                        <div
-                          className="w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs text-white"
-                          style={{ backgroundColor: u.avatar_color || '#6366f1' }}
-                        >
-                          {getInitials(u.full_name)}
-                        </div>
-                        <div>
-                          <span className="font-bold text-slate-900 dark:text-white block">{u.full_name}</span>
-                          <span className="text-[11px] text-slate-400 font-mono">{u.email}</span>
-                        </div>
+                  <tr key={u.id} style={{ '--ua-role': ROLE_TONE[u.role] }}>
+                    <td>
+                      <div className="ua-who">
+                        <span className="ua-avatar" style={{ backgroundColor: u.avatar_color || '#611c69' }}>{getInitials(u.full_name)}<i className={u.is_active ? '' : 'is-off'} /></span>
+                        <div className="ua-name"><h3 style={{ fontSize: 13.5 }}>{u.full_name}</h3><p>{u.email}</p></div>
                       </div>
                     </td>
-                    <td className="px-5 py-3.5">
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${roleMeta.badgeClass}`}>
-                        {roleMeta.label}
-                      </span>
+                    <td><span className="ua-tag"><RoleIcon />{roleMeta.label}</span></td>
+                    <td style={{ fontWeight: 600, color: 'var(--ms-ink-2)' }}>
+                      {u.role === 'infra_manager' ? (u.infra_department_ids || []).map(id => departments.find(d => d.id === id)?.name).filter(Boolean).join(', ') || 'None chosen' : deptLabel(u)}
                     </td>
-                    <td className="px-5 py-3.5 font-semibold text-slate-700 dark:text-slate-300">
-                      {u.role === 'infra_manager' ? (u.infra_department_ids || []).map(id => departments.find(d => d.id === id)?.name).filter(Boolean).join(', ') || 'None chosen' : (u.department_name || (u.role === 'ceo' ? 'Executive Suite' : 'Core Operations'))}
-                    </td>
-                    <td className="px-5 py-3.5">
-                      <div className="flex flex-col gap-1 items-start">
-                        <span
-                          className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                            u.is_active
-                              ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-                              : 'bg-slate-500/10 text-slate-400'
-                          }`}
-                        >
-                          <span className={`w-1.5 h-1.5 rounded-full ${u.is_active ? 'bg-emerald-500' : 'bg-slate-400'}`} />
-                          {u.is_active ? 'Active' : 'Inactive'}
-                        </span>
-                        {u.is_locked && (
-                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold bg-red-500/15 text-red-500 border border-red-500/30">
-                            <Lock className="w-2.5 h-2.5" /> Locked
-                          </span>
-                        )}
-                        {u.must_change_password && !u.is_locked && (
-                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-500/15 text-amber-500 border border-amber-500/30">
-                            <KeyRound className="w-2.5 h-2.5" /> Temp Pwd
-                          </span>
-                        )}
-                        {u.mfa_enrolled && (
-                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-500/15 text-emerald-600 border border-emerald-500/30" title="Authenticator app is set up">
-                            <ShieldCheck className="w-2.5 h-2.5" /> 2-step
-                          </span>
-                        )}
+                    <td>
+                      <div className="ua-flags">
+                        <span className="ua-status"><i className={u.is_active ? '' : 'is-off'} />{u.is_active ? 'Active' : 'Inactive'}</span>
+                        {u.is_locked && <span className="ua-flag is-bad"><Lock />Locked</span>}
+                        {u.must_change_password && !u.is_locked && <span className="ua-flag is-warn"><KeyRound />Temp</span>}
+                        {u.mfa_enrolled && <span className="ua-flag"><ShieldCheck />2-step</span>}
                       </div>
                     </td>
-                    <td className="px-5 py-3.5 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
-                        {u.is_locked && (
-                          <button
-                            onClick={() => handleUnlockUser(u)}
-                            className="px-2 py-1 rounded-lg text-[10px] font-bold bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 border border-red-500/30 flex items-center gap-1 cursor-pointer transition"
-                            title="Unlock Locked Account"
-                          >
-                            <ShieldCheck className="w-3 h-3 text-red-500" />
-                            <span className="hidden sm:inline">Unlock</span>
-                          </button>
-                        )}
-                        {isSuperAdmin && u.id !== currentUser?.id && (
-                          <button
-                            onClick={() => handleOpenResetPassword(u)}
-                            className="p-1 rounded-lg text-slate-400 hover:text-purple-600 hover:bg-purple-50 dark:hover:bg-purple-950/30 cursor-pointer"
-                            title="Reset / Generate Temporary Password"
-                          >
-                            <KeyRound className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                        <button
-                          onClick={() => {
-                            setEditUser(u);
-                            setEditForm({
-                              full_name: u.full_name || '',
-                              role: u.role || 'user',
-                              department_id: u.department_id ? String(u.department_id) : '',
-                            });
-                          }}
-                          className="p-1 rounded-lg text-slate-400 hover:text-indigo-600"
-                        >
-                          <Edit2 className="w-3.5 h-3.5" />
-                        </button>
-                        {isSuperAdmin && u.id !== currentUser?.id && (
-                          <button
-                            onClick={() => handleDeleteUser(u)}
-                            className="p-1 rounded-lg text-slate-400 hover:text-red-600"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
+                    <td>
+                      <div className="ua-tools" style={{ justifyContent: 'flex-end' }}>
+                        {u.is_locked && <button type="button" className="ua-tool is-text" onClick={() => handleUnlockUser(u)} title="Unlock account"><ShieldCheck />Unlock</button>}
+                        {isSuperAdmin && u.id !== currentUser?.id && <button type="button" className="ua-tool" onClick={() => handleOpenResetPassword(u)} title="Reset / generate temporary password" aria-label={`Reset password for ${u.full_name}`}><KeyRound /></button>}
+                        <button type="button" className="ua-tool" onClick={() => openEdit(u)} title="Edit profile" aria-label={`Edit ${u.full_name}`}><Edit2 /></button>
+                        {isSuperAdmin && u.id !== currentUser?.id && <button type="button" className="ua-tool is-danger" onClick={() => handleDeleteUser(u)} title="Delete user" aria-label={`Delete ${u.full_name}`}><Trash2 /></button>}
                       </div>
                     </td>
                   </tr>
@@ -1161,328 +753,57 @@ export default function UserManagement() {
 
       {/* ── 5. MODALS ── */}
 
-      {/* ADD TEAM MEMBER MODAL */}
-      {addUserOpen && createPortal(
-        <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/60 backdrop-blur-md" onClick={() => setAddUserOpen(false)} />
-          <div className="relative w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200/80 dark:border-white/15 overflow-hidden animate-in fade-in-50 zoom-in-95 text-left">
-            <div className="flex items-center justify-between px-6 py-4.5 border-b border-slate-200/60 dark:border-white/10">
-              <div className="flex items-center gap-3">
-                <div className="p-2.5 rounded-2xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
-                  <UserPlus className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-black text-slate-900 dark:text-white">Register Team Member</h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Consumes 1 seat on your {planQuota?.plan?.displayName || ''} plan.
-                  </p>
-                </div>
-              </div>
-              <button onClick={() => setAddUserOpen(false)} className="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 text-slate-400">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleAddUser} className="p-6 space-y-4">
-              <div>
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
-                  Full Name <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={userForm.full_name}
-                  onChange={e => setUserForm(p => ({ ...p, full_name: e.target.value }))}
-                  placeholder="e.g. Maya Patel"
-                  className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 font-semibold"
-                  autoFocus
-                />
-              </div>
-
-              <div>
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
-                  Email Address <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="email"
-                  required
-                  value={userForm.email}
-                  onChange={e => setUserForm(p => ({ ...p, email: e.target.value }))}
-                  placeholder="member@company.com"
-                  className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 font-semibold"
-                />
-              </div>
-
-              <div>
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
-                  Organizational Role <span className="text-red-500">*</span>
-                </label>
-                <AppSelect
-                  value={userForm.role}
-                  onChange={e => setUserForm(p => ({
-                    ...p,
-                    role: e.target.value,
-                    department_id: (e.target.value === 'ceo' || e.target.value === 'super_admin' || e.target.value === 'infra_manager') ? '' : p.department_id,
-                  }))}
-                  className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 font-semibold"
-                >
-                  <option value="user">Team User (Service Line Specialist)</option>
-                  <option value="dept_admin">Department Admin (Divisional Leader)</option>
-                  {roleCounts.ceo === 0 ? (
-                    <option value="ceo">CEO / Executive (Max 1)</option>
-                  ) : (
-                    <option value="ceo" disabled>CEO (Already Assigned — Max 1)</option>
-                  )}
-                  {isSuperAdmin && (roleCounts.infra_manager === 0 ? (
-                    <option value="infra_manager">Infra Manager (Read-only, Max 1)</option>
-                  ) : (
-                    <option value="infra_manager" disabled>Infra Manager (Already Assigned — Max 1)</option>
-                  ))}
-                </AppSelect>
-                <span className="text-[10px] text-slate-400 mt-1 block">
-                  * Super Admin is strictly 1 person (organization owner). CEO is strictly 1 person.
-                </span>
-              </div>
-
-              {userForm.role === 'ceo' && (
-                <div className="p-3 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-xs text-indigo-700 dark:text-indigo-300 flex items-center gap-2">
-                  <Briefcase className="w-4 h-4 shrink-0" />
-                  <span>The CEO has organization-wide executive access across all departments, portfolios, and reports. No department assignment is required.</span>
-                </div>
-              )}
-
-              {userForm.role === 'infra_manager' && (
-                departments.length === 0
-                  ? <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-700 dark:text-amber-300">Create a department first, then choose which ones the Infra Manager may see.</div>
-                  : <InfraDeptPicker departments={departments} value={infraDepts} onChange={setInfraDepts} />
-              )}
-
-              {userForm.role !== 'super_admin' && userForm.role !== 'ceo' && userForm.role !== 'infra_manager' && (
-                departments.length === 0 ? (
-                  <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 flex flex-col gap-3">
-                    <div className="flex items-start gap-2.5">
-                      <AlertCircle className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
-                      <div>
-                        <div className="text-xs font-bold text-slate-900 dark:text-white">
-                          Department Required
-                        </div>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                          {userForm.role === 'dept_admin' ? 'A Department Admin' : 'A Team User'} must be assigned to an operational department. Your organization has no departments created yet.
-                        </p>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDeptName('');
-                        setAddDeptOpen(true);
-                      }}
-                      className="w-full flex items-center justify-center gap-2 py-2 px-3 text-xs font-bold rounded-xl bg-amber-500 hover:bg-amber-600 text-white shadow-md shadow-amber-500/20 transition cursor-pointer"
-                    >
-                      <Building2 className="w-4 h-4" />
-                      <span>Create Department Now</span>
-                      <Plus className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                ) : (
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                        Department Assignment <span className="text-red-500">*</span>
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDeptName('');
-                          setAddDeptOpen(true);
-                        }}
-                        className="text-[11px] font-semibold text-indigo-500 hover:text-indigo-400 hover:underline flex items-center gap-1 cursor-pointer"
-                      >
-                        <Plus className="w-3 h-3" />
-                        <span>New Department</span>
-                      </button>
-                    </div>
-                    <AppSelect
-                      value={userForm.department_id}
-                      required
-                      onChange={e => setUserForm(p => ({ ...p, department_id: e.target.value }))}
-                      className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 font-semibold"
-                    >
-                      <option value="">-- Choose Department --</option>
-                      {departments.map(d => (
-                        <option key={d.id} value={d.id}>{d.name}</option>
-                      ))}
-                    </AppSelect>
-                  </div>
-                )
-              )}
-
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                    Temporary Password (Optional)
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const rand = 'Temp@' + Math.random().toString(36).substring(2, 8).toUpperCase() + '!';
-                      setUserForm(p => ({ ...p, temp_password: rand }));
-                    }}
-                    className="text-[11px] font-semibold text-indigo-500 hover:text-indigo-400 hover:underline flex items-center gap-1 cursor-pointer"
-                  >
-                    <Sparkles className="w-3 h-3" />
-                    <span>Auto-Generate</span>
-                  </button>
-                </div>
-                <input
-                  type="text"
-                  value={userForm.temp_password || ''}
-                  onChange={e => setUserForm(p => ({ ...p, temp_password: e.target.value }))}
-                  placeholder="Leave empty to auto-generate (e.g. Temp@9K2X1!)"
-                  className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 font-mono text-sm"
-                />
-                <span className="text-[10px] text-slate-400 mt-1 block">
-                  The user will be required to create a new permanent password on their first login.
-                </span>
-              </div>
-
-              <div className="flex gap-3 pt-3 border-t border-slate-200/60 dark:border-white/10">
-                <button
-                  type="button"
-                  onClick={() => setAddUserOpen(false)}
-                  className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 flex-1"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={submittingUser || (departments.length === 0 && userForm.role !== 'ceo')}
-                  className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-lg shadow-indigo-500/25 flex-1 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  {submittingUser && <Loader2 className="w-4 h-4 animate-spin" />}
-                  <span>
-                    {submittingUser
-                      ? 'Adding…'
-                      : (departments.length === 0 && userForm.role !== 'ceo'
-                        ? 'Department Required First'
-                        : 'Add Member')}
-                  </span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>,
-        document.body
+      {/* ADD TEAM MEMBER: the form beside a live preview of the workspace they will get */}
+      {addUserOpen && (
+        <MemberSetupDialog
+          mode="add"
+          form={userForm}
+          setForm={setUserForm}
+          infraDepts={infraDepts}
+          setInfraDepts={setInfraDepts}
+          departments={departments}
+          planName={planQuota?.plan?.displayName || ''}
+          roleOptions={[
+            { id: 'user' },
+            { id: 'dept_admin' },
+            { id: 'ceo', disabled: roleCounts.ceo > 0, note: roleCounts.ceo > 0 ? 'Already assigned · max 1' : undefined },
+            ...(isSuperAdmin ? [{ id: 'infra_manager', disabled: roleCounts.infra_manager > 0, note: roleCounts.infra_manager > 0 ? 'Already assigned · max 1' : undefined }] : []),
+          ]}
+          submitting={submittingUser}
+          onSubmit={handleAddUser}
+          onDone={finishAddUser}
+          onClose={() => setAddUserOpen(false)}
+          onNewDepartment={() => { setDeptName(''); setAddDeptOpen(true); }}
+        />
       )}
 
-      {/* EDIT USER MODAL */}
-      {editUser && createPortal(
-        <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/60 backdrop-blur-md" onClick={() => setEditUser(null)} />
-          <div className="relative w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200/80 dark:border-white/15 overflow-hidden animate-in fade-in-50 zoom-in-95 text-left">
-            <div className="flex items-center justify-between px-6 py-4.5 border-b border-slate-200/60 dark:border-white/10">
-              <h3 className="text-base font-black text-slate-900 dark:text-white">Edit User Profile</h3>
-              <button onClick={() => setEditUser(null)} className="p-2 text-slate-400">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleEditUser} className="p-6 space-y-4">
-              <div>
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
-                  Full Name
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={editForm.full_name}
-                  onChange={e => setEditForm(p => ({ ...p, full_name: e.target.value }))}
-                  className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 font-semibold"
-                />
-              </div>
-
-              <div>
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
-                  Role
-                </label>
-                <AppSelect
-                  value={editForm.role}
-                  disabled={editUser?.role === 'super_admin'}
-                  onChange={e => setEditForm(p => ({
-                    ...p,
-                    role: e.target.value,
-                    department_id: (e.target.value === 'ceo' || e.target.value === 'super_admin' || e.target.value === 'infra_manager') ? '' : p.department_id,
-                  }))}
-                  className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 font-semibold"
-                >
-                  {editUser?.role === 'super_admin' ? (
-                    <option value="super_admin">Super Admin (Organization Lead)</option>
-                  ) : (
-                    <>
-                      <option value="user">Team User</option>
-                      <option value="dept_admin">Dept Admin</option>
-                      {(roleCounts.ceo === 0 || editUser?.role === 'ceo') && (
-                        <option value="ceo">CEO / Executive (Max 1)</option>
-                      )}
-                      {isSuperAdmin && (roleCounts.infra_manager === 0 || editUser?.role === 'infra_manager') && (
-                        <option value="infra_manager">Infra Manager (Read-only, Max 1)</option>
-                      )}
-                    </>
-                  )}
-                </AppSelect>
-                {editUser?.role === 'super_admin' && (
-                  <span className="text-[10px] text-slate-400 mt-1 block">Super Admin role is permanent (strictly 1 organization lead).</span>
-                )}
-              </div>
-
-              {editForm.role === 'infra_manager' && (
-                <InfraDeptPicker departments={departments} value={editInfraDepts} onChange={setEditInfraDepts} />
-              )}
-
-              {editForm.role !== 'super_admin' && editForm.role !== 'ceo' && editForm.role !== 'infra_manager' && (
-                <div>
-                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
-                    Department
-                  </label>
-                  <AppSelect
-                    value={editForm.department_id}
-                    onChange={e => setEditForm(p => ({ ...p, department_id: e.target.value }))}
-                    className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 font-semibold"
-                  >
-                    <option value="">-- Choose Department --</option>
-                    {departments.map(d => (
-                      <option key={d.id} value={d.id}>{d.name}</option>
-                    ))}
-                  </AppSelect>
-                </div>
-              )}
-
-              <div className="flex gap-3 pt-3 border-t border-slate-200/60 dark:border-white/10">
-                <button
-                  type="button"
-                  onClick={() => setEditUser(null)}
-                  className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 flex-1"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={submittingEdit}
-                  className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-lg shadow-indigo-500/25 flex-1 flex items-center justify-center gap-2"
-                >
-                  {submittingEdit && <Loader2 className="w-4 h-4 animate-spin" />}
-                  <span>{submittingEdit ? 'Saving…' : 'Save Changes'}</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>,
-        document.body
+      {/* EDIT USER: same dialog, the preview follows role and department changes */}
+      {editUser && (
+        <MemberSetupDialog
+          mode="edit"
+          form={editForm}
+          setForm={setEditForm}
+          infraDepts={editInfraDepts}
+          setInfraDepts={setEditInfraDepts}
+          departments={departments}
+          roleLocked={editUser.role === 'super_admin'}
+          roleOptions={editUser.role === 'super_admin' ? [{ id: 'super_admin' }] : [
+            { id: 'user' },
+            { id: 'dept_admin' },
+            { id: 'ceo', disabled: roleCounts.ceo > 0 && editUser.role !== 'ceo', note: roleCounts.ceo > 0 && editUser.role !== 'ceo' ? 'Already assigned · max 1' : undefined },
+            ...(isSuperAdmin ? [{ id: 'infra_manager', disabled: roleCounts.infra_manager > 0 && editUser.role !== 'infra_manager', note: roleCounts.infra_manager > 0 && editUser.role !== 'infra_manager' ? 'Already assigned · max 1' : undefined }] : []),
+          ]}
+          submitting={submittingEdit}
+          onSubmit={handleEditUser}
+          onDone={() => setEditUser(null)}
+          onClose={() => setEditUser(null)}
+          onNewDepartment={() => { setDeptName(''); setAddDeptOpen(true); }}
+        />
       )}
 
       {/* QUICK CREATE DEPARTMENT MODAL */}
       {addDeptOpen && createPortal(
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[130] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 rounded-2xl shadow-2xl p-6">
             <div className="flex items-center justify-between pb-4 border-b border-slate-200/60 dark:border-white/10">
               <div className="flex items-center gap-3">

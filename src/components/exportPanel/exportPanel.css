@@ -52,7 +52,7 @@
 @keyframes xp-fade { from { opacity: 0; } }
 .xp-veil.is-closing { opacity: 0; transition: opacity .26s ease; }
 .xp-veil *, .xp-veil *::before, .xp-veil *::after { box-sizing: border-box; }
-.xp-veil button, .xp-veil input { font-family: inherit; color: inherit; }
+:where(.xp-veil) :where(button, input) { font-family: inherit; color: inherit; }
 .xp-veil button { cursor: pointer; }
 .xp-veil :focus-visible { outline: 3px solid var(--xp-accent); outline-offset: 2px; }
 .xp-veil svg { flex: none; }
