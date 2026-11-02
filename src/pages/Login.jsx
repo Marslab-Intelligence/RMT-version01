@@ -8,7 +8,7 @@ import { useTheme } from '../context/ThemeContext';
 import MfaStep from '../components/auth/MfaStep';
 import CodeSignIn from '../components/auth/CodeSignIn';
 import ResetWithCode from '../components/auth/ResetWithCode';
-import { createHalftoneEngine } from '../components/signup/halftoneEngine';
+import { createReticulaEngine } from '../components/signup/reticulaEngine';
 import '../components/signup/signup.css';
 
 const SIGNUP_CAPTIONS = [
@@ -135,7 +135,7 @@ export default function Login({ initialMode = 'signin' }) {
     if (!panelRef.current || !canvasRef.current) return;
     const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    const engine = createHalftoneEngine({
+    const engine = createReticulaEngine({
       canvas: canvasRef.current,
       panel: panelRef.current,
       isDark: isDarkMode,

@@ -18,10 +18,18 @@ try {
   // Ignore storage errors
 }
 
-// Handle Vite dynamic import preload errors when new deployments land
+// Handle Vite dynamic import preload errors when new deployments land. At most one reload per 10 s: if the asset is
+// broken rather than stale, reloading again cannot fix it, and an unguarded reload here loops forever.
 window.addEventListener('vite:preloadError', (event) => {
+  const lastReload = sessionStorage.getItem('chunk_last_reload');
+  const now = Date.now();
+  if (lastReload && now - parseInt(lastReload, 10) < 10000) {
+    console.error('Vite preload error persists after a reload; not reloading again.', event.payload);
+    return;
+  }
   console.warn('Vite preload error detected. Auto-refreshing application bundle...');
   event.preventDefault();
+  sessionStorage.setItem('chunk_last_reload', now.toString());
   window.location.reload();
 });
 

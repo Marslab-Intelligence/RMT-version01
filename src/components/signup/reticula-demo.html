@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Retícula · Moxen</title>
+<link rel="stylesheet" href="https://api.fontshare.com/v2/css?f%5B%5D=general-sans@400,500,600&display=swap">
+<link rel="stylesheet" href="reticula.css">
+<!-- ?tema=claro para verla sobre fondo claro -->
+<script>if (/[?&]tema=claro/.test(location.search)) document.documentElement.dataset.tema = 'claro';</script>
+</head>
+<body>
+  <!-- data-reticula: la sección que lleva la retícula de fondo -->
+  <main class="rt-escena" data-reticula>
+    <div class="rt-contenido">
+      <p class="rt-etiqueta">Fondo interactivo</p>
+      <h1 class="rt-titulo">Cada punto sabe<br>dónde estás.</h1>
+    </div>
+  </main>
+
+  <script src="reticula.js"></script>
+  <script>Reticula(document.querySelector('[data-reticula]'), { paso: 28, radio: 210 });</script>
+</body>
+</html>
