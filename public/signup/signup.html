@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Create Your Account · Halftone Experience</title>
+<!-- Typography -->
+<link rel="stylesheet" href="https://api.fontshare.com/v2/css?f%5B%5D=bespoke-serif@400,500&display=swap">
+<link rel="stylesheet" href="https://api.fontshare.com/v2/css?f%5B%5D=general-sans@400,500,600&display=swap">
+<link rel="stylesheet" href="signup.css">
+<!-- Theme Adaptive Init: reads query params, localStorage, or system preference -->
+<script>
+  (function() {
+    const params = new URLSearchParams(window.location.search);
+    const themeParam = params.get('theme') || params.get('tema');
+    if (themeParam === 'dark' || themeParam === 'oscuro') {
+      document.documentElement.classList.add('dark');
+      document.documentElement.dataset.theme = 'dark';
+    } else if (themeParam === 'light' || themeParam === 'claro') {
+      document.documentElement.classList.remove('dark');
+      document.documentElement.dataset.theme = 'light';
+    } else {
+      const saved = localStorage.getItem('theme_mode') || localStorage.getItem('theme');
+      if (saved === 'dark' || (!saved && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+        document.documentElement.classList.add('dark');
+        document.documentElement.dataset.theme = 'dark';
+      }
+    }
+  })();
+</script>
+</head>
+<body>
+  <main class="sm-escena" data-signup-halftone>
+    <!-- Left Panel: Progressive Halftone Landscape -->
+    <aside class="sm-panel" data-panel>
+      <canvas class="sm-trama" data-trama aria-hidden="true"></canvas>
+      <i class="sm-brillo" aria-hidden="true"></i>
+      <i class="sm-destello" data-destello aria-hidden="true"></i>
+      <div class="sm-panel-cab" aria-hidden="true">
+        <span class="sm-logo">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M3.5 15.5l5-6.5 3.4 4.3 2.4-2.8 5.2 5"/></svg>
+        </span>
+        <b>Platform Workspace</b>
+      </div>
+      <div class="sm-sello" data-sello aria-hidden="true">
+        <svg viewBox="0 0 96 96"><circle cx="48" cy="48" r="40"/><path d="M30 49l12.5 12.5L67 36"/></svg>
+      </div>
+      <p class="sm-panel-pie" aria-hidden="true">
+        <span data-pie>Each field you complete refines the image.</span>
+      </p>
+    </aside>
+
+    <!-- Right Side: Progressive Registration Form -->
+    <section class="sm-lado">
+      <div class="sm-top-nav">
+        <!-- Theme Adaptive Switcher -->
+        <button class="sm-theme-toggle" type="button" id="themeToggleBtn" aria-label="Toggle theme">
+          <svg viewBox="0 0 24 24" id="themeIcon">
+            <path d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/>
+          </svg>
+        </button>
+        <p class="sm-entrar">Already have an account? <a href="/login">Sign in</a></p>
+      </div>
+
+      <div class="sm-vistas">
+        <!-- Step 1 to 4 Form -->
+        <div class="sm-vista" data-registro>
+          <h1>Create your account</h1>
+          <p class="sm-sub">Four steps and the picture resolves into focus.</p>
+
+          <div class="sm-pasos" aria-hidden="true">
+            <span class="sm-segs" data-segs><i></i><i></i><i></i><i></i></span>
+            <span class="sm-n"><b data-n>0</b> of 4</span>
+          </div>
+
+          <form class="sm-form" data-form novalidate>
+            <!-- Field 1: Account name -->
+            <div class="sm-campo" data-campo="nombre">
+              <label for="sm-nombre">Account / Organization Name</label>
+              <div class="sm-entrada">
+                <input id="sm-nombre" name="nombre" type="text" placeholder="e.g. Acme Studio" autocomplete="organization" spellcheck="false" aria-describedby="sm-e-nombre">
+                <i class="sm-ok" aria-hidden="true">
+                  <svg viewBox="0 0 24 24"><path d="M6.5 12.5l3.6 3.6 7.4-8"/></svg>
+                </i>
+              </div>
+              <p class="sm-error" id="sm-e-nombre"></p>
+            </div>
+
+            <!-- Field 2: Email -->
+            <div class="sm-campo" data-campo="correo">
+              <label for="sm-correo">Work Email</label>
+              <div class="sm-entrada">
+                <input id="sm-correo" name="correo" type="email" placeholder="you@company.com" autocomplete="email" spellcheck="false" aria-describedby="sm-e-correo">
+                <i class="sm-ok" aria-hidden="true">
+                  <svg viewBox="0 0 24 24"><path d="M6.5 12.5l3.6 3.6 7.4-8"/></svg>
+                </i>
+              </div>
+              <p class="sm-error" id="sm-e-correo"></p>
+            </div>
+
+            <!-- Field 3: Password -->
+            <div class="sm-campo" data-campo="clave">
+              <label for="sm-clave">Password</label>
+              <div class="sm-entrada">
+                <input id="sm-clave" name="clave" type="password" placeholder="Min. 8 characters with a number" autocomplete="new-password" aria-describedby="sm-e-clave">
+                <button class="sm-ver" type="button" data-ver aria-label="Show password" aria-pressed="false">
+                  <svg viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/><path class="sm-ver-raya" d="M4 4l16 16"/></svg>
+                </button>
+                <i class="sm-ok" aria-hidden="true">
+                  <svg viewBox="0 0 24 24"><path d="M6.5 12.5l3.6 3.6 7.4-8"/></svg>
+                </i>
+              </div>
+              <div class="sm-fuerza" data-fuerza aria-hidden="true">
+                <i></i><i></i><i></i><i></i><span data-fuerza-t></span>
+              </div>
+              <p class="sm-error" id="sm-e-clave"></p>
+            </div>
+
+            <!-- Field 4: Terms checkbox -->
+            <label class="sm-acepto" data-campo="acepto">
+              <input type="checkbox" data-acepto>
+              <span class="sm-caja" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M6 12.5l4 4 8-9"/></svg>
+              </span>
+              <span>I agree to the terms of service and privacy policy.</span>
+            </label>
+
+            <!-- Submit Button -->
+            <button class="sm-enviar" type="submit" data-enviar aria-disabled="true">
+              <span class="sm-enviar-t">Create Account</span>
+              <i class="sm-giro" aria-hidden="true"></i>
+            </button>
+          </form>
+        </div>
+
+        <!-- Welcome View -->
+        <div class="sm-vista is-oculta" data-bienvenida inert aria-hidden="true">
+          <span class="sm-visto" aria-hidden="true">
+            <svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="21"/><path data-visto d="M14.5 25l6.5 6.5L33.5 18"/></svg>
+          </span>
+          <h1 tabindex="-1" data-bienvenida-t>Account created</h1>
+          <p class="sm-sub">We sent a confirmation email to <b data-correo>you@company.com</b> to verify your account.</p>
+          <div class="sm-acciones">
+            <button class="sm-enviar sm-sin-envio" type="button" onclick="window.location.href='/login'"><span class="sm-enviar-t">Sign In to Workspace</span></button>
+            <button class="sm-reiniciar" type="button" data-reiniciar>Start over</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <p class="sm-voz" data-voz aria-live="polite"></p>
+  </main>
+
+  <script src="signup.js"></script>
+  <script>
+    // Live theme switcher for testing & toggling themes directly
+    const toggleBtn = document.getElementById('themeToggleBtn');
+    if (toggleBtn) {
+      toggleBtn.addEventListener('click', () => {
+        const isDark = document.documentElement.classList.toggle('dark');
+        document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
+        try { localStorage.setItem('theme_mode', isDark ? 'dark' : 'light'); } catch(e){}
+      });
+    }
+  </script>
+</body>
+</html>
+
