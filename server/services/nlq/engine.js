@@ -6,6 +6,8 @@ import { parseNaturalTimeRange } from '../../agent/timeParser.js';
 import { marginOf, pct, round } from '../renewalIntel/financeIntel.js';
 import { createDot, setDotStatus } from '../../agent/dotEngine.js';
 import { TOOLS } from '../../agent/tools/registry.js';
+import { getDepartmentMetrics, getVendorConcentrationMetrics } from '../intelligence/metricsEngine.js';
+import { generateCorporateForecast } from '../intelligence/forecastingEngine.js';
 
 const inr = (n) => `₹${Math.round(Number(n) || 0).toLocaleString('en-IN')}`;
 const lakh = (n) => (n >= 1e7 ? `₹${(n / 1e7).toFixed(2)} crore` : n >= 1e5 ? `₹${(n / 1e5).toFixed(1)} lakh` : inr(n));
@@ -27,14 +29,17 @@ export const INTENTS = [
   { key: 'helpdesk_security', pats: [/\b(how (to|do i|can i)?\b.*(mfa|totp|2fa|authenticator|two[ -]step|password|sso|login)|\bsecurity (guide|help)\b|enable 2fa)\b/i], w: 4 },
   { key: 'helpdesk_recovery', pats: [/\b(how (to|do i|can i)?\b.*(restore|recover|trash|undo|undelete)|\brecovery (center|guide|help)\b|restore renewal)\b/i], w: 4 },
   { key: 'helpdesk_integrations', pats: [/\b(how (to|do i|can i)?\b.*(connect|channel|cliq|slack|teams|webhook)|\bintegrations? (guide|help)\b)\b/i], w: 4 },
-  { key: 'system_health_diagnosis', pats: [/\b(think|analyze|health|diagnose|assessment|state of (the )?system|portfolio review|executive brief|overview of renewals)\b/i], w: 4 },
+  { key: 'system_health_diagnosis', pats: [/\b(think|analyze|health|diagnose|assessment|state of (the )?system|portfolio review|executive brief|overview of renewals)\b/i, /\bhow is (the )?(company|business) doing\b/i, /\bhow('s| is) (the )?company\b/i], w: 4 },
+  { key: 'department_performance', pats: [/\bdepartment(s)?\b.*\b(underperform\w*|performing|best|worst|compare|comparison|doing)\b/i, /\bwhich department\b/i, /\bhow (are|is) (the )?department(s)?\b/i, /\bbusiness unit(s)?\b.*\b(performance|performing)\b/i], w: 4 },
+  { key: 'vendor_risk', pats: [/\bvendor(s)?\b.*\b(risk|concentration|dependency|depend)\b/i, /\bhighest vendor risk/i, /\bsupplier concentration\b/i, /\bvendor dependency\b/i, /\bwhich vendor\b/i], w: 4 },
+  { key: 'forecast_outlook', pats: [/\bforecast(ed)?\b.*\b(next quarter|next period|next year)\b/i, /\bwhat('s| is) forecasted\b/i, /\boutlook\b.*\bnext\b/i, /\bprojected\b.*\b(next quarter|next period)\b/i, /\bcorporate outlook\b/i], w: 4 },
   { key: 'risk_explain', pats: [/\bwhy\b.*\b(risk|risky|critical|high)\b/, /\bexplain\b.*\brisk\b/, /\brisk\b.*\b(for|of)\b/], w: 3, needsClient: true },
   { key: 'next_action', pats: [/\bwhat (should|do) (i|we)\b/, /\bnext (best )?action\b/, /\bwhat'?s next\b/, /\b(my|pending|overdue) (actions?|tasks?|to ?do)\b/, /\bwhat to do\b/], w: 3 },
   { key: 'anomalies', pats: [/\banomal/, /\bduplicate/, /\bunusual\b/, /\bsuspicious\b/, /\bdiscount/, /\bdata quality\b/, /\bmismatch/], w: 3 },
   { key: 'payments', pats: [/\binvoices?\b.*\b(unpaid|pending|overdue|outstanding|due)\b/, /\bunpaid\b/, /\b(unpaid|outstanding|overdue) (invoice|payment|amount)s?\b/, /\bpayments?\b.*\b(pending|late|due|overdue)\b/, /\breceivables?\b/, /\bcollect/, /\bwho (owes|hasn'?t paid)/], w: 3, finance: true },
   { key: 'margin', pats: [/\bmargin/, /\bprofit/, /\bprofitab/, /\bearn/], w: 3, finance: true },
   { key: 'exposure', pats: [/\b(how much|total|sum)\b.*\b(revenue|value|money|amount)\b.*\b(risk|stake|exposed)\b/, /\bat risk\b.*\b(value|revenue|amount|worth)\b/, /\bexposure\b/, /\brevenue at risk\b/], w: 4 },
-  { key: 'risk_list', pats: [/\b(high|critical|medium|low)[ -]?risk\b/, /\brisk(y|iest)\b/, /\bat risk\b/, /\bmost likely to (lapse|be lost|churn)\b/, /\bwhich (renewals?|clients?|contracts?)\b.*\b(risk|lose|losing|lapse)\b/], w: 3 },
+  { key: 'risk_list', pats: [/\b(high|critical|medium|low)[ -]?risk\b/, /\brisk(y|iest)\b/, /\bat risk\b/, /\bmost likely to (lapse|be lost|churn)\b/, /\bwhich (renewals?|clients?|contracts?)\b.*\b(risk|lose|losing|lapse)\b/, /\b(renewals?|contracts?|clients?)\b.*\bworry(ied)? about\b/, /\bworr(y|ied)\b.*\b(renewals?|contracts?)\b/], w: 3 },
   { key: 'lapsed', pats: [/\bexpired\b/, /\blapsed\b/, /\boverdue renewals?\b/, /\bmissed\b/, /\bpast due\b/], w: 3 },
   { key: 'win_loss', pats: [/\b(won|win|renewed|retention|retained)\b/, /\b(lost|loss|churn)\b/, /\brenewal rate\b/], w: 2 },
   { key: 'due_list', pats: [/\b(due|expir\w*|renew\w*|coming up|upcoming)\b.*\b(this|next|in the next|within)\b/, /\bwhat'?s due\b/, /\bupcoming\b/, /\bdue (soon|today|this)\b/], w: 3 },
@@ -124,6 +129,9 @@ const FOLLOW = {
   pending_approvals: ['Approve step 1', 'Reject step 1', 'What dots do I have?'],
   approve_step: ['What needs my approval?', 'What dots do I have?'],
   reject_step: ['What needs my approval?', 'What dots do I have?'],
+  department_performance: ['What are our highest vendor risks?', 'What is forecasted for next quarter?', 'Which renewals are at high risk?'],
+  vendor_risk: ['Which department is underperforming?', 'What is forecasted for next quarter?', 'Which renewals are at high risk?'],
+  forecast_outlook: ['Which department is underperforming?', 'What are our highest vendor risks?', 'How is the company doing?'],
 };
 
 const HELP = ['Which renewals are at high risk?', 'How much revenue is at risk?', 'What is due in the next 30 days?', 'What should I do today?', 'Any anomalies I should look at?', 'Which renewals have lapsed?', 'Why is Acme at risk?', 'How do I create a quotation?', 'How does email automation work?', 'Analyze system health', 'Watch overdue payments above ₹5 lakh', 'What needs my approval?'];
@@ -989,11 +997,61 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
         break;
       }
 
+      case 'department_performance': {
+        const depts = await getDepartmentMetrics();
+        if (!depts.length) { result = out('department_performance', 'No departments are set up yet.', { context: nextCtx }); break; }
+        const sorted = [...depts].sort((a, b) => b.healthScore - a.healthScore);
+        const best = sorted[0];
+        const underperforming = depts.filter((d) => d.riskLevel === 'High' || d.revenue === 0);
+        const answer = `${best.name} is the strongest department — ${lakh(best.revenue)} revenue at ${best.marginPct}% margin, health ${best.healthScore}/100. ${underperforming.length ? `${underperforming.map((d) => d.name).join(', ')} need${underperforming.length === 1 ? 's' : ''} attention (${underperforming.length} flagged ${underperforming.length === 1 ? 'department' : 'departments'}).` : 'No department is currently flagged as high risk.'}`;
+        result = out('department_performance', answer, {
+          table: { columns: ['Department', 'Revenue', 'Margin', 'Health', 'Risk'], rows: depts.map((d) => [d.name, inr(d.revenue), `${d.marginPct}%`, `${d.healthScore}/100`, d.riskLevel]) },
+          evidence: depts.map((d) => ({ label: d.name, id: d.id })),
+          context: nextCtx,
+          thinking: generateThinkingSteps('department_performance', q, client, depts.length),
+        });
+        break;
+      }
+
+      case 'vendor_risk': {
+        const vendors = await getVendorConcentrationMetrics();
+        if (!vendors.length) { result = out('vendor_risk', 'No vendor data is available yet.', { context: nextCtx }); break; }
+        const top = vendors[0];
+        const answer = `${top.vendor} is your largest vendor concentration — ${lakh(top.totalValue)} across the portfolio, ${top.concentrationPct}% of total contract value, tier: ${top.tier}. ${vendors.length} vendor${vendors.length === 1 ? '' : 's'} total.${top.concentrationPct > 40 ? ' That concentration is high enough to be a real single-vendor risk.' : ''}`;
+        result = out('vendor_risk', answer, {
+          table: { columns: ['Vendor', 'Value', 'Share', 'Tier'], rows: vendors.slice(0, 10).map((v) => [v.vendor, inr(v.totalValue), `${v.concentrationPct}%`, v.tier]) },
+          evidence: vendors.slice(0, 10).map((v, i) => ({ label: v.vendor, id: i })),
+          context: nextCtx,
+          thinking: generateThinkingSteps('vendor_risk', q, client, vendors.length),
+        });
+        break;
+      }
+
+      case 'forecast_outlook': {
+        const forecast = await generateCorporateForecast();
+        if (forecast.status === 'insufficient_data') { result = out('forecast_outlook', forecast.message, { context: nextCtx }); break; }
+        const base = forecast.scenarios?.baseCase, opt = forecast.scenarios?.optimisticCase, cons = forecast.scenarios?.conservativeCase;
+        const answer = `Corporate trajectory is projected ${forecast.horizonSummary?.direction || 'stable'} into ${forecast.horizonSummary?.targetQuarter || 'next quarter'}. Base case: ${lakh(base?.revenue || 0)} revenue at ${base?.marginPct ?? '—'}% margin. Optimistic: ${lakh(opt?.revenue || 0)}. Conservative floor: ${lakh(cons?.revenue || 0)}.`;
+        result = out('forecast_outlook', answer, {
+          table: {
+            columns: ['Scenario', 'Revenue', 'Margin'],
+            rows: [
+              ['Conservative', inr(cons?.revenue || 0), `${cons?.marginPct ?? '—'}%`],
+              ['Base Case', inr(base?.revenue || 0), `${base?.marginPct ?? '—'}%`],
+              ['Optimistic', inr(opt?.revenue || 0), `${opt?.marginPct ?? '—'}%`],
+            ],
+          },
+          context: nextCtx,
+          thinking: generateThinkingSteps('forecast_outlook', q, client, 3),
+        });
+        break;
+      }
+
       default: {
         result = {
           handled: false,
           intent: 'none',
-          answer: 'I am not sure how to answer that yet. Try asking about renewals risk, due dates, actions, or ask helpdesk questions like “How do I create a quotation?”', 
+          answer: 'I am not sure how to answer that yet. Try asking about renewals risk, due dates, actions, or ask helpdesk questions like “How do I create a quotation?”',
           followUps: HELP.slice(0, 4),
           thinking: generateThinkingSteps('none', q, client, 0)
         };
