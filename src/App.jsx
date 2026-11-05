@@ -21,6 +21,7 @@ const safeLazy = (importFn) => {
 
 // Lazy-loaded pages for optimized bundle splitting
 const Login = safeLazy(() => import('./pages/Login'));
+const Signup = safeLazy(() => import('./pages/Signup'));
 const Dashboard = safeLazy(() => import('./pages/Dashboard'));
 const RenewalsList = safeLazy(() => import('./pages/RenewalsList'));
 const Intelligence = safeLazy(() => import('./pages/Intelligence'));
@@ -142,6 +143,8 @@ function App() {
       <Suspense fallback={<PageLoader />}>
         <Routes>
           <Route path="/login" element={<Login />} />
+          <Route path="/signup" element={<Signup />} />
+          <Route path="/register" element={<Navigate to="/signup" replace />} />
           <Route path="/set-password" element={<SetPassword />} />
           <Route path="/reset-password" element={<SetPassword />} />
           <Route path="/quotation-response" element={<QuotationResponse />} />

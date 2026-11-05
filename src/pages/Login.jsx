@@ -1,27 +1,52 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef, useMemo, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Eye, EyeOff, Lock, Mail, Shield, AlertTriangle, CheckCircle2, ArrowLeft, KeyRound, Smartphone } from 'lucide-react';
-import { motion } from 'framer-motion';
+import { Eye, EyeOff, Lock, Mail, Shield, AlertTriangle, CheckCircle2, ArrowLeft, KeyRound, Smartphone, Sun, Moon } from 'lucide-react';
 import toast from 'react-hot-toast';
 import SupportRequestModal from '../components/auth/SupportRequestModal';
 import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
 import MfaStep from '../components/auth/MfaStep';
 import CodeSignIn from '../components/auth/CodeSignIn';
 import ResetWithCode from '../components/auth/ResetWithCode';
+import { createReticulaEngine } from '../components/signup/reticulaEngine';
+import '../components/signup/signup.css';
 
-export default function Login() {
-  const [showSupport, setShowSupport] = useState(false);
+const SIGNUP_CAPTIONS = [
+  'Each field you complete refines the image.',
+  'One step in and the halftone begins to sharpen.',
+  'The landscape is coming into focus.',
+  'Almost there: one final step.',
+  'The image is resolved. Ready to create your account.',
+];
+
+const SIGNIN_CAPTIONS = [
+  'Enterprise Renewal Management System',
+  'Continuous monitoring & proactive contract defense',
+  'Automated quote drafting & email timelines',
+  'Zero-leak margin protection & ARR analytics',
+];
+
+export default function Login({ initialMode = 'signin' }) {
+  const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const { login } = useAuth();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const { isDarkMode, toggleTheme } = useTheme();
+
+  // Mode: 'signin' | 'signup'
+  const [mode, setMode] = useState(() => {
+    return searchParams.get('mode') === 'signup' || initialMode === 'signup' ? 'signup' : 'signin';
+  });
+
+  const [showSupport, setShowSupport] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 
+  // Sign-in state
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  // Demo sandbox logins (served by /api/auth/demo-accounts when a live sandbox exists)
+  // Demo accounts
   const [demo, setDemo] = useState({ accounts: [] });
   useEffect(() => {
     fetch('/api/auth/demo-accounts')
@@ -30,21 +55,17 @@ export default function Login() {
       .catch(() => {});
   }, []);
 
-  // Second-factor (authenticator app) challenge returned by the server after a correct password
+  // MFA and special modes
   const [mfaChallenge, setMfaChallenge] = useState(null);
-  // 'password' (default) or 'code' = sign in with just the authenticator code
-  const [signInMode, setSignInMode] = useState('password');
-  // forgot-password method: emailed link or authenticator code
+  const [signInMode, setSignInMode] = useState('password'); // 'password' | 'code'
   const [resetMethod, setResetMethod] = useState('email');
-
-  // Forgot password flow state
   const [forgotPasswordOpen, setForgotPasswordOpen] = useState(false);
   const [forgotEmail, setForgotEmail] = useState('');
   const [submittingForgot, setSubmittingForgot] = useState(false);
   const [forgotSuccess, setForgotSuccess] = useState(false);
   const [forgotError, setForgotError] = useState('');
 
-  // First-login permanent password setup state
+  // First-login password change
   const [firstLoginData, setFirstLoginData] = useState(null);
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -52,35 +73,145 @@ export default function Login() {
   const [submittingFirstLogin, setSubmittingFirstLogin] = useState(false);
   const [firstLoginError, setFirstLoginError] = useState('');
 
+  // SSO state
+  const [ssoProviders, setSsoProviders] = useState([]);
+  const [ssoRedeeming, setSsoRedeeming] = useState(false);
+  const [ldapProvider, setLdapProvider] = useState(null);
+
+  // Sign-up form state
+  const [signupName, setSignupName] = useState('');
+  const [signupEmail, setSignupEmail] = useState('');
+  const [signupPassword, setSignupPassword] = useState('');
+  const [signupTerms, setSignupTerms] = useState(false);
+  const [signupShowPassword, setSignupShowPassword] = useState(false);
+  const [signupTouched, setSignupTouched] = useState({ name: false, email: false, password: false, terms: false });
+  const [shakingField, setShakingField] = useState(null);
+  const [signupSuccess, setSignupSuccess] = useState(false);
+  const [signupFlash, setSignupFlash] = useState(false);
+  const [submittingSignup, setSubmittingSignup] = useState(false);
+
+  // Halftone canvas refs
+  const panelRef = useRef(null);
+  const canvasRef = useRef(null);
+  const engineRef = useRef(null);
+  const nameInputRef = useRef(null);
+  const signupEmailInputRef = useRef(null);
+  const signupPasswordInputRef = useRef(null);
+  const termsInputRef = useRef(null);
+
+  // Sign-up validations
+  const validSignupName = useMemo(() => signupName.trim().length >= 3, [signupName]);
+  const validSignupEmail = useMemo(() => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(signupEmail.trim()), [signupEmail]);
+  const validSignupPassword = useMemo(() => signupPassword.length >= 8 && /[0-9]/.test(signupPassword) && /[A-Za-z]/.test(signupPassword), [signupPassword]);
+  const validSignupTerms = Boolean(signupTerms);
+
+  const completedSteps = useMemo(() => {
+    let count = 0;
+    if (validSignupName) count++;
+    if (validSignupEmail) count++;
+    if (validSignupPassword) count++;
+    if (validSignupTerms) count++;
+    return count;
+  }, [validSignupName, validSignupEmail, validSignupPassword, validSignupTerms]);
+
+  // Password strength (0 - 4)
+  const passwordStrength = useMemo(() => {
+    if (!signupPassword) return 0;
+    let score = 0;
+    if (signupPassword.length >= 8) score++;
+    if (/[0-9]/.test(signupPassword) && /[A-Za-z]/.test(signupPassword)) score++;
+    if ((/[A-Z]/.test(signupPassword) && /[a-z]/.test(signupPassword)) || /[^A-Za-z0-9]/.test(signupPassword)) score++;
+    if (signupPassword.length >= 12) score++;
+    return score;
+  }, [signupPassword]);
+
+  const passwordStrengthLabel = useMemo(() => {
+    if (!signupPassword) return '';
+    return ['Weak', 'Fair', 'Good', 'Strong', 'Very strong'][passwordStrength] || '';
+  }, [signupPassword, passwordStrength]);
+
+  // Initialize Halftone Canvas Engine
+  useEffect(() => {
+    if (!panelRef.current || !canvasRef.current) return;
+    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    const engine = createReticulaEngine({
+      canvas: canvasRef.current,
+      panel: panelRef.current,
+      isDark: isDarkMode,
+      reducedMotion: reduced,
+    });
+    engineRef.current = engine;
+
+    return () => {
+      engine?.destroy();
+    };
+  }, []);
+
+  // Adapt engine on theme changes
+  useEffect(() => {
+    if (engineRef.current) {
+      engineRef.current.setTheme(isDarkMode);
+    }
+  }, [isDarkMode]);
+
+  // Update canvas resolution: in signup mode, follows completedSteps; in signin mode, displays high resolution (step 3/4)
+  useEffect(() => {
+    if (engineRef.current) {
+      if (mode === 'signup' && !signupSuccess) {
+        engineRef.current.setStep(completedSteps);
+      } else {
+        engineRef.current.setStep(3);
+      }
+    }
+  }, [mode, completedSteps, signupSuccess]);
+
+  // URL query error handling
   useEffect(() => {
     const err = searchParams.get('error');
     if (err) {
       setErrorMessage(err);
       setSearchParams({});
     }
-  }, [searchParams, setSearchParams]);
-
-  // SSO error / ticket coming back from an OIDC or SAML provider
-  const [ssoProviders, setSsoProviders] = useState([]);
-  const [ssoRedeeming, setSsoRedeeming] = useState(false);
-  const [ldapProvider, setLdapProvider] = useState(null);
-  useEffect(() => {
-    const err = searchParams.get('sso_error');
-    if (err) { setErrorMessage(err); setSearchParams({}); }
+    const ssoErr = searchParams.get('sso_error');
+    if (ssoErr) {
+      setErrorMessage(ssoErr);
+      setSearchParams({});
+    }
     const ticket = searchParams.get('sso_ticket');
     if (ticket) {
       setSsoRedeeming(true);
-      fetch('/api/auth/sso/ticket', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include', body: JSON.stringify({ ticket }) })
-        .then(async (r) => { const d = await r.json(); if (!r.ok) throw new Error(d.error); handleLoginSuccess(d); })
+      fetch('/api/auth/sso/ticket', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ ticket }),
+      })
+        .then(async (r) => {
+          const d = await r.json();
+          if (!r.ok) throw new Error(d.error);
+          handleLoginSuccess(d);
+        })
         .catch((e) => setErrorMessage(e.message || 'Sign-in failed.'))
-        .finally(() => { setSsoRedeeming(false); setSearchParams({}); });
+        .finally(() => {
+          setSsoRedeeming(false);
+          setSearchParams({});
+        });
     }
   }, [searchParams, setSearchParams]);
+
+  // SSO domain discovery
   useEffect(() => {
     const domain = email.split('@')[1];
-    if (!domain || !domain.includes('.')) { setSsoProviders([]); return; }
+    if (!domain || !domain.includes('.')) {
+      setSsoProviders([]);
+      return;
+    }
     const t = setTimeout(() => {
-      fetch(`/api/auth/sso/options?email=${encodeURIComponent(email)}`).then((r) => r.json()).then((d) => setSsoProviders(d.providers || [])).catch(() => setSsoProviders([]));
+      fetch(`/api/auth/sso/options?email=${encodeURIComponent(email)}`)
+        .then((r) => r.json())
+        .then((d) => setSsoProviders(d.providers || []))
+        .catch(() => setSsoProviders([]));
     }, 350);
     return () => clearTimeout(t);
   }, [email]);
@@ -88,7 +219,10 @@ export default function Login() {
   const handleLoginSuccess = (data) => {
     login(data);
     if (data.mfa && data.mfa.required && !data.mfa.enrolled && data.mfa.graceUntil) {
-      toast(`Set up your authenticator app in Settings before ${new Date(data.mfa.graceUntil).toLocaleDateString()}.`, { icon: '🔐', duration: 7000 });
+      toast(`Set up your authenticator app in Settings before ${new Date(data.mfa.graceUntil).toLocaleDateString()}.`, {
+        icon: '🔐',
+        duration: 7000,
+      });
     }
     if (data.user?.role === 'master_admin' || data.user?.role === 'master') {
       toast.success(`Welcome, ${data.user?.fullName || 'Master Administrator'}`);
@@ -115,20 +249,18 @@ export default function Login() {
       if (!res.ok) {
         setErrorMessage(
           data.error ||
-          (res.status >= 500
-            ? 'Server is temporarily unavailable. Please verify the backend service is running.'
-            : 'Login failed. Please check your credentials.')
+            (res.status >= 500
+              ? 'Server is temporarily unavailable. Please verify the backend service is running.'
+              : 'Login failed. Please check your credentials.')
         );
         return;
       }
 
-      // Correct password, but a second step (enter or set up the authenticator code) is still needed
       if (data.requiresMfa && data.mfaToken) {
         setMfaChallenge(data);
         return;
       }
 
-      // Check if user is logging in with temporary password and must set permanent password
       if (data.mustChangePassword) {
         setFirstLoginData(data);
         return;
@@ -146,7 +278,7 @@ export default function Login() {
     }
   };
 
-  const handleSubmit = async (e) => {
+  const handleSigninSubmit = async (e) => {
     e.preventDefault();
     await executeLogin(email, password);
   };
@@ -185,35 +317,32 @@ export default function Login() {
   const handleFirstLoginSubmit = async (e) => {
     e.preventDefault();
     setFirstLoginError('');
-
     if (newPassword.length < 12) {
-      setFirstLoginError('Password must be at least 12 characters long.');
+      setFirstLoginError('Password must be at least 12 characters.');
       return;
     }
     if (newPassword !== confirmPassword) {
       setFirstLoginError('Passwords do not match.');
       return;
     }
-
     setSubmittingFirstLogin(true);
     try {
       const res = await fetch('/api/auth/first-login-password', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${firstLoginData.token}`
+          Authorization: `Bearer ${firstLoginData.token}`,
         },
         body: JSON.stringify({
           currentPassword: password,
-          newPassword
-        })
+          newPassword,
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setFirstLoginError(data.error || 'Failed to update permanent password.');
         return;
       }
-
       toast.success('Permanent password established! Welcome.');
       handleLoginSuccess({
         ...firstLoginData,
@@ -232,171 +361,256 @@ export default function Login() {
     }
   };
 
+  const shakeSignupField = useCallback((fieldKey) => {
+    setShakingField(fieldKey);
+    setTimeout(() => setShakingField(null), 520);
+  }, []);
+
+  const handleSignupSubmit = async (e) => {
+    e.preventDefault();
+    if (submittingSignup || signupSuccess) return;
+
+    const missing = [];
+    if (!validSignupName) missing.push('name');
+    if (!validSignupEmail) missing.push('email');
+    if (!validSignupPassword) missing.push('password');
+    if (!validSignupTerms) missing.push('terms');
+
+    if (missing.length > 0) {
+      const first = missing[0];
+      setSignupTouched({ name: true, email: true, password: true, terms: true });
+      shakeSignupField(first);
+      if (first === 'name') nameInputRef.current?.focus();
+      else if (first === 'email') signupEmailInputRef.current?.focus();
+      else if (first === 'password') signupPasswordInputRef.current?.focus();
+      else if (first === 'terms') termsInputRef.current?.focus();
+      return;
+    }
+
+    setSubmittingSignup(true);
+    try {
+      const res = await fetch('/api/auth/signup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: signupName.trim(),
+          email: signupEmail.trim().toLowerCase(),
+          password: signupPassword,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to create account.');
+      }
+
+      setSignupFlash(true);
+      engineRef.current?.triggerFlash();
+
+      setTimeout(() => {
+        setSubmittingSignup(false);
+        setSignupSuccess(true);
+        toast.success('Account created successfully!');
+      }, 550);
+    } catch (err) {
+      setSubmittingSignup(false);
+      toast.error(err.message || 'Signup failed.');
+      setSignupTouched((prev) => ({ ...prev, email: true }));
+      shakeSignupField('email');
+      signupEmailInputRef.current?.focus();
+    }
+  };
+
+  const handleSignupReset = () => {
+    setSignupName('');
+    setSignupEmail('');
+    setSignupPassword('');
+    setSignupTerms(false);
+    setSignupTouched({ name: false, email: false, password: false, terms: false });
+    setSignupSuccess(false);
+    setSubmittingSignup(false);
+    setSignupFlash(false);
+    engineRef.current?.reset();
+  };
+
   const isLockedError = errorMessage && errorMessage.toLowerCase().includes('locked');
 
   return (
-    <div className="relative min-h-screen w-full bg-[#0a0a0f] font-sans flex items-center justify-center p-4">
-      {/* Foreground content — Centered Single Card */}
-      <div className="relative z-10 w-full max-w-md">
-        <motion.div
-          initial={{ opacity: 0, y: 16 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.3, ease: 'easeOut' }}
-          className="flex flex-col items-center"
-        >
-          {/* Logo & Header */}
-          <div className="mb-7 flex flex-col items-center text-center">
-            <img
-              src="/Marslab_RName_Alpha_BG-1.svg"
-              alt="MarsLab Logo"
-              className="h-12 sm:h-14 w-auto object-contain drop-shadow-[0_4px_24px_rgba(168,85,247,0.25)]"
-            />
-            <p className="mt-2 text-xs sm:text-sm font-medium text-zinc-400 tracking-wide">
-              Enterprise Renewal Management System
-            </p>
+    <main className="sm-escena">
+      {/* ── LEFT: Progressive Halftone Landscape Panel ── */}
+      <aside
+        ref={panelRef}
+        className={`sm-panel ${signupSuccess ? 'is-exito' : ''}`}
+        aria-hidden="true"
+      >
+        <canvas ref={canvasRef} className="sm-trama" />
+        <i className="sm-brillo" />
+        <i className={`sm-destello ${signupFlash ? 'is-vivo' : ''}`} />
+
+        <div className="sm-panel-cab">
+          <span className="sm-logo">
+            <img src="/Marslab_RLogo_Alpha_BG.svg" alt="MarsLab Logo" className="w-5 h-5 object-contain" />
+          </span>
+          <b>MarsLab RMT</b>
+        </div>
+
+        {/* Animated Seal on Success */}
+        <div className="sm-sello">
+          <svg viewBox="0 0 96 96">
+            <circle cx="48" cy="48" r="40" />
+            <path d="M30 49l12.5 12.5L67 36" />
+          </svg>
+        </div>
+
+        {/* Halftone Footnote Banner */}
+        <p className="sm-panel-pie">
+          <span>
+            {mode === 'signup'
+              ? signupSuccess
+                ? 'All set. Welcome aboard.'
+                : SIGNUP_CAPTIONS[completedSteps]
+              : SIGNIN_CAPTIONS[0]}
+          </span>
+        </p>
+      </aside>
+
+      {/* ── RIGHT: Authentication Form Area ── */}
+      <section className="sm-lado">
+        <div className="sm-top-nav">
+          {/* Mode Switcher: Sign In / Create Account */}
+          <div className="sm-mode-switch">
+            <button
+              type="button"
+              className={`sm-mode-btn ${mode === 'signin' ? 'is-active' : ''}`}
+              onClick={() => {
+                setMode('signin');
+                setErrorMessage('');
+              }}
+            >
+              Sign In
+            </button>
+            <button
+              type="button"
+              className={`sm-mode-btn ${mode === 'signup' ? 'is-active' : ''}`}
+              onClick={() => {
+                setMode('signup');
+                setErrorMessage('');
+              }}
+            >
+              Create Account
+            </button>
           </div>
 
-          {/* 0. SECOND FACTOR: authenticator code / first-time QR setup */}
-          {mfaChallenge ? (
-            <MfaStep
-              challenge={mfaChallenge}
-              onSuccess={(data) => {
-                setMfaChallenge(null);
-                if (data.mustChangePassword) { setFirstLoginData(data); return; }
-                handleLoginSuccess(data);
-              }}
-              onCancel={(msg) => {
-                setMfaChallenge(null);
-                setPassword('');
-                if (msg) setErrorMessage(msg);
-              }}
-            />
-          ) : /* 1. FIRST-TIME LOGIN / MANDATORY PASSWORD CHANGE CARD */ firstLoginData ? (
-            <div className="w-full py-8 px-6 sm:px-8 rounded-2xl shadow-2xl bg-zinc-900/90 border border-purple-500/30">
-              <div className="text-center mb-6">
-                <div className="w-12 h-12 mx-auto rounded-full bg-purple-500/10 border border-purple-500/30 flex items-center justify-center mb-3">
-                  <KeyRound className="w-6 h-6 text-purple-400" />
-                </div>
-                <h2 className="text-xl font-bold text-white tracking-tight">Set Permanent Password</h2>
-                <p className="mt-1 text-xs text-zinc-400">
-                  You logged in with a temporary password. You must set your permanent password to activate your account.
-                </p>
-              </div>
+          {/* Theme Adaptive Toggle */}
+          <button
+            type="button"
+            className="sm-theme-toggle"
+            onClick={toggleTheme}
+            title={`Switch to ${isDarkMode ? 'light' : 'dark'} mode`}
+            aria-label="Toggle theme"
+          >
+            {isDarkMode ? <Sun className="w-4 h-4 text-amber-300" /> : <Moon className="w-4 h-4 text-slate-700" />}
+          </button>
+        </div>
 
-              <div className="p-3 mb-5 rounded-xl bg-purple-950/30 border border-purple-800/40 text-xs text-purple-200 flex items-center justify-between">
-                <div>
-                  <div className="font-semibold text-white">{firstLoginData.user?.fullName || 'User'}</div>
-                  <div className="text-[11px] text-zinc-400">{firstLoginData.user?.email}</div>
-                </div>
-                <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-purple-900/60 text-purple-300 border border-purple-700/50">
-                  First Login
-                </span>
-              </div>
+        <div className="sm-vistas">
+          {/* ============================================================== */}
+          {/* 1. SECOND FACTOR: authenticator code / first-time QR setup    */}
+          {/* ============================================================== */}
+          {mfaChallenge ? (
+            <div className="sm-vista">
+              <MfaStep
+                challenge={mfaChallenge}
+                onSuccess={(data) => {
+                  setMfaChallenge(null);
+                  if (data.mustChangePassword) { setFirstLoginData(data); return; }
+                  handleLoginSuccess(data);
+                }}
+                onCancel={(msg) => {
+                  setMfaChallenge(null);
+                  setPassword('');
+                  if (msg) setErrorMessage(msg);
+                }}
+              />
+            </div>
+          ) : /* 2. FIRST-TIME LOGIN / MANDATORY PASSWORD CHANGE */ firstLoginData ? (
+            <div className="sm-vista">
+              <h1>Set Permanent Password</h1>
+              <p className="sm-sub">You signed in with a temporary password. Choose a permanent password to activate your account.</p>
 
               {firstLoginError && (
-                <div className="mb-5 bg-red-950/50 border border-red-800/70 text-red-300 text-xs p-3.5 rounded-xl text-center leading-relaxed">
-                  {firstLoginError}
+                <div className="sm-alert-error mt-4">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <div>{firstLoginError}</div>
                 </div>
               )}
 
-              <form onSubmit={handleFirstLoginSubmit} className="space-y-4">
-                <div>
-                  <label className="block text-xs font-medium text-zinc-300 mb-1.5">New Permanent Password</label>
-                  <div className="relative">
-                    <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500" />
+              <form onSubmit={handleFirstLoginSubmit} className="sm-form mt-4">
+                <div className="sm-campo">
+                  <label>New Permanent Password</label>
+                  <div className="sm-entrada">
                     <input
                       type={showNewPassword ? 'text' : 'password'}
                       required
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
                       placeholder="At least 12 characters"
-                      className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-zinc-800 bg-black/60 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:ring-2 focus:ring-purple-500/30 focus:border-purple-500/60 transition"
                     />
                     <button
                       type="button"
+                      className="sm-ver"
                       onClick={() => setShowNewPassword((s) => !s)}
-                      className="absolute right-3.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-200"
+                      aria-label={showNewPassword ? 'Hide password' : 'Show password'}
                     >
                       {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
                   </div>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-medium text-zinc-300 mb-1.5">Confirm Permanent Password</label>
-                  <div className="relative">
-                    <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500" />
+                <div className="sm-campo">
+                  <label>Confirm Permanent Password</label>
+                  <div className="sm-entrada">
                     <input
                       type={showNewPassword ? 'text' : 'password'}
                       required
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
                       placeholder="Re-enter your new password"
-                      className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-zinc-800 bg-black/60 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:ring-2 focus:ring-purple-500/30 focus:border-purple-500/60 transition"
                     />
                   </div>
                 </div>
 
-                <div className="p-3 rounded-xl bg-zinc-950/70 border border-zinc-800 text-[11px] text-zinc-400 space-y-1">
-                  <div className="font-semibold text-zinc-300">Security Requirement:</div>
-                  <div>• Minimum 12 characters with uppercase, lowercase, number & symbol</div>
-                  <div>• Cannot be the temporary password provided by your admin</div>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={submittingFirstLogin}
-                  className="w-full mt-2 flex justify-center items-center py-2.5 px-4 rounded-xl shadow-lg bg-gradient-to-r from-purple-500 to-indigo-600 hover:from-purple-600 hover:to-indigo-700 text-sm font-semibold text-white transition-all duration-200 disabled:opacity-60 cursor-pointer"
-                >
-                  {submittingFirstLogin ? (
-                    <span className="flex items-center gap-2">
-                      <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                      Saving Password…
-                    </span>
-                  ) : (
-                    'Activate Account & Enter RMT'
-                  )}
+                <button type="submit" disabled={submittingFirstLogin} className="sm-enviar">
+                  <span className="sm-enviar-t">
+                    {submittingFirstLogin ? 'Saving Password…' : 'Activate Account & Enter RMT'}
+                  </span>
+                  {submittingFirstLogin && <i className="sm-giro" />}
                 </button>
-
-                <div className="text-center pt-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setFirstLoginData(null);
-                      setPassword('');
-                      setNewPassword('');
-                      setConfirmPassword('');
-                    }}
-                    className="text-xs text-zinc-400 hover:text-zinc-200 inline-flex items-center gap-1 transition"
-                  >
-                    <ArrowLeft className="w-3.5 h-3.5" />
-                    <span>Back to sign in</span>
-                  </button>
-                </div>
               </form>
             </div>
-          ) : forgotPasswordOpen ? (
-            /* 2. FORGOT PASSWORD CARD */
-            <div className="w-full py-8 px-6 sm:px-8 rounded-2xl shadow-2xl bg-zinc-900/90 border border-zinc-800">
-              <div className="text-center mb-6">
-                <div className="w-12 h-12 mx-auto rounded-full bg-blue-500/10 border border-blue-500/30 flex items-center justify-center mb-3">
-                  <Mail className="w-6 h-6 text-blue-400" />
-                </div>
-                <h2 className="text-xl font-bold text-white tracking-tight">Reset Password</h2>
-                <p className="mt-1 text-xs text-zinc-400">
-                  {resetMethod === 'code' ? 'Confirm it is you with the code from your authenticator app' : 'Enter your account email to receive a secure password reset link'}
-                </p>
-              </div>
+          ) : /* 3. FORGOT PASSWORD FLOW */ forgotPasswordOpen ? (
+            <div className="sm-vista">
+              <h1>Reset Password</h1>
+              <p className="sm-sub">
+                {resetMethod === 'code'
+                  ? 'Confirm your identity with the code from your authenticator app.'
+                  : 'Enter your registered work email to receive a password reset link.'}
+              </p>
 
-              <div className="flex gap-1 p-1 mb-5 rounded-xl bg-black/40 border border-zinc-800 text-xs font-semibold">
-                {[['email', 'Email me a link'], ['code', 'Use authenticator code']].map(([key, label]) => (
-                  <button
-                    key={key} type="button" onClick={() => setResetMethod(key)}
-                    className={`flex-1 py-1.5 rounded-lg transition cursor-pointer ${resetMethod === key ? 'bg-purple-600 text-white' : 'text-zinc-400 hover:text-white'}`}
-                  >
-                    {label}
-                  </button>
-                ))}
+              <div className="sm-mode-switch mt-4 mb-2">
+                <button
+                  type="button"
+                  className={`sm-mode-btn ${resetMethod === 'email' ? 'is-active' : ''}`}
+                  onClick={() => setResetMethod('email')}
+                >
+                  Email Link
+                </button>
+                <button
+                  type="button"
+                  className={`sm-mode-btn ${resetMethod === 'code' ? 'is-active' : ''}`}
+                  onClick={() => setResetMethod('code')}
+                >
+                  Authenticator Code
+                </button>
               </div>
 
               {resetMethod === 'code' ? (
@@ -405,323 +619,433 @@ export default function Login() {
                     initialIdentifier={forgotEmail || email}
                     onDone={() => { setForgotPasswordOpen(false); setResetMethod('email'); }}
                   />
-                  <div className="mt-5 text-center">
-                    <button type="button" onClick={() => { setForgotPasswordOpen(false); setResetMethod('email'); }} className="text-[11px] text-zinc-400 hover:text-white flex items-center gap-1 mx-auto cursor-pointer">
+                  <div className="mt-4 text-center">
+                    <button
+                      type="button"
+                      onClick={() => { setForgotPasswordOpen(false); setResetMethod('email'); }}
+                      className="text-xs text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
+                    >
                       <ArrowLeft className="w-3.5 h-3.5" /> Back to sign in
                     </button>
                   </div>
                 </>
               ) : forgotSuccess ? (
-                <div className="space-y-4">
-                  <div className="p-4 rounded-xl bg-emerald-950/40 border border-emerald-700/50 text-emerald-300 text-xs flex items-start gap-3">
-                    <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
-                    <div className="leading-relaxed">
-                      If an account with <strong className="text-white">{forgotEmail}</strong> exists, password reset instructions have been dispatched to your inbox. The reset link is valid for 15 minutes.
+                <div className="mt-4 space-y-4">
+                  <div className="sm-alert-success">
+                    <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5" />
+                    <div>
+                      If an account with <strong>{forgotEmail}</strong> exists, password reset instructions have been dispatched. Link valid for 15 minutes.
                     </div>
                   </div>
-
                   <button
                     type="button"
-                    onClick={() => {
-                      setForgotPasswordOpen(false);
-                      setForgotSuccess(false);
-                    }}
-                    className="w-full py-2.5 px-4 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-sm font-semibold text-white transition cursor-pointer"
+                    onClick={() => { setForgotPasswordOpen(false); setForgotSuccess(false); }}
+                    className="sm-alt-btn"
                   >
                     Return to Sign In
                   </button>
                 </div>
               ) : (
-                <form onSubmit={handleForgotSubmit} className="space-y-4">
+                <form onSubmit={handleForgotSubmit} className="sm-form mt-4">
                   {forgotError && (
-                    <div className="mb-4 bg-red-950/50 border border-red-800/70 text-red-300 text-xs p-3.5 rounded-xl text-center leading-relaxed">
-                      {forgotError}
+                    <div className="sm-alert-error">
+                      <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <div>{forgotError}</div>
                     </div>
                   )}
 
-                  <div>
-                    <label className="block text-xs font-medium text-zinc-300 mb-1.5">Registered Email</label>
-                    <div className="relative">
-                      <Mail className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500" />
+                  <div className="sm-campo">
+                    <label>Registered Email</label>
+                    <div className="sm-entrada">
                       <input
                         type="email"
                         required
                         value={forgotEmail}
                         onChange={(e) => setForgotEmail(e.target.value)}
-                        placeholder="superadmin@company.com"
-                        className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-zinc-800 bg-black/60 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500/60 transition"
+                        placeholder="you@company.com"
                       />
                     </div>
                   </div>
 
-                  <button
-                    type="submit"
-                    disabled={submittingForgot}
-                    className="w-full mt-2 flex justify-center items-center py-2.5 px-4 rounded-xl shadow-lg bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-sm font-semibold text-white transition-all duration-200 disabled:opacity-60 cursor-pointer"
-                  >
-                    {submittingForgot ? (
-                      <span className="flex items-center gap-2">
-                        <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                        Sending Reset Link…
-                      </span>
-                    ) : (
-                      'Send Reset Link'
-                    )}
+                  <button type="submit" disabled={submittingForgot} className="sm-enviar">
+                    <span className="sm-enviar-t">
+                      {submittingForgot ? 'Sending Reset Link…' : 'Send Reset Link'}
+                    </span>
+                    {submittingForgot && <i className="sm-giro" />}
                   </button>
 
                   <div className="text-center pt-2">
                     <button
                       type="button"
                       onClick={() => setForgotPasswordOpen(false)}
-                      className="text-xs text-zinc-400 hover:text-zinc-200 inline-flex items-center gap-1 transition"
+                      className="text-xs text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
                     >
-                      <ArrowLeft className="w-3.5 h-3.5" />
-                      <span>Back to sign in</span>
+                      <ArrowLeft className="w-3.5 h-3.5" /> Back to sign in
                     </button>
                   </div>
                 </form>
               )}
             </div>
-          ) : (
-            /* 3. STANDARD SIGN IN CARD */
-            <div className="w-full py-8 px-6 sm:px-8 rounded-2xl shadow-2xl bg-zinc-900/80 border border-zinc-800">
-              <div className="text-center mb-6">
-                <h2 className="text-xl font-bold text-white tracking-tight">Sign in</h2>
-                <p className="mt-1 text-xs text-zinc-400">
-                  Enter your credentials to access your console or workspace
+          ) : /* 4. SIGN UP MODE (Progressive Halftone) */ mode === 'signup' ? (
+            signupSuccess ? (
+              <div className="sm-vista">
+                <span className="sm-visto" aria-hidden="true">
+                  <svg viewBox="0 0 48 48">
+                    <circle cx="24" cy="24" r="21" />
+                    <path d="M14.5 25l6.5 6.5L33.5 18" />
+                  </svg>
+                </span>
+                <h1 tabIndex={-1}>Account created</h1>
+                <p className="sm-sub">
+                  We sent a confirmation email to <b>{signupEmail}</b> to verify your workspace access.
                 </p>
+                <div className="sm-acciones">
+                  <button
+                    className="sm-enviar sm-sin-envio"
+                    type="button"
+                    onClick={() => {
+                      setEmail(signupEmail);
+                      setMode('signin');
+                      setSignupSuccess(false);
+                    }}
+                  >
+                    <span className="sm-enviar-t">Sign In Now</span>
+                  </button>
+                  <button className="sm-reiniciar" type="button" onClick={handleSignupReset}>
+                    Start over
+                  </button>
+                </div>
               </div>
+            ) : (
+              <div className="sm-vista">
+                <h1>Create your account</h1>
+                <p className="sm-sub">Four steps and the picture resolves into focus.</p>
+
+                {/* Step Segments Indicator */}
+                <div className="sm-pasos" aria-hidden="true">
+                  <span className="sm-segs">
+                    <i className={completedSteps >= 1 ? 'is-on' : ''} />
+                    <i className={completedSteps >= 2 ? 'is-on' : ''} />
+                    <i className={completedSteps >= 3 ? 'is-on' : ''} />
+                    <i className={completedSteps >= 4 ? 'is-on' : ''} />
+                  </span>
+                  <span className="sm-n">
+                    <b key={completedSteps} className="is-pop">
+                      {completedSteps}
+                    </b>{' '}
+                    of 4
+                  </span>
+                </div>
+
+                <form className="sm-form" onSubmit={handleSignupSubmit} noValidate>
+                  {/* Field 1: Account name */}
+                  <div
+                    className={`sm-campo ${validSignupName ? 'is-hecho' : ''} ${
+                      signupTouched.name && !validSignupName ? 'is-malo' : ''
+                    } ${shakingField === 'name' ? 'is-sacude' : ''}`}
+                  >
+                    <label htmlFor="su-name">Account / Organization Name</label>
+                    <div className="sm-entrada">
+                      <input
+                        ref={nameInputRef}
+                        id="su-name"
+                        type="text"
+                        placeholder="e.g. Acme Studio"
+                        autoComplete="organization"
+                        value={signupName}
+                        onChange={(e) => setSignupName(e.target.value)}
+                        onBlur={() => setSignupTouched((p) => ({ ...p, name: true }))}
+                      />
+                      <i className="sm-ok" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><path d="M6.5 12.5l3.6 3.6 7.4-8" /></svg>
+                      </i>
+                    </div>
+                    <p className="sm-error">
+                      {signupTouched.name && !validSignupName ? 'Please enter at least 3 characters.' : ''}
+                    </p>
+                  </div>
+
+                  {/* Field 2: Email */}
+                  <div
+                    className={`sm-campo ${validSignupEmail ? 'is-hecho' : ''} ${
+                      signupTouched.email && !validSignupEmail ? 'is-malo' : ''
+                    } ${shakingField === 'email' ? 'is-sacude' : ''}`}
+                  >
+                    <label htmlFor="su-email">Work Email</label>
+                    <div className="sm-entrada">
+                      <input
+                        ref={signupEmailInputRef}
+                        id="su-email"
+                        type="email"
+                        placeholder="you@company.com"
+                        autoComplete="email"
+                        value={signupEmail}
+                        onChange={(e) => setSignupEmail(e.target.value)}
+                        onBlur={() => setSignupTouched((p) => ({ ...p, email: true }))}
+                      />
+                      <i className="sm-ok" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><path d="M6.5 12.5l3.6 3.6 7.4-8" /></svg>
+                      </i>
+                    </div>
+                    <p className="sm-error">
+                      {signupTouched.email && !validSignupEmail ? 'Please enter a valid work email.' : ''}
+                    </p>
+                  </div>
+
+                  {/* Field 3: Password */}
+                  <div
+                    className={`sm-campo sm-campo-clave ${validSignupPassword ? 'is-hecho' : ''} ${
+                      signupTouched.password && !validSignupPassword ? 'is-malo' : ''
+                    } ${shakingField === 'password' ? 'is-sacude' : ''}`}
+                  >
+                    <label htmlFor="su-pass">Password</label>
+                    <div className="sm-entrada">
+                      <input
+                        ref={signupPasswordInputRef}
+                        id="su-pass"
+                        type={signupShowPassword ? 'text' : 'password'}
+                        placeholder="Min. 8 characters with a number"
+                        autoComplete="new-password"
+                        value={signupPassword}
+                        onChange={(e) => setSignupPassword(e.target.value)}
+                        onBlur={() => setSignupTouched((p) => ({ ...p, password: true }))}
+                      />
+                      <button
+                        className="sm-ver"
+                        type="button"
+                        aria-label={signupShowPassword ? 'Hide password' : 'Show password'}
+                        onClick={() => setSignupShowPassword((p) => !p)}
+                      >
+                        <svg viewBox="0 0 24 24">
+                          <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" />
+                          <circle cx="12" cy="12" r="2.8" />
+                          <path className="sm-ver-raya" d="M4 4l16 16" />
+                        </svg>
+                      </button>
+                      <i className="sm-ok" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><path d="M6.5 12.5l3.6 3.6 7.4-8" /></svg>
+                      </i>
+                    </div>
+
+                    <div className="sm-fuerza" aria-hidden="true">
+                      <i className={passwordStrength >= 1 ? 'is-on' : ''} />
+                      <i className={passwordStrength >= 2 ? 'is-on' : ''} />
+                      <i className={passwordStrength >= 3 ? 'is-on' : ''} />
+                      <i className={passwordStrength >= 4 ? 'is-on' : ''} />
+                      <span>{passwordStrengthLabel}</span>
+                    </div>
+
+                    <p className="sm-error">
+                      {signupTouched.password && !validSignupPassword ? 'Use 8+ characters with numbers and letters.' : ''}
+                    </p>
+                  </div>
+
+                  {/* Field 4: Terms checkbox */}
+                  <label
+                    className={`sm-acepto ${signupTouched.terms && !validSignupTerms ? 'is-malo' : ''} ${
+                      shakingField === 'terms' ? 'is-sacude' : ''
+                    }`}
+                  >
+                    <input
+                      ref={termsInputRef}
+                      type="checkbox"
+                      checked={signupTerms}
+                      onChange={(e) => {
+                        setSignupTerms(e.target.checked);
+                        setSignupTouched((p) => ({ ...p, terms: true }));
+                      }}
+                    />
+                    <span className="sm-caja" aria-hidden="true">
+                      <svg viewBox="0 0 24 24"><path d="M6 12.5l4 4 8-9" /></svg>
+                    </span>
+                    <span>I agree to the terms of service and privacy policy.</span>
+                  </label>
+
+                  {/* Submit Button */}
+                  <button
+                    className={`sm-enviar ${completedSteps === 4 ? 'is-listo' : ''} ${
+                      submittingSignup ? 'is-carga' : ''
+                    }`}
+                    type="submit"
+                    aria-disabled={completedSteps < 4}
+                  >
+                    <span className="sm-enviar-t">Create Account</span>
+                    <i className="sm-giro" aria-hidden="true" />
+                  </button>
+                </form>
+              </div>
+            )
+          ) : (
+            /* ============================================================== */
+            /* 5. STANDARD SIGN IN MODE                                       */
+            /* ============================================================== */
+            <div className="sm-vista">
+              <h1>Sign in</h1>
+              <p className="sm-sub">Enter your credentials to access your console or workspace.</p>
 
               {errorMessage && (
-                <div
-                  className={`mb-5 p-3.5 rounded-xl text-xs leading-relaxed flex items-start gap-2.5 ${
-                    isLockedError
-                      ? 'bg-red-950/80 border border-red-700 text-red-200 shadow-lg shadow-red-950/50'
-                      : 'bg-red-950/50 border border-red-800/70 text-red-300'
-                  }`}
-                >
-                  <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
-                  <div className="text-left">{errorMessage}</div>
+                <div className={`sm-alert-error mt-4 ${isLockedError ? 'border-red-600' : ''}`}>
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <div>{errorMessage}</div>
                 </div>
               )}
 
               {signInMode === 'code' ? (
-                <CodeSignIn
-                  initialIdentifier={email}
-                  onSuccess={(data) => {
-                    if (data.mustChangePassword) { setFirstLoginData(data); return; }
-                    handleLoginSuccess(data);
-                  }}
-                  onUsePassword={(id) => { if (id) setEmail(id); setErrorMessage(''); setSignInMode('password'); }}
-                />
+                <div className="mt-4">
+                  <CodeSignIn
+                    initialIdentifier={email}
+                    onSuccess={(data) => {
+                      if (data.mustChangePassword) { setFirstLoginData(data); return; }
+                      handleLoginSuccess(data);
+                    }}
+                    onUsePassword={(id) => {
+                      if (id) setEmail(id);
+                      setErrorMessage('');
+                      setSignInMode('password');
+                    }}
+                  />
+                </div>
               ) : (
-              <>
-              {ssoProviders.length > 0 && (
-                <div className="space-y-2 mb-4">
-                  {ssoProviders.filter((p) => p.type !== 'ldap').map((p) => (
-                    <a key={p.id} href={`/api/auth/sso/${p.type}/${p.id}/login`} className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl border border-zinc-700 bg-zinc-900/60 text-sm text-white hover:border-purple-500/60 transition">
-                      <Shield className="w-4 h-4 text-purple-400" /> Continue with {p.name}
-                    </a>
-                  ))}
-                  {ssoProviders.find((p) => p.type === 'ldap') && (
-                    <button type="button" onClick={() => setLdapProvider(ssoProviders.find((p) => p.type === 'ldap'))} className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl border border-zinc-700 bg-zinc-900/60 text-sm text-white hover:border-purple-500/60 transition">
-                      <Shield className="w-4 h-4 text-purple-400" /> Sign in with company directory
-                    </button>
+                <>
+                  {ssoProviders.length > 0 && (
+                    <div className="space-y-2 mt-4 mb-3">
+                      {ssoProviders.map((p) => (
+                        <a
+                          key={p.id}
+                          href={`/api/auth/sso/login?providerId=${p.id}&email=${encodeURIComponent(email)}`}
+                          className="sm-alt-btn"
+                        >
+                          <Shield className="w-4 h-4 text-purple-500" /> Continue with {p.name}
+                        </a>
+                      ))}
+                    </div>
                   )}
-                  <div className="flex items-center gap-2 text-[11px] text-zinc-600 py-1"><div className="flex-1 h-px bg-zinc-800" />or use your password<div className="flex-1 h-px bg-zinc-800" /></div>
-                </div>
-              )}
-              {ssoRedeeming ? (
-                <div className="py-10 text-center text-sm text-zinc-400">Completing sign-in…</div>
-              ) : ldapProvider ? (
-                <LdapSignIn provider={ldapProvider} onBack={() => setLdapProvider(null)} onSuccess={handleLoginSuccess} onError={setErrorMessage} />
-              ) : (
-              <>
-              <form onSubmit={handleSubmit} className="space-y-4">
-                <div>
-                  <label className="block text-xs font-medium text-zinc-300 mb-1.5">
-                    Email or Username
-                  </label>
-                  <div className="relative">
-                    <Mail className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500" />
-                    <input
-                      type="text"
-                      required
-                      autoComplete="username"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="master@marslab.in or username"
-                      className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-zinc-800 bg-black/60 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:ring-2 focus:ring-purple-500/30 focus:border-purple-500/60 transition"
-                    />
-                  </div>
-                </div>
 
-                <div>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <label className="block text-xs font-medium text-zinc-300">Password</label>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setForgotPasswordOpen(true);
-                        setForgotEmail(email);
-                        setErrorMessage('');
-                      }}
-                      className="text-[11px] text-purple-400 hover:text-purple-300 transition cursor-pointer"
-                    >
-                      Forgot password?
-                    </button>
-                  </div>
-                  <div className="relative">
-                    <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500" />
-                    <input
-                      type={showPassword ? 'text' : 'password'}
-                      required
-                      autoComplete="current-password"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="••••••••"
-                      className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-zinc-800 bg-black/60 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:ring-2 focus:ring-purple-500/30 focus:border-purple-500/60 transition"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword((s) => !s)}
-                      className="absolute right-3.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-200 transition-colors"
-                      aria-label={showPassword ? 'Hide password' : 'Show password'}
-                    >
-                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                </div>
+                  <form onSubmit={handleSigninSubmit} className="sm-form mt-4">
+                    <div className="sm-campo">
+                      <label htmlFor="si-email">Email or Username</label>
+                      <div className="sm-entrada">
+                        <input
+                          id="si-email"
+                          type="text"
+                          required
+                          value={email}
+                          onChange={(e) => setEmail(e.target.value)}
+                          placeholder="master@marslab.in or username"
+                          autoComplete="username"
+                        />
+                      </div>
+                    </div>
 
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="w-full mt-2 flex justify-center items-center py-2.5 px-4 rounded-xl shadow-lg bg-gradient-to-r from-purple-500 to-indigo-600 hover:from-purple-600 hover:to-indigo-700 text-sm font-semibold text-white transition-all duration-200 disabled:opacity-60 cursor-pointer"
-                >
-                  {submitting ? (
-                    <span className="flex items-center gap-2">
-                      <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                      Signing in…
-                    </span>
-                  ) : (
-                    'Sign in'
-                  )}
-                </button>
-              </form>
-
-              <div className="my-5 flex items-center gap-3 text-[10px] uppercase tracking-wider text-zinc-600">
-                <span className="flex-1 h-px bg-zinc-800" /> or <span className="flex-1 h-px bg-zinc-800" />
-              </div>
-              <button
-                type="button"
-                onClick={() => { setErrorMessage(''); setSignInMode('code'); }}
-                className="w-full flex justify-center items-center gap-2 py-2.5 px-4 rounded-xl border border-purple-500/40 bg-purple-500/5 hover:bg-purple-500/10 text-sm font-semibold text-purple-200 transition cursor-pointer"
-              >
-                <Smartphone className="w-4 h-4" /> Sign in with authenticator code
-              </button>
-              <a href="/user-manual/" target="_blank" rel="noopener noreferrer" className="mt-4 block text-center text-xs text-zinc-500 hover:text-purple-300 transition">
-                Need help? Open the user manual
-              </a>
-              <button type="button" onClick={() => setShowSupport(true)} className="mt-1.5 block w-full text-center text-xs text-zinc-500 hover:text-purple-300 transition cursor-pointer">
-                Can't sign in? Contact support
-              </button>
-              </>
-              )}
-              </>
-              )}
-
-              {demo.accounts?.length > 0 && (
-                <div className="mt-6 border-t border-zinc-800/80 pt-4">
-                  <div className="flex items-center justify-between mb-2">
-                    <h4 className="text-xs font-semibold text-white">Demo Sandbox Logins</h4>
-                    <span className="text-[10px] text-amber-400">{demo.workspace}</span>
-                  </div>
-                  <div className="space-y-1.5">
-                    {demo.accounts.map((a) => (
-                      <div key={a.email} className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-black/40 px-3 py-2">
+                    <div className="sm-campo sm-campo-clave">
+                      <div className="flex items-center justify-between mb-1">
+                        <label htmlFor="si-pass">Password</label>
                         <button
                           type="button"
-                          onClick={() => { setEmail(a.email); setPassword(a.password); setErrorMessage(''); }}
-                          className="text-left min-w-0 flex-1 cursor-pointer"
-                          title="Fill the form with this login"
+                          onClick={() => {
+                            setForgotEmail(email);
+                            setForgotPasswordOpen(true);
+                            setForgotError('');
+                          }}
+                          className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
                         >
-                          <div className="text-xs font-medium text-zinc-200 capitalize">{a.role.replace('_', ' ')}</div>
-                          <div className="text-[10px] text-zinc-500 truncate">{a.email}</div>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={submitting}
-                          onClick={() => { setEmail(a.email); setPassword(a.password); executeLogin(a.email, a.password); }}
-                          className="text-[11px] px-2.5 py-1 rounded-md bg-purple-500/20 text-purple-300 hover:bg-purple-500/30 transition disabled:opacity-60 cursor-pointer"
-                        >
-                          Sign in
+                          Forgot password?
                         </button>
                       </div>
-                    ))}
-                  </div>
-                  <p className="mt-2 text-[10px] text-zinc-500">Sandbox data is fake, emails are disabled, and it expires automatically.</p>
-                </div>
-              )}
+                      <div className="sm-entrada">
+                        <input
+                          id="si-pass"
+                          type={showPassword ? 'text' : 'password'}
+                          required
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                          placeholder="••••••••"
+                          autoComplete="current-password"
+                        />
+                        <button
+                          type="button"
+                          className="sm-ver"
+                          aria-label={showPassword ? 'Hide password' : 'Show password'}
+                          onClick={() => setShowPassword((p) => !p)}
+                        >
+                          {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
+                    </div>
 
-              <div className="mt-6 border-t border-zinc-800/80 pt-4 flex items-center justify-center gap-1.5 text-[11px] text-zinc-500">
-                <Shield className="w-3.5 h-3.5 text-zinc-500" />
-                <span>Protected by Argon2id, AES-256-GCM and Row-Level Security</span>
-              </div>
+                    <button type="submit" disabled={submitting} className="sm-enviar is-listo">
+                      <span className="sm-enviar-t">
+                        {submitting ? 'Signing in…' : 'Sign in'}
+                      </span>
+                      {submitting && <i className="sm-giro" />}
+                    </button>
+                  </form>
+
+                  <div className="sm-divider">or</div>
+
+                  <button
+                    type="button"
+                    onClick={() => { setErrorMessage(''); setSignInMode('code'); }}
+                    className="sm-alt-btn"
+                  >
+                    <Smartphone className="w-4 h-4 text-purple-500" /> Sign in with authenticator code
+                  </button>
+
+                  {/* Demo Sandbox Quick-Logins */}
+                  {demo.accounts?.length > 0 && (
+                    <div className="sm-demo-box">
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">Demo Accounts</span>
+                        <span className="text-[10px] text-amber-500 font-medium">{demo.workspace}</span>
+                      </div>
+                      <div className="space-y-1">
+                        {demo.accounts.map((a) => (
+                          <div
+                            key={a.email}
+                            className="sm-demo-item"
+                            onClick={() => {
+                              setEmail(a.email);
+                              setPassword(a.password);
+                              setErrorMessage('');
+                            }}
+                          >
+                            <div>
+                              <div className="font-semibold text-slate-800 dark:text-slate-100">{a.roleName || a.role}</div>
+                              <div className="text-[10px] text-slate-500">{a.email}</div>
+                            </div>
+                            <span className="text-[10px] font-semibold text-blue-600 dark:text-blue-400">Select →</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="mt-5 text-center space-y-1">
+                    <a
+                      href="/user-manual/"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="block text-xs text-slate-500 hover:text-blue-500 dark:hover:text-blue-400 transition"
+                    >
+                      Need help? Open the user manual
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => setShowSupport(true)}
+                      className="block w-full text-xs text-slate-500 hover:text-blue-500 dark:hover:text-blue-400 transition cursor-pointer"
+                    >
+                      Can't sign in? Contact support
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
           )}
-        </motion.div>
-      </div>
-      {showSupport && <SupportRequestModal onClose={() => setShowSupport(false)} />}
-    </div>
-  );
-}
+        </div>
+      </section>
 
-function LdapSignIn({ provider, onBack, onSuccess, onError }) {
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [busy, setBusy] = useState(false);
-  const submit = async (e) => {
-    e.preventDefault();
-    setBusy(true);
-    try {
-      const res = await fetch('/api/auth/sso/ldap/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ providerId: provider.id, username, password }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) { onError(data.error || 'Sign-in failed.'); return; }
-      onSuccess(data);
-    } catch {
-      onError('Could not reach the server. Please ensure the backend server is running on port 3001.');
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <form onSubmit={submit} className="space-y-4">
-      <p className="text-xs text-zinc-400">Sign in with your {provider.name} directory username and password.</p>
-      <div>
-        <label className="block text-xs font-medium text-zinc-300 mb-1.5">Username or email</label>
-        <div className="relative">
-          <Mail className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500" />
-          <input type="text" required autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-zinc-800 bg-black/60 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:ring-2 focus:ring-purple-500/30 focus:border-purple-500/60 transition" />
-        </div>
-      </div>
-      <div>
-        <label className="block text-xs font-medium text-zinc-300 mb-1.5">Password</label>
-        <div className="relative">
-          <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500" />
-          <input type="password" required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-zinc-800 bg-black/60 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:ring-2 focus:ring-purple-500/30 focus:border-purple-500/60 transition" />
-        </div>
-      </div>
-      <button type="submit" disabled={busy} className="w-full py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-sm font-semibold text-white transition disabled:opacity-60">
-        {busy ? 'Signing in…' : 'Sign in'}
-      </button>
-      <button type="button" onClick={onBack} className="w-full text-center text-xs text-zinc-500 hover:text-purple-300 transition">
-        ← Back
-      </button>
-    </form>
+      {/* Support Request Modal */}
+      {showSupport && <SupportRequestModal onClose={() => setShowSupport(false)} />}
+    </main>
   );
 }

@@ -240,6 +240,85 @@ async function rememberDaysFor(s, profile) {
   return (await getMfaPolicy(profile.tenantId)).rememberDays;
 }
 
+// ==========================================
+// PUBLIC REGISTRATION / SIGNUP
+// ==========================================
+router.post('/signup', async (req, res) => {
+  const { name, email, password } = req.body || {};
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+  const fullName = String(name || '').trim();
+
+  if (!fullName || fullName.length < 3) {
+    return res.status(400).json({ error: 'Please enter at least 3 characters for the account name.' });
+  }
+  if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(normalizedEmail)) {
+    return res.status(400).json({ error: 'Please enter a valid work email address.' });
+  }
+  if (!password || password.length < 8) {
+    return res.status(400).json({ error: 'Password must be at least 8 characters long.' });
+  }
+
+  try {
+    // Check for duplicate email
+    const { rows: existing } = await db.query(
+      'SELECT id FROM users WHERE LOWER(email) = LOWER($1)',
+      [normalizedEmail]
+    );
+    if (existing.length > 0) {
+      return res.status(409).json({ error: 'An account with this email address already exists. Please sign in instead.' });
+    }
+
+    // Resolve tenant
+    let tenantId = req.tenant?.id;
+    if (!tenantId) {
+      const { rows: tRows } = await db.query('SELECT id FROM tenants LIMIT 1');
+      tenantId = tRows[0]?.id || 'a1cec6b9-e5cc-407c-a7ef-b1ab1c2f3954';
+    }
+
+    // Unique username generation
+    let username = normalizedEmail.split('@')[0].toLowerCase().replace(/[^a-z0-9._-]/g, '') || 'user';
+    const base = username;
+    let counter = 1;
+    while ((await db.query('SELECT 1 FROM users WHERE username = $1', [username])).rowCount > 0) {
+      username = `${base}_${counter++}`;
+    }
+
+    const hashedPassword = await hashPassword(password);
+    const colors = ['#6366f1', '#3b82f6', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899'];
+    const avatarColor = colors[Math.floor(Math.random() * colors.length)];
+
+    const { rows: [newUser] } = await db.query(
+      `INSERT INTO users (username, email, password, full_name, role, avatar_color, is_active, tenant_id)
+       VALUES ($1, $2, $3, $4, 'user', $5, TRUE, $6)
+       RETURNING id, username, email, full_name, role`,
+      [username, normalizedEmail, hashedPassword, fullName, avatarColor, tenantId]
+    );
+
+    try {
+      await logAudit(req, {
+        action: 'user.signup',
+        targetType: 'user',
+        targetId: newUser.id,
+        details: { email: normalizedEmail, fullName }
+      });
+    } catch (_) {}
+
+    res.status(201).json({
+      success: true,
+      message: 'Account created successfully.',
+      user: {
+        id: newUser.id,
+        username: newUser.username,
+        email: newUser.email,
+        fullName: newUser.full_name
+      }
+    });
+  } catch (err) {
+    console.error('[Signup error]', err);
+    res.status(500).json({ error: 'Failed to create account. Please try again later.' });
+  }
+});
+
 router.post('/login', async (req, res) => {
   const { email, username, password, mfaCode } = req.body || {};
   const identifier = (email || username || '').trim();
