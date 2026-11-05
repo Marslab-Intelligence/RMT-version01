@@ -1,0 +1,205 @@
+// Nemotron integration for Ask RMT — talks to RMT's own model server (an OpenAI-compatible endpoint
+// reached today via an SSH tunnel to a DGX Spark box; NEMOTRON_BASE_URL/KEY/MODEL can point anywhere
+// OpenAI-compatible, so this is not tied to that specific tunnel).
+//
+// Design rules this file enforces so the model stays a reliable part of RMT rather than a generic
+// chatbot bolted on:
+//   1. Scope — the system prompt refuses anything that isn't about RMT/renewals, every call.
+//   2. Grounding — the model is told to answer ONLY from a DATA block of real numbers the caller
+//      fetched from Postgres. It is explicitly forbidden from inventing figures. Callers are
+//      responsible for building that DATA block from real queries (see nlq/engine.js's
+//      gatherGroundingSnapshot) — this file never queries the database for facts itself.
+//   3. Fail soft — every exported function returns `{ success: false }` / `null` on any error or
+//      timeout rather than throwing, so a dead or slow model endpoint never breaks Ask RMT; callers
+//      fall back to the existing deterministic behaviour.
+import axios from 'axios';
+import db from '../db.js';
+
+// No hardcoded key here on purpose — the real key lives only in .env (gitignored). Every exported
+// function below fails soft when it's missing, so a checkout without that .env just runs without
+// the model rather than breaking.
+const DGX_BASE_URL = process.env.NEMOTRON_BASE_URL || process.env.OPENAI_BASE_URL || 'http://127.0.0.1:14000/v1';
+const DGX_API_KEY = process.env.NEMOTRON_API_KEY || process.env.OPENAI_API_KEY || '';
+const DGX_MODEL = process.env.NEMOTRON_MODEL || process.env.OPENAI_MODEL || 'nemotron-lightning';
+
+const SYSTEM_PROMPT = `You are "Ask RMT", the built-in assistant inside RMT (Renewal Management Tool). You help users understand and act on their renewal, contract, quotation, pricing, risk, payment, vendor, department and forecast data, and you help them use RMT itself.
+
+Rules you always follow:
+1. Scope: only answer questions about renewals, contracts, quotations, pricing, payments, risk, anomalies, forecasts, departments/vendors, or how to use RMT. For anything else (general knowledge, coding, news, other software, personal topics) decline in one short, friendly sentence and invite an RMT question instead. Never answer the off-topic question itself, even partially.
+2. Grounding: you may be given a DATA block with real figures pulled live from the user's RMT database. Use ONLY those numbers and facts — never invent, estimate, round, or guess a figure, date, client name or renewal ID that was not given to you. If the DATA block doesn't contain what's needed to answer precisely, say plainly that you don't have that figure yet rather than guessing one.
+3. Tone: friendly, direct and practical — busy renewal/sales/finance people are asking. Prefer short paragraphs or a few bullet points over long essays. When the question describes a problem, always end with one concrete next step.
+4. Identity: if asked who you are, say you're RMT's own built-in assistant — not a third-party chatbot.`;
+
+/** Checks if the model endpoint is reachable, with a short timeout so this never hangs a request. */
+export async function checkNemotronHealth() {
+  if (!DGX_API_KEY) return false;
+  try {
+    const res = await axios.get(`${DGX_BASE_URL}/models`, {
+      headers: { Authorization: `Bearer ${DGX_API_KEY}` },
+      timeout: 2500,
+    });
+    return res.status === 200;
+  } catch (_) {
+    return false;
+  }
+}
+
+/** Parses the model's chain-of-thought into short display steps for the UI's "Thought for Ns" row. */
+function parseReasoningToSteps(reasoningText) {
+  if (!reasoningText) return [];
+  const lines = reasoningText
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0 && !/^\*{0,2}(here'?s a )?thinking process/i.test(l));
+
+  const steps = [];
+  let currentStep = '';
+  for (const line of lines) {
+    const isNewStep = /^(\*{0,2}\d+[.)]|\*{0,2}[-*])\s+/.test(line);
+    if (isNewStep) {
+      if (currentStep) steps.push(currentStep);
+      currentStep = line.replace(/^(\*{0,2}\d+[.)]|\*{0,2}[-*])\s+/, '').replace(/\*+/g, '').trim();
+    } else if (currentStep) {
+      currentStep += ` ${line.replace(/\*+/g, '').trim()}`;
+    }
+  }
+  if (currentStep) steps.push(currentStep);
+  return steps.slice(0, 6).map((s) => (s.length > 160 ? `${s.slice(0, 157)}...` : s));
+}
+
+/**
+ * Answers a question using the model, grounded in `groundingText` (a plain-text block of real
+ * numbers the caller already fetched from Postgres). Returns { success:false } on any failure —
+ * callers must have a deterministic fallback ready.
+ */
+export async function askNemotron({ question, groundingText = '', user = {}, tenant = {} }) {
+  if (!DGX_API_KEY) return { success: false, error: 'NEMOTRON_API_KEY is not configured.' };
+  const t0 = Date.now();
+  const userContent = groundingText
+    ? `DATA (live from RMT, use only these facts):\n${groundingText}\n\nQUESTION: ${question}`
+    : `No specific data was pulled for this question — answer from general RMT product knowledge only, and do not state any specific figures.\n\nQUESTION: ${question}`;
+
+  try {
+    const response = await axios.post(
+      `${DGX_BASE_URL}/chat/completions`,
+      {
+        model: DGX_MODEL,
+        messages: [
+          { role: 'system', content: `${SYSTEM_PROMPT}\nUser role: ${user?.role || 'user'}. Tenant: ${tenant?.name || tenant?.company_name || 'this organization'}.` },
+          { role: 'user', content: userContent },
+        ],
+        max_tokens: 2400,
+        temperature: 0.3,
+      },
+      { headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${DGX_API_KEY}` }, timeout: 55000 },
+    );
+
+    const message = response.data?.choices?.[0]?.message || {};
+    const rawReasoning = message.reasoning_content || message.provider_specific_fields?.reasoning || '';
+    const answer = (message.content || '').trim();
+    if (!answer) return { success: false, error: 'Model returned no content (likely truncated by max_tokens).' };
+
+    return {
+      success: true,
+      answer,
+      thinking: {
+        steps: parseReasoningToSteps(rawReasoning),
+        durationMs: Date.now() - t0,
+        model: `${DGX_MODEL} (RMT model server)`,
+        rawReasoning,
+      },
+    };
+  } catch (err) {
+    console.error('[nemotronService] askNemotron failed:', err?.response?.data || err.message);
+    return { success: false, error: err.message };
+  }
+}
+
+/**
+ * Drafts a real, generated renewal follow-up email (subject + body) from actual renewal fields —
+ * not a template fill-in. Returns null on any failure so the caller can fall back to the existing
+ * template draft; the email is never sent from here, same as the template path (approval-gated
+ * downstream in the agent tool registry).
+ */
+export async function draftScenarioEmail({ renewal, tone = 'neutral', instructions = '' }) {
+  if (!DGX_API_KEY) return null;
+  const facts = [
+    `Client: ${renewal.client_name || 'the client'}`,
+    `Service: ${renewal.service || 'the service'}`,
+    `Unique ID: ${renewal.unique_id || ''}`,
+    renewal.renewal_date ? `Renewal date: ${new Date(renewal.renewal_date).toLocaleDateString('en-IN')}` : null,
+    `Status: ${renewal.renewal_confirmation || renewal.status || 'pending'}`,
+    `Requested tone: ${tone} (neutral = informative check-in, urgent = time-sensitive, friendly = warm/relationship-building)`,
+    instructions ? `Extra instructions from the user: ${instructions}` : null,
+  ].filter(Boolean).join('\n');
+
+  const systemPrompt = `You draft short, professional renewal follow-up emails for RMT. Write ONLY the email — no preamble, no explanation, no markdown. Keep it under 120 words. Match the requested tone exactly. Use only the facts given — never invent dates, amounts, contract terms or details not provided. Respond with a JSON object with exactly two keys: "subject" and "body" (body is plain text using \\n for line breaks, ending with "Thanks," on its own line with no name after it).`;
+
+  try {
+    const response = await axios.post(
+      `${DGX_BASE_URL}/chat/completions`,
+      {
+        model: DGX_MODEL,
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: facts },
+        ],
+        max_tokens: 2800,
+        temperature: 0.5,
+        response_format: { type: 'json_object' },
+      },
+      // This model does its chain-of-thought inside the same token budget as the answer, and that
+      // reasoning is verbose (often 1500+ tokens) before it ever writes the JSON. Observed latency on
+      // the current shared DGX endpoint: successful drafts land in 15-24s; anything past this timeout
+      // is worth giving up on and falling back to the template rather than making someone wait longer.
+      { headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${DGX_API_KEY}` }, timeout: 40000 },
+    );
+
+    const content = response.data?.choices?.[0]?.message?.content;
+    if (!content) return null;
+    const parsed = JSON.parse(content);
+    if (!parsed.subject || !parsed.body) return null;
+    return { subject: String(parsed.subject).slice(0, 200), body: String(parsed.body).slice(0, 4000) };
+  } catch (err) {
+    console.error('[nemotronService] draftScenarioEmail failed:', err?.response?.data || err.message);
+    return null;
+  }
+}
+
+/**
+ * Self-learning dataset logger: saves every Nemotron-answered Q&A (and later, feedback on it) so
+ * there is a real, growing dataset of this tenant's actual renewal questions and good answers —
+ * usable for prompt-example curation now, and for an actual fine-tune later if that's undertaken.
+ * This does not itself change the model's weights.
+ */
+export async function logNemotronTrainingEpisode({ tenantId, userId, question, intent, answer, reasoning, feedbackScore }) {
+  try {
+    await db.query(`
+      CREATE TABLE IF NOT EXISTS nemotron_training_dataset (
+        id SERIAL PRIMARY KEY,
+        tenant_id UUID,
+        user_id INTEGER,
+        prompt TEXT NOT NULL,
+        intent VARCHAR(100),
+        completion TEXT NOT NULL,
+        reasoning TEXT,
+        feedback_score INTEGER DEFAULT 0,
+        model_name VARCHAR(100) DEFAULT 'nemotron-lightning',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      )
+    `);
+    await db.query(`
+      INSERT INTO nemotron_training_dataset (tenant_id, user_id, prompt, intent, completion, reasoning, feedback_score)
+      VALUES ($1, $2, $3, $4, $5, $6, $7)
+    `, [tenantId || null, userId || null, question, intent, answer, reasoning || null, feedbackScore || 0]);
+  } catch (e) {
+    console.error('[nemotron training log error]:', e.message);
+  }
+}
+
+export default {
+  checkNemotronHealth,
+  askNemotron,
+  draftScenarioEmail,
+  logNemotronTrainingEpisode,
+};

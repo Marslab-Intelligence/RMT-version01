@@ -8,6 +8,7 @@ import db from '../../db.js';
 import { buildScopeClause, isRecordVisibleToUser, isAdminLike } from '../../utils/scope.js';
 import { marginOf } from '../../services/renewalIntel/financeIntel.js';
 import { sanitizeContext } from '../cognitive/injectionGuard.js';
+import { draftScenarioEmail } from '../../services/nemotronService.js';
 
 export class ToolInputError extends Error {}
 export class ToolScopeError extends Error {}
@@ -177,10 +178,14 @@ export const TOOLS = {
     async run(rawArgs, ctx) {
       const { renewalId, tone } = validate(this.args, rawArgs);
       const r = await loadRenewal('draft_client_email', { id: renewalId }, ctx);
-      const subject = `Following up — ${r.service} renewal (${r.unique_id})`;
-      const body = `Hi,\n\nWanted to check in about the ${r.service} renewal due ${new Date(r.renewal_date).toLocaleDateString('en-IN')}. ${tone === 'urgent' ? 'This is time-sensitive, so a quick response would help a lot.' : 'Happy to help with anything you need to move this forward.'}\n\nThanks.`;
-      // never sent here — always goes through the normal approval UI before dispatch
-      return { draft: { to: r.client_email, subject, body }, citation: [{ table: 'renewals', id: r.id }] };
+      const fallbackSubject = `Following up — ${r.service} renewal (${r.unique_id})`;
+      const fallbackBody = `Hi,\n\nWanted to check in about the ${r.service} renewal due ${new Date(r.renewal_date).toLocaleDateString('en-IN')}. ${tone === 'urgent' ? 'This is time-sensitive, so a quick response would help a lot.' : 'Happy to help with anything you need to move this forward.'}\n\nThanks.`;
+      // Real generated draft when the model server is reachable; template fallback otherwise — never
+      // sent either way, always goes through the normal approval UI before dispatch.
+      const generated = await draftScenarioEmail({ renewal: r, tone }).catch(() => null);
+      const subject = generated?.subject || fallbackSubject;
+      const body = generated?.body || fallbackBody;
+      return { draft: { to: r.client_email, subject, body }, generatedByAI: !!generated, citation: [{ table: 'renewals', id: r.id }] };
     },
   },
 };

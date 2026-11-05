@@ -8,6 +8,7 @@ import { createDot, setDotStatus } from '../../agent/dotEngine.js';
 import { TOOLS } from '../../agent/tools/registry.js';
 import { getDepartmentMetrics, getVendorConcentrationMetrics } from '../intelligence/metricsEngine.js';
 import { generateCorporateForecast } from '../intelligence/forecastingEngine.js';
+import { askNemotron, logNemotronTrainingEpisode } from '../nemotronService.js';
 
 const inr = (n) => `₹${Math.round(Number(n) || 0).toLocaleString('en-IN')}`;
 const lakh = (n) => (n >= 1e7 ? `₹${(n / 1e7).toFixed(2)} crore` : n >= 1e5 ? `₹${(n / 1e5).toFixed(1)} lakh` : inr(n));
@@ -96,6 +97,65 @@ async function findClient(question, ctx) {
   if (!best && ctx?.client && /\b(they|their|them|it|its|that (client|customer)|same)\b/.test(q)) return { kind: 'client', id: ctx.client.id, name: ctx.client.name, fromContext: true };
   if (!best && notFoundId) return { kind: 'unknown_id', unique_id: notFoundId, name: notFoundId };
   return best;
+}
+
+// A compact, real-numbers snapshot of the asker's renewal portfolio, handed to Nemotron as grounding
+// so it reasons over actual data instead of inventing figures. Built the same scope-safe way every
+// other query in this file is — a user only ever sees numbers for what they're allowed to see.
+async function gatherGroundingSnapshot(user, tenant) {
+  try {
+    const sc = buildScopeClause(user, 1, 'r', tenant), S = sc.clause, P = sc.params;
+    const base = `FROM renewals r LEFT JOIN renewal_risk k ON k.renewal_id = r.id WHERE r.is_deleted = false${S}`;
+    const { rows: [stats] } = await db.query(`SELECT
+        COUNT(*) FILTER (WHERE ${OPEN})::int AS open_count,
+        COALESCE(SUM(r.value) FILTER (WHERE ${OPEN}), 0)::float AS open_value,
+        COUNT(*) FILTER (WHERE ${OPEN} AND k.tier IN ('high','critical'))::int AS at_risk_count,
+        COALESCE(SUM(r.value) FILTER (WHERE ${OPEN} AND k.tier IN ('high','critical')), 0)::float AS at_risk_value,
+        COUNT(*) FILTER (WHERE ${OPEN} AND r.renewal_date BETWEEN CURRENT_DATE AND CURRENT_DATE + INTERVAL '30 days')::int AS due_30_count,
+        COUNT(*) FILTER (WHERE ${OPEN} AND r.renewal_date < CURRENT_DATE)::int AS lapsed_count
+      ${base}`, P);
+    const { rows: [pay] } = await db.query(`SELECT COUNT(*)::int AS overdue_count, COALESCE(SUM(r.invoice_value - COALESCE(r.payment_amount,0)),0)::float AS overdue_value
+      ${base} AND r.invoice_status = 'Sent' AND COALESCE(r.payment_status,'No') <> 'Yes'`, P);
+    const { rows: [anom] } = await db.query(`SELECT COUNT(*)::int AS count FROM renewal_anomalies a JOIN renewals r ON r.id = a.renewal_id WHERE r.is_deleted = false${S} AND a.status IN ('open','needs_review')`, P);
+    return [
+      `Open renewals: ${stats.open_count}, total value ${lakh(stats.open_value)}.`,
+      `At-risk (high/critical tier): ${stats.at_risk_count}, total value ${lakh(stats.at_risk_value)}.`,
+      `Due in next 30 days: ${stats.due_30_count}.`,
+      `Lapsed/expired: ${stats.lapsed_count}.`,
+      `Overdue invoices: ${pay.overdue_count}, total outstanding ${lakh(pay.overdue_value)}.`,
+      `Open anomalies needing review: ${anom.count}.`,
+    ].join('\n');
+  } catch (e) {
+    console.error('[nlq] gatherGroundingSnapshot failed:', e.message);
+    return '';
+  }
+}
+
+/** Shared by the "no intent matched" path and the switch's default case: tries Nemotron grounded in
+ * real portfolio numbers, logs the episode for the training dataset, and returns null (never throws)
+ * so callers always have a deterministic message ready to show instead. */
+async function tryNemotronFallback(q, user, tenant, ctx) {
+  const snapshot = await gatherGroundingSnapshot(user, tenant);
+  const nemo = await askNemotron({ question: q, groundingText: snapshot, user, tenant });
+  if (!nemo.success || !nemo.answer) return null;
+  const result = {
+    handled: true,
+    intent: 'nemotron_intelligence',
+    answer: nemo.answer,
+    followUps: HELP.slice(0, 4),
+    thinking: nemo.thinking,
+    context: ctx,
+    confidence: 0.85,
+  };
+  logNemotronTrainingEpisode({
+    tenantId: tenant?.id || user.tenantId,
+    userId: user.id,
+    question: q,
+    intent: 'nemotron_intelligence',
+    answer: nemo.answer,
+    reasoning: nemo.thinking?.rawReasoning,
+  }).catch(() => {});
+  return result;
 }
 
 const FOLLOW = {
@@ -228,7 +288,11 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
   if ((intent === 'next_action' || intent === 'risk_list') && client && /\b(why|explain|how come)\b/i.test(q)) intent = 'risk_explain';
   if (intent === 'risk_explain' && !client) intent = 'risk_list';
   if (intent === 'client_summary' && !client) intent = null;
-  if (!intent) return { handled: false, intent: 'none', answer: 'I could not tell what you want to know. Here are some things I can answer from your renewal data and system helpdesk:', followUps: HELP.slice(0, 5), confidence: 0, context: ctx };
+  if (!intent) {
+    const nemo = await tryNemotronFallback(q, user, tenant, ctx);
+    if (nemo) return nemo;
+    return { handled: false, intent: 'none', answer: 'I could not tell what you want to know. Here are some things I can answer from your renewal data and system helpdesk:', followUps: HELP.slice(0, 5), confidence: 0, context: ctx };
+  }
   const tr = parseNaturalTimeRange(q, { now });
   const tier = (q.toLowerCase().match(/\b(critical|high|medium|low)\b/) || [])[1];
   const topN = Math.min(25, parseInt((q.match(/\btop (\d+)\b/i) || [])[1], 10) || 10);
@@ -1048,7 +1112,8 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
       }
 
       default: {
-        result = {
+        const nemo = await tryNemotronFallback(q, user, tenant, nextCtx);
+        result = nemo || {
           handled: false,
           intent: 'none',
           answer: 'I am not sure how to answer that yet. Try asking about renewals risk, due dates, actions, or ask helpdesk questions like “How do I create a quotation?”',
