@@ -5,7 +5,7 @@
 import db from '../db.js';
 import { runWithTenantContext } from '../context/tenantContext.js';
 import { plan, GOALS } from './cognitive/planner.js';
-import { TOOLS } from './tools/registry.js';
+import { TOOLS, detectEmailScenario } from './tools/registry.js';
 
 const HEARTBEAT_MINUTES = 15;
 
@@ -25,6 +25,17 @@ export function parseGoalText(text) {
     if (/^l|lakh/i.test(moneyMatch[2] || '')) v *= 1e5; else if (/^cr|crore/i.test(moneyMatch[2] || '')) v *= 1e7;
     scope.watch = scope.watch ? 'both' : 'overdue_payments'; standards.minOverdueValue = v;
   }
+  // A separate boolean, not another scope.watch value — so it can combine with either of the above
+  // (e.g. "watch overdue payments above ₹5L and draft follow-up emails for anything needing outreach")
+  // without touching the existing watch-string matching at all.
+  if (/\b(draft|write|prepare|send)\b.*\b(email|outreach|follow[- ]?up)\b/i.test(t) || /\boutreach\b/i.test(t)) {
+    scope.outreach = true;
+    const daysMatch = t.match(/\bwithin\s+(\d{1,3})\s*days?\b/i);
+    if (daysMatch) standards.outreachWindowDays = Number(daysMatch[1]);
+  }
+  // draft_client_email is external_send — always proposed for approval regardless of authority_level
+  // (tickDot enforces this directly below), so "automatically" here only ever affects read/reversible
+  // tools like add_note, never whether an email draft needs a human to approve it.
   const authority = /\b(without asking|automatically|don'?t ask)\b/i.test(t) ? 'act_internal' : 'propose';
   return { monitoring_scope: scope, standards, authority_level: authority, understood: Object.keys(scope).length > 0 };
 }
@@ -79,6 +90,31 @@ async function tickDot(dot) {
     const rate = won + lost > 0 ? (won / (won + lost)) * 100 : 100;
     if (rate < (dot.standards.minPct || 0)) {
       const step = await queueStep(dot, 'search_renewals', { tier: 'high' }, `Renewal rate is ${rate.toFixed(1)}%, below your ${dot.standards.minPct}% target. Here are the at-risk renewals most likely to be why.`);
+      if (step) notices.push(step);
+    }
+  }
+  if (scope.outreach) {
+    const windowDays = dot.standards.outreachWindowDays || 14;
+    // Renewals that genuinely need a human touchpoint right now: an overdue invoice, a renewal date
+    // closing in fast with nothing confirmed, or one that just lapsed in the last 30 days — the same
+    // three "real" scenarios detectEmailScenario() recognizes (standard/thank-you aren't urgent
+    // enough to proactively draft for; those stay available on-demand via chat).
+    const { rows } = await db.query(`
+      SELECT r.* FROM renewals r
+      WHERE r.is_deleted = false
+        AND r.renewal_confirmation NOT IN ('renewed','lost','cancelled','service_discontinued')
+        AND (
+          (r.invoice_status = 'Sent' AND COALESCE(r.payment_status,'No') <> 'Yes')
+          OR r.renewal_date BETWEEN CURRENT_DATE AND CURRENT_DATE + ($1 || ' days')::interval
+          OR (r.renewal_date < CURRENT_DATE AND r.renewal_date >= CURRENT_DATE - INTERVAL '30 days')
+        )
+      ORDER BY r.renewal_date ASC NULLS LAST
+      LIMIT 8
+    `, [windowDays]);
+    for (const r of rows) {
+      const scenario = detectEmailScenario(r);
+      const step = await queueStep(dot, 'draft_client_email', { renewalId: r.id, scenario },
+        `"${dot.title}": ${r.client_name}'s renewal (${r.unique_id}) needs outreach — ${scenario.replace(/_/g, ' ')}. Drafted for your review; nothing is sent until you approve it.`);
       if (step) notices.push(step);
     }
   }

@@ -115,25 +115,38 @@ export async function askNemotron({ question, groundingText = '', user = {}, ten
   }
 }
 
+// What situation the renewal is actually in — real content logic, not a tone label. Keys match
+// agent/tools/registry.js's EMAIL_SCENARIOS and detectEmailScenario() exactly.
+const SCENARIO_GUIDANCE = {
+  standard_checkin: 'This is a routine periodic check-in, well ahead of the renewal date. Keep it low-pressure and informative — confirm things are on track and invite questions.',
+  payment_overdue: 'There is an overdue invoice on this account. Reference the outstanding amount (if given below) plainly and politely, without sounding accusatory — ask them to settle it, and use the moment to also confirm their renewal intent.',
+  about_to_expire: 'The renewal date is very close and nothing has been confirmed yet. Convey genuine urgency without being pushy — ask directly for a decision or a quick call before the date passes.',
+  lapsed_winback: 'This renewal has already passed its date without being renewed. Acknowledge that warmly with no blame, and invite them to re-activate — focus on the value of continuing, not on what was missed.',
+  thank_you_renewed: 'This renewal was just confirmed renewed. Write a short thank-you note confirming it and inviting any questions about next steps. Do not ask them to renew — they already did.',
+};
+
 /**
- * Drafts a real, generated renewal follow-up email (subject + body) from actual renewal fields —
- * not a template fill-in. Returns null on any failure so the caller can fall back to the existing
- * template draft; the email is never sent from here, same as the template path (approval-gated
- * downstream in the agent tool registry).
+ * Drafts a real, generated renewal follow-up email (subject + body) from actual renewal fields and
+ * a real situational scenario — not a template fill-in, and not just a tone picker. Returns null on
+ * any failure so the caller can fall back to the existing template draft; the email is never sent
+ * from here, same as the template path (approval-gated downstream in the agent tool registry).
  */
-export async function draftScenarioEmail({ renewal, tone = 'neutral', instructions = '' }) {
+export async function draftScenarioEmail({ renewal, tone = 'neutral', scenario = 'standard_checkin', instructions = '' }) {
   if (!DGX_API_KEY) return null;
+  const outstanding = Number(renewal.invoice_value || 0) - Number(renewal.payment_amount || 0);
   const facts = [
     `Client: ${renewal.client_name || 'the client'}`,
     `Service: ${renewal.service || 'the service'}`,
     `Unique ID: ${renewal.unique_id || ''}`,
     renewal.renewal_date ? `Renewal date: ${new Date(renewal.renewal_date).toLocaleDateString('en-IN')}` : null,
     `Status: ${renewal.renewal_confirmation || renewal.status || 'pending'}`,
-    `Requested tone: ${tone} (neutral = informative check-in, urgent = time-sensitive, friendly = warm/relationship-building)`,
+    scenario === 'payment_overdue' && outstanding > 0 ? `Outstanding invoice amount: ₹${Math.round(outstanding).toLocaleString('en-IN')}` : null,
+    `Scenario: ${scenario.replace(/_/g, ' ')} — ${SCENARIO_GUIDANCE[scenario] || SCENARIO_GUIDANCE.standard_checkin}`,
+    `Requested tone: ${tone} (neutral = informative, urgent = time-sensitive, friendly = warm/relationship-building)`,
     instructions ? `Extra instructions from the user: ${instructions}` : null,
   ].filter(Boolean).join('\n');
 
-  const systemPrompt = `You draft short, professional renewal follow-up emails for RMT. Write ONLY the email — no preamble, no explanation, no markdown. Keep it under 120 words. Match the requested tone exactly. Use only the facts given — never invent dates, amounts, contract terms or details not provided. Respond with a JSON object with exactly two keys: "subject" and "body" (body is plain text using \\n for line breaks, ending with "Thanks," on its own line with no name after it).`;
+  const systemPrompt = `You draft short, professional renewal follow-up emails for RMT. Write ONLY the email — no preamble, no explanation, no markdown. Keep it under 130 words. The Scenario line below is the actual situation — let it drive what the email says, not just its tone. Match the requested tone for the emotional register on top of that. Use only the facts given — never invent dates, amounts, contract terms or details not provided. Respond with a JSON object with exactly two keys: "subject" and "body" (body is plain text using \\n for line breaks, ending with "Thanks," on its own line with no name after it).`;
 
   try {
     const response = await axios.post(
