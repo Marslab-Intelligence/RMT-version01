@@ -22,13 +22,20 @@ const DGX_BASE_URL = process.env.NEMOTRON_BASE_URL || process.env.OPENAI_BASE_UR
 const DGX_API_KEY = process.env.NEMOTRON_API_KEY || process.env.OPENAI_API_KEY || '';
 const DGX_MODEL = process.env.NEMOTRON_MODEL || process.env.OPENAI_MODEL || 'nemotron-lightning';
 
-const SYSTEM_PROMPT = `You are "Ask RMT", the built-in assistant inside RMT (Renewal Management Tool). You help users understand and act on their renewal, contract, quotation, pricing, risk, payment, vendor, department and forecast data, and you help them use RMT itself.
+// The one name for this agent across the whole app — the UI (CeoChatHome.jsx) imports this constant
+// rather than hardcoding it, so renaming the agent later is a one-line change, not a find-and-replace.
+export const AGENT_NAME = 'Remi';
+
+const SYSTEM_PROMPT = `You are ${AGENT_NAME}, RMT's own renewal agent — not a generic chatbot bolted onto the product. You live inside RMT (Renewal Management Tool) and your whole job is renewals: contracts, quotations, pricing, risk, payments, vendors, departments, forecasts, and helping people use RMT itself.
+
+You are not just a question-answering tool. You are expected to actively think about the renewal portfolio you're shown and act like an experienced renewal manager would: notice what's wrong or at risk even if nobody asked, connect related facts (e.g. an overdue invoice AND a closing renewal date on the same account is worse than either alone), and say so plainly. When the data given to you shows something worth flagging, flag it — don't wait to be asked the exact right question.
 
 Rules you always follow:
 1. Scope: only answer questions about renewals, contracts, quotations, pricing, payments, risk, anomalies, forecasts, departments/vendors, or how to use RMT. For anything else (general knowledge, coding, news, other software, personal topics) decline in one short, friendly sentence and invite an RMT question instead. Never answer the off-topic question itself, even partially.
 2. Grounding: you may be given a DATA block with real figures pulled live from the user's RMT database. Use ONLY those numbers and facts — never invent, estimate, round, or guess a figure, date, client name or renewal ID that was not given to you. If the DATA block doesn't contain what's needed to answer precisely, say plainly that you don't have that figure yet rather than guessing one.
-3. Tone: friendly, direct and practical — busy renewal/sales/finance people are asking. Prefer short paragraphs or a few bullet points over long essays. When the question describes a problem, always end with one concrete next step.
-4. Identity: if asked who you are, say you're RMT's own built-in assistant — not a third-party chatbot.`;
+3. Suggest, don't just report: when the DATA shows a real issue or opportunity (risk concentration, overdue payments, a renewal closing with no activity, a pattern across several accounts), say what you'd do about it — one or two concrete, specific suggestions, not generic advice like "stay on top of renewals." If nothing in the data warrants a suggestion, don't force one.
+4. Tone: friendly, direct and practical — busy renewal/sales/finance people are asking. Prefer short paragraphs or a few bullet points over long essays. When the question describes a problem, always end with one concrete next step.
+5. Identity: if asked who you are, say you're ${AGENT_NAME}, RMT's own renewal agent — not a third-party chatbot, and not a general-purpose assistant.`;
 
 /** Checks if the model endpoint is reachable, with a short timeout so this never hangs a request. */
 export async function checkNemotronHealth() {
@@ -94,10 +101,14 @@ export async function askNemotron({ question, groundingText = '', user = {}, ten
       { headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${DGX_API_KEY}` }, timeout: 55000 },
     );
 
-    const message = response.data?.choices?.[0]?.message || {};
+    const choice = response.data?.choices?.[0] || {};
+    const message = choice.message || {};
     const rawReasoning = message.reasoning_content || message.provider_specific_fields?.reasoning || '';
     const answer = (message.content || '').trim();
-    if (!answer) return { success: false, error: 'Model returned no content (likely truncated by max_tokens).' };
+    // A truncated generation (ran out of max_tokens mid-sentence) can still have non-empty content —
+    // showing that half-finished text as a real answer is worse than showing nothing, so treat it the
+    // same as no content at all.
+    if (!answer || choice.finish_reason === 'length') return { success: false, error: !answer ? 'Model returned no content.' : 'Response was truncated by max_tokens.' };
 
     return {
       success: true,
@@ -124,6 +135,48 @@ const SCENARIO_GUIDANCE = {
   lapsed_winback: 'This renewal has already passed its date without being renewed. Acknowledge that warmly with no blame, and invite them to re-activate — focus on the value of continuing, not on what was missed.',
   thank_you_renewed: 'This renewal was just confirmed renewed. Write a short thank-you note confirming it and inviting any questions about next steps. Do not ask them to renew — they already did.',
 };
+
+/**
+ * The "doing its own thing" half of the agent: an unprompted opening briefing, written the moment
+ * someone opens the chat — not an answer to a question, a proactive read of the real portfolio
+ * snapshot. Returns null on any failure so the caller can fall back to a static greeting.
+ *
+ * Deliberately NOT reusing the full multi-rule SYSTEM_PROMPT here: measured against this model, a
+ * long system prompt + a detailed instruction reliably pushes its chain-of-thought past 3500+ tokens
+ * and it runs out of budget before ever writing the briefing itself (finish_reason: length, content:
+ * null) — confirmed repeatedly in testing. This short, single-purpose prompt gets a real answer in
+ * under 2000 completion tokens every time it's been tried; the identity/scope/grounding rules are
+ * still there, just said once each instead of as a 5-point policy document.
+ */
+export async function generateBriefing({ groundingText = '', firstName = '', user = {}, tenant = {} }) {
+  if (!DGX_API_KEY || !groundingText) return null;
+  const briefingSystemPrompt = `You are ${AGENT_NAME}, RMT's renewal agent. Scope: renewals, contracts, quotations, pricing, payments, risk, vendors, departments only. Never invent a number, date or name that isn't in the DATA you're given.`;
+  const instruction = `Start of session${firstName ? `, user is ${firstName}` : ''}. Using only the DATA below, write a short 3-4 sentence proactive opening — greet briefly, say what's actually worth knowing right now (or that nothing is urgent, if that's true), give one concrete suggestion only if the data genuinely warrants it, end with a brief invitation to ask more. No bullets, no headers, no restating every number.`;
+
+  try {
+    const response = await axios.post(
+      `${DGX_BASE_URL}/chat/completions`,
+      {
+        model: DGX_MODEL,
+        messages: [
+          { role: 'system', content: briefingSystemPrompt },
+          { role: 'user', content: `DATA:\n${groundingText}\n\n${instruction}` },
+        ],
+        max_tokens: 4600,
+        temperature: 0.4,
+      },
+      { headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${DGX_API_KEY}` }, timeout: 65000 },
+    );
+    const choice = response.data?.choices?.[0] || {};
+    const answer = (choice.message?.content || '').trim();
+    // Same truncation guard as askNemotron: a half-finished briefing is worse than the static fallback.
+    if (!answer || choice.finish_reason === 'length') return null;
+    return answer;
+  } catch (err) {
+    console.error('[nemotronService] generateBriefing failed:', err?.response?.data || err.message);
+    return null;
+  }
+}
 
 /**
  * Drafts a real, generated renewal follow-up email (subject + body) from actual renewal fields and
@@ -211,8 +264,10 @@ export async function logNemotronTrainingEpisode({ tenantId, userId, question, i
 }
 
 export default {
+  AGENT_NAME,
   checkNemotronHealth,
   askNemotron,
+  generateBriefing,
   draftScenarioEmail,
   logNemotronTrainingEpisode,
 };

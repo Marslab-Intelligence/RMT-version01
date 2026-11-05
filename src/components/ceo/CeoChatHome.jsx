@@ -14,6 +14,10 @@ import { useAuth } from '../../context/AuthContext';
  * architecture decision (SSE + local model vs. deterministic-only) is made.
  */
 
+// Matches server/services/nemotronService.js's AGENT_NAME — used only as the pre-load default before
+// the briefing call (which returns the live value) resolves.
+const DEFAULT_AGENT_NAME = 'Remi';
+
 const STARTER_PROMPTS = [
   'How is the company doing?',
   'Which department is underperforming?',
@@ -164,6 +168,8 @@ export default function CeoChatHome({ panelOpen, onTogglePanel, onOpenClassic })
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [context, setContext] = useState({});
+  const [agentName, setAgentName] = useState(DEFAULT_AGENT_NAME);
+  const [briefing, setBriefing] = useState(null);   // null = not loaded yet, '' = loaded but nothing to say
   const threadRef = useRef(null);
   const fieldRef = useRef(null);
   const abortRef = useRef(null);
@@ -173,6 +179,26 @@ export default function CeoChatHome({ panelOpen, onTogglePanel, onOpenClassic })
     const t = threadRef.current;
     if (t) t.scrollTop = t.scrollHeight;
   }, [messages, busy]);
+
+  // The agent's own unprompted opening read of the portfolio — fetched once, shown in place of a
+  // static "hello" when it has something real to say. Never blocks the chat if it's slow or fails.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const t = (await getValidToken?.()) || token;
+        const res = await fetch('/api/assistant/briefing', { headers: { Authorization: `Bearer ${t}` } });
+        const data = await res.json();
+        if (cancelled) return;
+        if (data.agentName) setAgentName(data.agentName);
+        setBriefing(data.text || '');
+      } catch {
+        if (!cancelled) setBriefing('');
+      }
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     const f = fieldRef.current;
@@ -254,8 +280,8 @@ export default function CeoChatHome({ panelOpen, onTogglePanel, onOpenClassic })
     <div className="h-[calc(100vh-9rem)] min-h-[560px] flex flex-col rounded-2xl bg-white/80 dark:bg-[#0b1220]/80 backdrop-blur-xl border border-surface-200/80 dark:border-surface-800/80 shadow-sm overflow-hidden">
       <div className="flex items-center justify-between px-5 py-4 border-b border-surface-100 dark:border-surface-800/60 shrink-0">
         <div>
-          <h1 className="text-sm font-bold text-surface-950 dark:text-white">Ask RMT</h1>
-          <p className="text-[11px] text-surface-400">Executive revenue assistant</p>
+          <h1 className="text-sm font-bold text-surface-950 dark:text-white">{agentName}</h1>
+          <p className="text-[11px] text-surface-400">Your renewal agent</p>
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -280,10 +306,33 @@ export default function CeoChatHome({ panelOpen, onTogglePanel, onOpenClassic })
       </div>
 
       <div ref={threadRef} className="flex-1 overflow-y-auto px-5 py-5 space-y-6 scrollbar-thin">
-        {empty && (
+        {empty && briefing && (
+          <div className="max-w-[720px] mx-auto">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-surface-400 mb-1.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+              {agentName} · noticed this on its own
+            </div>
+            <p className="text-sm leading-relaxed text-surface-800 dark:text-surface-100">{briefing}</p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              {STARTER_PROMPTS.map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => ask(p)}
+                  className="px-3 py-1.5 rounded-xl bg-surface-100 dark:bg-surface-800/60 hover:bg-brand-50 dark:hover:bg-brand-950/40 text-surface-600 dark:text-surface-300 hover:text-brand-600 dark:hover:text-brand-400 border border-surface-200/60 dark:border-surface-700/60 text-xs font-medium transition-colors cursor-pointer"
+                >
+                  {p}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        {empty && !briefing && (
           <div className="h-full flex flex-col items-center justify-center text-center px-4">
             <p className="text-base font-bold text-surface-950 dark:text-white">Good to see you, {firstName}.</p>
-            <p className="mt-1.5 text-xs text-surface-400 max-w-sm">Ask about revenue, risk, departments, vendors or forecasts — every number is grounded in your renewal data.</p>
+            <p className="mt-1.5 text-xs text-surface-400 max-w-sm">
+              {briefing === null ? `${agentName} is reading your portfolio...` : `Ask about revenue, risk, departments, vendors or forecasts — every number is grounded in your renewal data.`}
+            </p>
             <div className="mt-5 flex flex-wrap justify-center gap-2 max-w-lg">
               {STARTER_PROMPTS.map((p) => (
                 <button

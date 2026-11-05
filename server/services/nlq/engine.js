@@ -102,7 +102,7 @@ async function findClient(question, ctx) {
 // A compact, real-numbers snapshot of the asker's renewal portfolio, handed to Nemotron as grounding
 // so it reasons over actual data instead of inventing figures. Built the same scope-safe way every
 // other query in this file is — a user only ever sees numbers for what they're allowed to see.
-async function gatherGroundingSnapshot(user, tenant) {
+export async function gatherGroundingSnapshot(user, tenant) {
   try {
     const sc = buildScopeClause(user, 1, 'r', tenant), S = sc.clause, P = sc.params;
     const base = `FROM renewals r LEFT JOIN renewal_risk k ON k.renewal_id = r.id WHERE r.is_deleted = false${S}`;
@@ -117,6 +117,7 @@ async function gatherGroundingSnapshot(user, tenant) {
     const { rows: [pay] } = await db.query(`SELECT COUNT(*)::int AS overdue_count, COALESCE(SUM(r.invoice_value - COALESCE(r.payment_amount,0)),0)::float AS overdue_value
       ${base} AND r.invoice_status = 'Sent' AND COALESCE(r.payment_status,'No') <> 'Yes'`, P);
     const { rows: [anom] } = await db.query(`SELECT COUNT(*)::int AS count FROM renewal_anomalies a JOIN renewals r ON r.id = a.renewal_id WHERE r.is_deleted = false${S} AND a.status IN ('open','needs_review')`, P);
+    const { rows: [pending] } = await db.query(`SELECT COUNT(*)::int AS count FROM agent_dot_steps WHERE tenant_id = $1 AND status = 'pending'`, [tenant?.id || user.tenantId]);
     return [
       `Open renewals: ${stats.open_count}, total value ${lakh(stats.open_value)}.`,
       `At-risk (high/critical tier): ${stats.at_risk_count}, total value ${lakh(stats.at_risk_value)}.`,
@@ -124,6 +125,7 @@ async function gatherGroundingSnapshot(user, tenant) {
       `Lapsed/expired: ${stats.lapsed_count}.`,
       `Overdue invoices: ${pay.overdue_count}, total outstanding ${lakh(pay.overdue_value)}.`,
       `Open anomalies needing review: ${anom.count}.`,
+      `Agent-drafted items waiting for your approval right now: ${pending.count}.`,
     ].join('\n');
   } catch (e) {
     console.error('[nlq] gatherGroundingSnapshot failed:', e.message);
