@@ -269,7 +269,7 @@ export default function SenderConfigCard({ token, user }) {
 
   return (
     <div className="max-w-4xl space-y-6">
-      <div className="bg-gradient-to-r from-white via-brand-50/60 to-indigo-50/40 dark:from-brand-950/40 dark:via-surface-900/80 dark:to-surface-900/60 p-6 rounded-3xl border border-brand-200/90 dark:border-brand-500/30 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+      <div className="bg-gradient-to-r from-white via-brand-50/60 to-indigo-50/40 dark:from-brand-950/40 dark:via-surface-900/80 dark:to-surface-900/60 p-6 rounded-3xl border border-brand-200/90 dark:border-brand-500/30 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 backdrop-blur-xl" style={{borderTop: '1px solid rgba(255,255,255,0.80)', borderLeft: '1px solid rgba(255,255,255,0.60)', boxShadow: 'inset 0 1px 2px 0 rgba(255,255,255,0.5), inset 0 0 0 0.5px rgba(255,255,255,0.15), 0 10px 30px -8px rgba(61,18,64,0.10), 0 4px 12px -4px rgba(0,0,0,0.04)'}}>
         <div>
           <div className="flex items-center gap-2 mb-1">
             <span className="p-2 rounded-xl bg-brand-50 text-brand-600 border border-brand-200 dark:bg-brand-500/20 dark:text-brand-400 dark:border-brand-500/30 shadow-2xs">
@@ -295,7 +295,7 @@ export default function SenderConfigCard({ token, user }) {
       </div>
 
       <form onSubmit={handleSave} className="space-y-6">
-        <div className="bg-white dark:bg-surface-900 rounded-3xl p-6 border border-surface-200 dark:border-surface-800 shadow-sm space-y-5">
+        <div className="bg-white/70 dark:bg-surface-900/60 rounded-3xl p-6 border border-surface-200/80 dark:border-surface-800/80 shadow-sm space-y-5 backdrop-blur-xl" style={{borderTop: '1px solid rgba(255,255,255,0.75)', borderLeft: '1px solid rgba(255,255,255,0.55)', boxShadow: 'inset 0 1px 1px 0 rgba(255,255,255,0.45), inset 0 0 0 0.5px rgba(255,255,255,0.12), 0 8px 24px -4px rgba(61,18,64,0.08), 0 3px 10px -3px rgba(0,0,0,0.04)'}}>
           <h3 className="text-sm font-bold text-slate-900 dark:text-surface-200 flex items-center gap-2 border-b border-surface-200 dark:border-surface-800 pb-3">
             <Mail className="w-4 h-4 text-brand-500" /> Outbound Sender Identity
           </h3>
@@ -337,13 +337,13 @@ export default function SenderConfigCard({ token, user }) {
             </div>
           )}
           {!pending && !verified && (
-            <div className="p-3.5 rounded-2xl bg-amber-50/90 border border-amber-200 text-xs text-amber-900 dark:bg-amber-500/10 dark:border-amber-500/30 dark:text-amber-300 leading-relaxed">
+            <div className="p-3.5 rounded-2xl bg-amber-500/8 dark:bg-amber-500/10 border border-amber-200/60 dark:border-amber-500/30 text-xs text-amber-900 dark:text-amber-300 leading-relaxed backdrop-blur-sm" style={{boxShadow: 'inset 0 1px 1px 0 rgba(255,255,255,0.25), 0 4px 12px -3px rgba(245,158,11,0.08)'}}>
               No verified address yet — emails are currently sent from the platform default (<span className="font-mono font-semibold">{state.platformSenderEmail || 'system default'}</span>).
               Enter your address and press <strong>Send verification code</strong>.
             </div>
           )}
           {pending && (
-            <div className="p-4 rounded-2xl bg-brand-50/80 border border-brand-200 dark:bg-brand-500/5 dark:border-brand-500/30 space-y-3">
+            <div className="p-4 rounded-2xl bg-brand-500/8 dark:bg-brand-500/5 border border-brand-200/60 dark:border-brand-500/30 space-y-3 backdrop-blur-sm" style={{boxShadow: 'inset 0 1px 1px 0 rgba(255,255,255,0.20), 0 4px 12px -3px rgba(97,28,105,0.06)'}}>
               <div className="flex items-start gap-2 text-xs text-slate-800 dark:text-surface-200">
                 <KeyRound className="w-4 h-4 text-brand-600 dark:text-brand-400 mt-0.5 shrink-0" />
                 <span>
@@ -396,11 +396,12 @@ export default function SenderConfigCard({ token, user }) {
                 <label
                   key={opt.value}
                   onClick={() => setForm({ ...form, reply_to_mode: opt.value })}
-                  className={`p-3.5 rounded-2xl border cursor-pointer transition flex items-start gap-3 ${
+                  className={`p-3.5 rounded-2xl border cursor-pointer transition flex items-start gap-3 backdrop-blur-sm ${
                     form.reply_to_mode === opt.value
-                      ? 'border-brand-500 bg-brand-50/70 dark:bg-brand-500/10 ring-2 ring-brand-500/20 shadow-2xs'
-                      : 'border-surface-200 dark:border-surface-700 bg-surface-50/40 dark:bg-surface-800/40 hover:bg-surface-50 dark:hover:bg-surface-800/70'
+                      ? 'border-brand-500/60 bg-brand-500/10 dark:bg-brand-500/10 ring-2 ring-brand-500/20 shadow-2xs'
+                      : 'border-surface-200/60 dark:border-surface-700/60 bg-white/50 dark:bg-surface-800/30 hover:bg-white/70 dark:hover:bg-surface-800/50'
                   }`}
+                  style={{boxShadow: form.reply_to_mode === opt.value ? 'inset 0 1px 1px 0 rgba(255,255,255,0.25), 0 4px 12px -3px rgba(97,28,105,0.08)' : 'inset 0 1px 1px 0 rgba(255,255,255,0.3), 0 2px 8px -2px rgba(0,0,0,0.04)'}}
                 >
                   <input type="radio" name="reply_to_mode" checked={form.reply_to_mode === opt.value} onChange={() => setForm({ ...form, reply_to_mode: opt.value })} className="mt-1 accent-brand-500" />
                   <div>

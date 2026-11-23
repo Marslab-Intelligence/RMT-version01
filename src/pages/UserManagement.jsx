@@ -919,7 +919,7 @@ export default function UserManagement() {
                       toast.success('Password copied to clipboard');
                       setTimeout(() => setCopied(false), 2000);
                     }}
-                    className="p-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer shadow-md shadow-indigo-600/20"
+                    className="p-2.5 rounded-xl bg-brand-600 hover:bg-brand-500 text-white font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer shadow-md shadow-brand-500/20"
                     title="Copy to Clipboard"
                   >
                     {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}

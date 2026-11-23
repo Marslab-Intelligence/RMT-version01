@@ -53,6 +53,8 @@ import RenewalForm from '../components/RenewalForm';
 import GlassSelect from '../components/GlassSelect';
 import NotificationBell from '../components/common/NotificationBell';
 import RollingNumber from '../components/common/RollingNumber';
+import '../components/memberSetup/memberSetup.css';
+import '../components/memberSetup/userAccess.css';
 
 function getInitials(name = '') {
   return name
@@ -691,73 +693,50 @@ export default function Departments() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50/70 dark:bg-slate-950 text-slate-900 dark:text-slate-100 p-4 sm:p-6 lg:p-8 space-y-6">
+    <div className="ua">
       {/* ── 1. Top Executive Plan & Capacity Header Bar ── */}
-      <div className="bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl border border-slate-200/80 dark:border-white/10 rounded-3xl p-6 shadow-xl shadow-slate-200/40 dark:shadow-none space-y-5">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-          <div className="space-y-1.5 max-w-2xl">
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-indigo-500/10 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30">
-                <Crown className="w-3 h-3 text-indigo-500" />
-                {planQuota?.plan?.displayName || 'Active'} Tier Fleet
-              </span>
-              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" /> Mandatory Admin Guard Active
-              </span>
-              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2.5 py-0.5 rounded-full border border-emerald-500/20">
-                <Sparkles className="w-3 h-3" /> Unlimited Services
-              </span>
-            </div>
+      <section className="ua-hero">
+        <div className="ua-top">
+          <div>
+            <p className="ua-kicker">
+              <Crown />{planQuota?.plan?.displayName || 'Active'} Tier Fleet
+              <span><ShieldCheck />Mandatory Admin Guard Active</span>
+              <span><Sparkles />Unlimited Services</span>
+            </p>
 
-            <h1 className="text-2xl sm:text-3xl font-black text-slate-950 dark:text-white tracking-tight leading-tight flex items-center gap-3">
-              Department & Team Hub
-            </h1>
+            <h1>Department &amp; Team Hub</h1>
 
-            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+            <p className="ua-sub">
               Orchestrate department divisions, service groups with dedicated single-owner leads, and team rosters tailored to your plan.
             </p>
           </div>
 
           {/* Action Toolbar & Plan Meter Pills */}
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="ua-actions">
             {/* Real-time Plan Quota Status Pills */}
             {planQuota && (
-              <div className="flex items-center gap-2 bg-slate-100/80 dark:bg-slate-800/60 p-1.5 rounded-2xl border border-slate-200/70 dark:border-white/10 text-xs">
-                {/* Department Capacity */}
-                <div className="px-3 py-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/60 dark:border-white/10 flex items-center gap-2 shadow-xs">
-                  <Building2 className="w-3.5 h-3.5 text-indigo-500" />
-                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Depts:</span>
-                  <span className="font-black text-slate-900 dark:text-white">
-                    {planQuota.usage.departments} / {planQuota.isUnlimitedDepartments ? '∞' : planQuota.plan.maxDepartments}
+              <div className="ua-seats">
+                <Building2 />
+                <span>Depts <b>{planQuota.usage.departments} / {planQuota.isUnlimitedDepartments ? '∞' : planQuota.plan.maxDepartments}</b></span>
+                <UsersIcon />
+                <span>Seats <b>{planQuota.usage.users} / {planQuota.isUnlimitedUsers ? '∞' : planQuota.plan.maxUsers}</b></span>
+                {!planQuota.isUnlimitedUsers && (
+                  <span className="ua-free">
+                    {planQuota.remaining.users} free
                   </span>
-                </div>
-
-                {/* Team Seat Capacity */}
-                <div className="px-3 py-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/60 dark:border-white/10 flex items-center gap-2 shadow-xs">
-                  <UsersIcon className="w-3.5 h-3.5 text-violet-500" />
-                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Seats:</span>
-                  <span className="font-black text-slate-900 dark:text-white">
-                    {planQuota.usage.users} / {planQuota.isUnlimitedUsers ? '∞' : planQuota.plan.maxUsers}
-                  </span>
-                  {!planQuota.isUnlimitedUsers && (
-                    <span className="text-[10px] text-slate-400 font-medium">
-                      ({planQuota.remaining.users} free)
-                    </span>
-                  )}
-                </div>
-
-                <Link
-                  to="/billing"
-                  className="px-2.5 py-1 text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 flex items-center gap-1 hover:underline"
-                >
-                  <span>Manage Plan</span>
-                  <ExternalLink className="w-3 h-3" />
+                )}
+                <Link to="/billing">
+                  Manage Plan <ExternalLink />
                 </Link>
               </div>
             )}
 
             {isSuperAdmin && (
               <button
+                type="button"
+                className="ua-go"
+                disabled={planQuota && !planQuota.canAddDepartment}
+                title={planQuota && !planQuota.canAddDepartment ? `Department limit of ${planQuota.plan.maxDepartments} reached` : 'Create Department'}
                 onClick={() => {
                   if (planQuota && !planQuota.canAddDepartment) {
                     toast.error(`Department limit of ${planQuota.plan.maxDepartments} reached. Please upgrade your plan.`);
@@ -765,14 +744,10 @@ export default function Departments() {
                   }
                   setAddDeptOpen(true);
                 }}
-                className={`h-10 flex items-center gap-2 px-5 text-xs font-bold rounded-2xl shadow-lg transition-all ${
-                  planQuota && !planQuota.canAddDepartment
-                    ? 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed'
-                    : 'bg-indigo-600 hover:bg-indigo-500 text-white shadow-indigo-500/25 hover:shadow-indigo-500/35 hover:scale-[1.02] active:scale-[0.98]'
-                }`}
               >
-                <Plus className="w-4 h-4" />
+                <Plus />
                 <span>Create Department</span>
+                <ArrowRight className="ua-arrow" />
               </button>
             )}
 
@@ -781,108 +756,72 @@ export default function Departments() {
         </div>
 
         {/* ── 2. Top Executive Bento Metric Cards ── */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4.5 pt-5 border-t border-slate-200/60 dark:border-white/10">
+        <div className="ua-roles" role="region" aria-label="Fleet Metrics">
           {/* Total Fleet Units */}
-          <div className="p-4 rounded-2xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/80 dark:border-white/10 relative overflow-hidden group">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">Fleet Units</span>
-              <div className="p-2 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
-                <Building2 className="w-4 h-4" />
-              </div>
-            </div>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white"><RollingNumber value={stats.totalDepts} /></span>
-              <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-                ({stats.activeDepts} active)
-              </span>
-            </div>
-            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-1">
-              Plan Cap: {planQuota?.isUnlimitedDepartments ? 'Unlimited' : `${planQuota?.plan?.maxDepartments || stats.totalDepts} max`}
-            </p>
+          <div className="ua-role" style={{ '--ua-role': 'var(--brand-600)' }}>
+            <span className="ms-ico"><Building2 /></span>
+            <span className="ua-role-t">
+              <b>Fleet Units</b>
+              <small>{stats.activeDepts} active · {planQuota?.isUnlimitedDepartments ? 'Unlimited' : `${planQuota?.plan?.maxDepartments || stats.totalDepts} max`}</small>
+            </span>
+            <span className="ua-role-n"><RollingNumber value={stats.totalDepts} /></span>
           </div>
 
           {/* Service Offerings (Unlimited) */}
-          <div className="p-4 rounded-2xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/80 dark:border-white/10 relative overflow-hidden group">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">Total Services</span>
-              <div className="p-2 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-                <Tag className="w-4 h-4" />
-              </div>
-            </div>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white"><RollingNumber value={stats.totalServices} /></span>
-              <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
-                Unlimited
-              </span>
-            </div>
-            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-1">
-              Grouped & single-lead assignment enabled
-            </p>
+          <div className="ua-role" style={{ '--ua-role': '#059669' }}>
+            <span className="ms-ico"><Tag /></span>
+            <span className="ua-role-t">
+              <b>Total Services</b>
+              <small>Unlimited · Grouped &amp; single-lead</small>
+            </span>
+            <span className="ua-role-n"><RollingNumber value={stats.totalServices} /></span>
           </div>
 
           {/* Team Force / Seats */}
-          <div className="p-4 rounded-2xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/80 dark:border-white/10 relative overflow-hidden group">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">Team Force</span>
-              <div className="p-2 rounded-xl bg-violet-500/10 text-violet-600 dark:text-violet-400 border border-violet-500/20">
-                <UsersIcon className="w-4 h-4" />
-              </div>
-            </div>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white"><RollingNumber value={stats.totalUsers} /></span>
-              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                / {planQuota?.isUnlimitedUsers ? '∞' : (planQuota?.plan?.maxUsers || stats.totalUsers)} seats
-              </span>
-            </div>
-            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-1">
-              {planQuota?.remaining?.users ?? 0} seats available to assign
-            </p>
+          <div className="ua-role" style={{ '--ua-role': 'var(--brand-500)' }}>
+            <span className="ms-ico"><UsersIcon /></span>
+            <span className="ua-role-t">
+              <b>Team Force</b>
+              <small>{planQuota?.remaining?.users ?? 0} seats free · / {planQuota?.isUnlimitedUsers ? '∞' : (planQuota?.plan?.maxUsers || stats.totalUsers)} max</small>
+            </span>
+            <span className="ua-role-n"><RollingNumber value={stats.totalUsers} /></span>
           </div>
 
           {/* Operational Health Index */}
-          <div className="p-4 rounded-2xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/80 dark:border-white/10 relative overflow-hidden group">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">Fleet Health</span>
-              <div className="p-2 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
-                <Activity className="w-4 h-4" />
-              </div>
-            </div>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white"><RollingNumber value={`${stats.healthPercent}%`} /></span>
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
-            </div>
-            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-1">
-              {stats.activeDepts} of {stats.totalDepts} units operational
-            </p>
+          <div className="ua-role" style={{ '--ua-role': '#d97706' }}>
+            <span className="ms-ico"><Activity /></span>
+            <span className="ua-role-t">
+              <b>Fleet Health</b>
+              <small>{stats.activeDepts} of {stats.totalDepts} operational</small>
+            </span>
+            <span className="ua-role-n"><RollingNumber value={`${stats.healthPercent}%`} /></span>
           </div>
         </div>
-      </div>
+      </section>
 
       {/* ── 3. Search, Filter & View Controls ── */}
-      <div className="bg-white/70 dark:bg-slate-900/70 backdrop-blur-xl border border-slate-200/80 dark:border-white/10 rounded-2xl p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+      <div className="ua-bar">
+        <label className="ua-search">
+          <Search />
           <input
             type="text"
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
-            placeholder="Search by department name, admin lead, or service..."
-            className="w-full pl-10 pr-4 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-white/10 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+            placeholder="Search by department name, admin lead, or service…"
+            aria-label="Search departments"
           />
-        </div>
+        </label>
 
-        <div className="flex items-center gap-2.5 flex-wrap">
+        <div className="ua-right">
           {/* Status Filter Pills */}
-          <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200/70 dark:border-white/5 text-xs">
+          <div className="ua-seg" role="group" aria-label="Status filter">
             {['all', 'active', 'inactive'].map(st => (
               <button
                 key={st}
+                type="button"
+                aria-pressed={statusFilter === st}
                 onClick={() => setStatusFilter(st)}
-                className={`px-3 py-1 rounded-lg font-bold capitalize transition-all ${
-                  statusFilter === st
-                    ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
-                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900'
-                }`}
+                className="capitalize"
               >
                 {st}
               </button>
@@ -893,7 +832,7 @@ export default function Departments() {
           <AppSelect
             value={sortBy}
             onChange={e => setSortBy(e.target.value)}
-            className="text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200/80 dark:border-white/10 rounded-xl px-3 py-1.5 font-semibold text-slate-700 dark:text-slate-300 focus:outline-none"
+            className="text-xs bg-[var(--ms-paper)] border border-[var(--ms-line)] rounded-xl px-3 py-1.5 font-semibold text-[var(--ms-ink)]"
           >
             <option value="name-asc">Name (A → Z)</option>
             <option value="name-desc">Name (Z → A)</option>
@@ -902,28 +841,24 @@ export default function Departments() {
           </AppSelect>
 
           {/* View switcher */}
-          <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200/70 dark:border-white/5">
+          <div className="ua-seg" role="group" aria-label="Layout">
             <button
+              type="button"
+              className="ua-icon"
+              aria-pressed={viewMode === 'split'}
               onClick={() => handleSetViewMode('split')}
-              className={`p-1.5 rounded-lg transition-all ${
-                viewMode === 'split'
-                  ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-400 shadow-xs'
-                  : 'text-slate-400 hover:text-slate-600'
-              }`}
               title="Split Command Console"
             >
-              <Columns className="w-4 h-4" />
+              <Columns />
             </button>
             <button
+              type="button"
+              className="ua-icon"
+              aria-pressed={viewMode === 'grid'}
               onClick={() => handleSetViewMode('grid')}
-              className={`p-1.5 rounded-lg transition-all ${
-                viewMode === 'grid'
-                  ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-400 shadow-xs'
-                  : 'text-slate-400 hover:text-slate-600'
-              }`}
               title="Bento Matrix View"
             >
-              <LayoutGrid className="w-4 h-4" />
+              <LayoutGrid />
             </button>
           </div>
         </div>
@@ -931,12 +866,12 @@ export default function Departments() {
 
       {/* ── 4. Main Body: Split Console or Bento Matrix View ── */}
       {loading ? (
-        <div className="flex flex-col items-center justify-center py-24 text-slate-400">
-          <Loader2 className="w-8 h-8 animate-spin text-indigo-500 mb-3" />
+        <div className="flex flex-col items-center justify-center py-24 text-[var(--ms-soft)]">
+          <Loader2 className="w-8 h-8 animate-spin text-brand-600 dark:text-brand-400 mb-3" />
           <p className="text-xs font-semibold">Loading Department Hub fleet...</p>
         </div>
       ) : filteredDepartments.length === 0 ? (
-        <div className="bg-white/80 dark:bg-slate-900/80 rounded-3xl p-12 border border-slate-200/80 dark:border-white/10 text-center">
+        <div className="bg-[var(--ms-paper)] rounded-3xl p-12 border border-[var(--ms-line)] text-center text-[var(--ms-ink)] shadow-md">
           <EmptyState
             icon={Building2}
             title="No departments found"
@@ -945,7 +880,7 @@ export default function Departments() {
               isSuperAdmin && (
                 <button
                   onClick={() => setAddDeptOpen(true)}
-                  className="mt-4 px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-bold shadow-md hover:bg-indigo-500"
+                  className="mt-4 px-4 py-2 bg-brand-600 text-white rounded-xl text-xs font-bold shadow-md shadow-brand-500/20 hover:bg-brand-500"
                 >
                   Create Department
                 </button>
@@ -959,10 +894,10 @@ export default function Departments() {
           {/* Left Column: Department Roster List (4 cols) */}
           <div className="lg:col-span-4 space-y-3">
             <div className="flex items-center justify-between px-1">
-              <span className="text-[11px] font-black uppercase tracking-wider text-slate-400">
+              <span className="text-[11px] font-black uppercase tracking-wider text-[var(--ms-soft)]">
                 Fleet Units ({filteredDepartments.length})
               </span>
-              <span className="text-[10px] text-slate-400">Select to inspect</span>
+              <span className="text-[10px] text-[var(--ms-soft)]">Select to inspect</span>
             </div>
 
             <div className="space-y-2.5 max-h-[calc(100vh-280px)] overflow-y-auto pr-1">
@@ -977,8 +912,8 @@ export default function Departments() {
                     onClick={() => setSelectedDeptId(dept.id)}
                     className={`p-4 rounded-2xl border transition-all duration-200 cursor-pointer text-left relative group ${
                       isSelected
-                        ? 'bg-white dark:bg-slate-900 border-indigo-500 shadow-md shadow-indigo-500/10 ring-2 ring-indigo-500/20'
-                        : 'bg-white/60 dark:bg-slate-900/40 border-slate-200/80 dark:border-white/5 hover:border-slate-300 dark:hover:border-white/15 hover:bg-white/90'
+                        ? 'bg-[var(--ms-paper)] border-brand-500 shadow-md shadow-brand-500/15 ring-2 ring-brand-500/25'
+                        : 'bg-[var(--ms-paper)] border-[var(--ms-line)] hover:border-[var(--ms-line-2)] hover:bg-[var(--ms-paper-2)]'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-3">
@@ -986,24 +921,24 @@ export default function Departments() {
                         <div
                           className={`w-10 h-10 rounded-xl font-black text-sm flex items-center justify-center border shadow-xs ${
                             isSelected
-                              ? 'bg-indigo-600 text-white border-indigo-500'
-                              : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-white/10'
+                              ? 'bg-brand-600 text-white border-brand-500 shadow-brand-500/20'
+                              : 'bg-[var(--ms-paper-2)] text-[var(--ms-ink)] border-[var(--ms-line)]'
                           }`}
                         >
                           {getInitials(dept.name)}
                         </div>
                         <div>
                           <div className="flex items-center gap-2">
-                            <h3 className="text-sm font-black text-slate-900 dark:text-white leading-tight">
+                            <h3 className="text-sm font-black text-[var(--ms-ink)] leading-tight">
                               {dept.name}
                             </h3>
                             <span
                               className={`w-2 h-2 rounded-full ${
-                                dept.is_active ? 'bg-emerald-500' : 'bg-slate-400'
+                                dept.is_active ? 'bg-emerald-500' : 'bg-[var(--ms-soft)]'
                               }`}
                             />
                           </div>
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                          <p className="text-[11px] text-[var(--ms-soft)] mt-0.5">
                             {dept.service_count} services • {dept.user_count} users
                           </p>
                         </div>
@@ -1011,21 +946,21 @@ export default function Departments() {
 
                       <ChevronRight
                         className={`w-4 h-4 transition-transform ${
-                          isSelected ? 'text-indigo-600 rotate-90 lg:rotate-0' : 'text-slate-300 group-hover:text-slate-500'
+                          isSelected ? 'text-brand-600 dark:text-brand-400 rotate-90 lg:rotate-0' : 'text-[var(--ms-soft)] group-hover:text-[var(--ms-ink)]'
                         }`}
                       />
                     </div>
 
                     {/* Department Admin Lead Chip */}
-                    <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-white/5 flex items-center justify-between text-[11px]">
+                    <div className="mt-3 pt-2.5 border-t border-[var(--ms-line)] flex items-center justify-between text-[11px]">
                       <div className="flex items-center gap-1.5 truncate">
-                        <Shield className="w-3 h-3 text-indigo-500 flex-shrink-0" />
-                        <span className="text-slate-400">Admin:</span>
-                        <span className="font-semibold text-slate-700 dark:text-slate-300 truncate">
+                        <Shield className="w-3 h-3 text-brand-600 dark:text-brand-400 flex-shrink-0" />
+                        <span className="text-[var(--ms-soft)]">Admin:</span>
+                        <span className="font-semibold text-[var(--ms-ink)] truncate">
                           {primaryAdmin ? primaryAdmin.full_name : 'No Admin Assigned'}
                         </span>
                       </div>
-                      <span className="text-[10px] text-slate-400 font-mono">#{dept.id}</span>
+                      <span className="text-[10px] text-[var(--ms-soft)] font-mono">#{dept.id}</span>
                     </div>
                   </div>
                 );
@@ -1034,31 +969,31 @@ export default function Departments() {
           </div>
 
           {/* Right Column: Detailed Department Inspector Console (8 cols) */}
-          <div className="lg:col-span-8 bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl border border-slate-200/80 dark:border-white/10 rounded-3xl p-6 shadow-xl space-y-6">
+          <div className="lg:col-span-8 bg-[var(--ms-paper)] border border-[var(--ms-line)] rounded-3xl p-6 shadow-xl shadow-[rgba(var(--ms-shadow),0.06)] space-y-6 text-[var(--ms-ink)]">
             {activeSelectedDept ? (
               <>
                 {/* Header of Active Department */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-200/60 dark:border-white/10">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-[var(--ms-line)]">
                   <div className="flex items-center gap-4">
-                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-indigo-600 to-violet-500 text-white font-black text-xl flex items-center justify-center shadow-lg shadow-indigo-500/25">
+                    <div className="w-14 h-14 rounded-2xl bg-brand-600 text-white font-black text-xl flex items-center justify-center shadow-lg shadow-brand-500/25">
                       {getInitials(activeSelectedDept.name)}
                     </div>
                     <div>
                       <div className="flex items-center gap-2.5 flex-wrap">
-                        <h2 className="text-xl sm:text-2xl font-black text-slate-950 dark:text-white">
+                        <h2 className="text-xl sm:text-2xl font-black text-[var(--ms-ink)]">
                           {activeSelectedDept.name}
                         </h2>
                         <span
                           className={`text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full border ${
                             activeSelectedDept.is_active
                               ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
-                              : 'bg-slate-500/10 text-slate-500 border-slate-500/20'
+                              : 'bg-[var(--ms-paper-2)] text-[var(--ms-soft)] border-[var(--ms-line)]'
                           }`}
                         >
                           {activeSelectedDept.is_active ? 'Active Fleet Unit' : 'Inactive'}
                         </span>
                       </div>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                      <p className="text-xs text-[var(--ms-soft)] mt-1">
                         Division ID #{activeSelectedDept.id} • Created{' '}
                         {new Date(activeSelectedDept.created_at).toLocaleDateString()}
                       </p>
@@ -1073,7 +1008,7 @@ export default function Departments() {
                         setServiceForm({ name: '', group_name: '', assigned_user_id: '' });
                         setAddServiceFor(activeSelectedDept.id);
                       }}
-                      className="px-3 py-2 text-xs font-bold rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white shadow-sm flex items-center gap-1.5 transition-all"
+                      className="px-3 py-2 text-xs font-bold rounded-xl bg-brand-600 hover:bg-brand-500 text-white shadow-sm shadow-brand-500/20 flex items-center gap-1.5 transition-all"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>New Service</span>
@@ -1087,7 +1022,7 @@ export default function Departments() {
                         setMergeAssignedUserId('');
                         setMergeModalOpen(true);
                       }}
-                      className="px-3 py-2 text-xs font-bold rounded-xl bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-500/30 hover:bg-violet-100 flex items-center gap-1.5 transition-all"
+                      className="px-3 py-2 text-xs font-bold rounded-xl bg-brand-500/10 hover:bg-brand-500/20 text-brand-700 dark:text-brand-300 border border-brand-500/25 flex items-center gap-1.5 transition-all"
                     >
                       <FolderKanban className="w-3.5 h-3.5" />
                       <span>Merge into Group</span>
@@ -1096,7 +1031,7 @@ export default function Departments() {
                     {/* Create Renewal Button */}
                     <button
                       onClick={() => setAddRenewalFor({ departmentId: activeSelectedDept.id })}
-                      className="px-3 py-2 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm flex items-center gap-1.5 transition-all"
+                      className="px-3 py-2 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm shadow-emerald-500/20 flex items-center gap-1.5 transition-all"
                     >
                       <FilePlus className="w-3.5 h-3.5" />
                       <span>Create Renewal</span>
@@ -1109,7 +1044,7 @@ export default function Departments() {
                           const rect = e.currentTarget.getBoundingClientRect();
                           setMenuAnchor({ top: rect.bottom + 6, right: window.innerWidth - rect.right, dept: activeSelectedDept });
                         }}
-                        className="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400"
+                        className="p-2 rounded-xl hover:bg-[var(--ms-paper-2)] text-[var(--ms-soft)] hover:text-[var(--ms-ink)]"
                       >
                         <MoreVertical className="w-4 h-4" />
                       </button>
@@ -1118,14 +1053,14 @@ export default function Departments() {
                 </div>
 
                 {/* Sub-Navigation Tabs */}
-                <div className="flex items-center justify-between border-b border-slate-200/60 dark:border-white/10 pb-2">
+                <div className="flex items-center justify-between border-b border-[var(--ms-line)] pb-2">
                   <div className="flex items-center gap-2">
                     <button
                       onClick={() => setDeptTab(p => ({ ...p, [activeSelectedDept.id]: 'services' }))}
                       className={`px-4 py-2 rounded-xl text-xs font-black transition-all flex items-center gap-2 ${
                         (deptTab[activeSelectedDept.id] || 'services') === 'services'
-                          ? 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20'
-                          : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                          ? 'bg-brand-500/15 text-brand-700 dark:text-brand-300 border border-brand-500/25'
+                          : 'text-[var(--ms-soft)] hover:text-[var(--ms-ink)]'
                       }`}
                     >
                       <Tag className="w-3.5 h-3.5" />
@@ -1136,8 +1071,8 @@ export default function Departments() {
                       onClick={() => setDeptTab(p => ({ ...p, [activeSelectedDept.id]: 'admins' }))}
                       className={`px-4 py-2 rounded-xl text-xs font-black transition-all flex items-center gap-2 ${
                         deptTab[activeSelectedDept.id] === 'admins'
-                          ? 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20'
-                          : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                          ? 'bg-brand-500/15 text-brand-700 dark:text-brand-300 border border-brand-500/25'
+                          : 'text-[var(--ms-soft)] hover:text-[var(--ms-ink)]'
                       }`}
                     >
                       <UsersIcon className="w-3.5 h-3.5" />
@@ -1148,13 +1083,13 @@ export default function Departments() {
                   {/* Filter services within department */}
                   {(deptTab[activeSelectedDept.id] || 'services') === 'services' && (
                     <div className="relative w-48 hidden sm:block">
-                      <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                      <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--ms-soft)]" />
                       <input
                         type="text"
                         value={serviceFilterQuery}
                         onChange={e => setServiceFilterQuery(e.target.value)}
                         placeholder="Filter services..."
-                        className="w-full pl-8 pr-3 py-1 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 focus:outline-none"
+                        className="w-full pl-8 pr-3 py-1 text-xs rounded-xl bg-[var(--ms-paper-2)] border border-[var(--ms-line)] text-[var(--ms-ink)] placeholder-[var(--ms-soft)] focus:outline-none focus:border-brand-500"
                       />
                     </div>
                   )}
@@ -1164,12 +1099,12 @@ export default function Departments() {
                 {(deptTab[activeSelectedDept.id] || 'services') === 'services' && (
                   <div className="space-y-6">
                     {servicesLoading[activeSelectedDept.id] ? (
-                      <div className="flex flex-col items-center justify-center py-12 text-slate-400">
-                        <Loader2 className="w-6 h-6 animate-spin text-indigo-500 mb-2" />
+                      <div className="flex flex-col items-center justify-center py-12 text-[var(--ms-soft)]">
+                        <Loader2 className="w-6 h-6 animate-spin text-brand-600 dark:text-brand-400 mb-2" />
                         <p className="text-xs font-semibold">Loading services...</p>
                       </div>
                     ) : activeDepartmentServices.length === 0 ? (
-                      <div className="py-12 text-center rounded-2xl bg-slate-50/50 dark:bg-slate-950/30 border border-slate-200/60 dark:border-white/5 p-6">
+                      <div className="py-12 text-center rounded-2xl bg-[var(--ms-paper-2)] border border-[var(--ms-line)] p-6">
                         <EmptyState
                           icon={Tag}
                           title="No services in this department"
@@ -1181,7 +1116,7 @@ export default function Departments() {
                                 setServiceForm({ name: '', group_name: '', assigned_user_id: '' });
                                 setAddServiceFor(activeSelectedDept.id);
                               }}
-                              className="mt-3 px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-bold hover:bg-indigo-500 shadow-sm"
+                              className="mt-3 px-4 py-2 bg-brand-600 text-white rounded-xl text-xs font-bold hover:bg-brand-500 shadow-sm shadow-brand-500/20"
                             >
                               Add First Service
                             </button>
@@ -1193,8 +1128,8 @@ export default function Departments() {
                         {/* 1. Grouped Services Section */}
                         {Object.keys(serviceGroups.groups).length > 0 && (
                           <div className="space-y-4">
-                            <h3 className="text-xs font-black uppercase tracking-wider text-slate-400 flex items-center gap-2">
-                              <FolderKanban className="w-4 h-4 text-violet-500" />
+                            <h3 className="text-xs font-black uppercase tracking-wider text-[var(--ms-soft)] flex items-center gap-2">
+                              <FolderKanban className="w-4 h-4 text-brand-600 dark:text-brand-400" />
                               <span>Merged Service Groups</span>
                             </h3>
 
@@ -1203,19 +1138,19 @@ export default function Departments() {
                                 return (
                                   <div
                                     key={groupName}
-                                    className="p-4 rounded-2xl bg-gradient-to-br from-violet-50/80 to-indigo-50/50 dark:from-slate-800/60 dark:to-slate-900/60 border border-violet-200/70 dark:border-violet-500/20 shadow-xs space-y-3"
+                                    className="p-4 rounded-2xl bg-[var(--ms-paper-2)] border border-[var(--ms-line)] shadow-xs space-y-3"
                                   >
                                     <div className="flex items-start justify-between gap-2">
                                       <div>
                                         <div className="flex items-center gap-2">
-                                          <span className="p-1.5 rounded-lg bg-violet-500/10 text-violet-600 dark:text-violet-400">
+                                          <span className="p-1.5 rounded-lg bg-brand-500/10 text-brand-600 dark:text-brand-400">
                                             <FolderPlus className="w-4 h-4" />
                                           </span>
-                                          <h4 className="text-sm font-black text-slate-900 dark:text-white">
+                                          <h4 className="text-sm font-black text-[var(--ms-ink)]">
                                             {groupName}
                                           </h4>
                                         </div>
-                                        <span className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 inline-block">
+                                        <span className="text-[11px] text-[var(--ms-soft)] mt-0.5 inline-block">
                                           {groupServices.length} merged services
                                         </span>
                                       </div>
@@ -1227,21 +1162,21 @@ export default function Departments() {
                                       {groupServices.map(s => (
                                         <div
                                           key={s.id}
-                                          className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/60 dark:border-white/5 flex items-center justify-between text-xs"
+                                          className="p-2.5 rounded-xl bg-[var(--ms-paper)] border border-[var(--ms-line)] flex items-center justify-between text-xs"
                                         >
                                           <div className="flex items-center gap-2">
                                             <span
                                               className={`w-2 h-2 rounded-full ${
-                                                s.is_active ? 'bg-emerald-500' : 'bg-slate-300'
+                                                s.is_active ? 'bg-emerald-500' : 'bg-[var(--ms-soft)]'
                                               }`}
                                             />
-                                            <span className="font-bold text-slate-800 dark:text-slate-200">
+                                            <span className="font-bold text-[var(--ms-ink)]">
                                               {s.name}
                                             </span>
                                           </div>
 
                                           <div className="flex items-center gap-2">
-                                            <span className="text-[11px] text-slate-400 font-mono">
+                                            <span className="text-[11px] text-[var(--ms-soft)] font-mono">
                                               {s.renewal_count || 0} renewals
                                             </span>
                                             <button
@@ -1269,8 +1204,8 @@ export default function Departments() {
 
                         {/* 2. Individual / Ungrouped Services */}
                         <div className="space-y-3">
-                          <h3 className="text-xs font-black uppercase tracking-wider text-slate-400 flex items-center gap-2">
-                            <Tag className="w-4 h-4 text-indigo-500" />
+                          <h3 className="text-xs font-black uppercase tracking-wider text-[var(--ms-soft)] flex items-center gap-2">
+                            <Tag className="w-4 h-4 text-brand-600 dark:text-brand-400" />
                             <span>Individual Services ({serviceGroups.ungrouped.length})</span>
                           </h3>
 
@@ -1278,18 +1213,18 @@ export default function Departments() {
                             {serviceGroups.ungrouped.map(s => (
                               <div
                                 key={s.id}
-                                className="p-4 rounded-2xl bg-slate-50/70 dark:bg-slate-800/40 border border-slate-200/70 dark:border-white/10 hover:border-indigo-500/30 transition-all space-y-3 group"
+                                className="p-4 rounded-2xl bg-[var(--ms-paper)] border border-[var(--ms-line)] hover:border-brand-500/40 transition-all space-y-3 group shadow-xs"
                               >
                                 <div className="flex items-start justify-between gap-2">
                                   <div className="flex items-center gap-2.5">
-                                    <div className="p-2 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
+                                    <div className="p-2 rounded-xl bg-brand-500/10 text-brand-600 dark:text-brand-400 border border-brand-500/20">
                                       <Tag className="w-4 h-4" />
                                     </div>
                                     <div>
-                                      <h4 className="text-sm font-black text-slate-900 dark:text-white">
+                                      <h4 className="text-sm font-black text-[var(--ms-ink)]">
                                         {s.name}
                                       </h4>
-                                      <span className="text-[10px] font-mono text-slate-400">
+                                      <span className="text-[10px] font-mono text-[var(--ms-soft)]">
                                         {s.renewal_count || 0} renewals • {s.user_count || 0} users
                                       </span>
                                     </div>
@@ -1299,14 +1234,14 @@ export default function Departments() {
                                     className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                                       s.is_active
                                         ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-                                        : 'bg-slate-500/10 text-slate-400'
+                                        : 'bg-[var(--ms-paper-2)] text-[var(--ms-soft)]'
                                     }`}
                                   >
                                     {s.is_active ? 'Active' : 'Inactive'}
                                   </span>
                                 </div>
 
-                                <div className="pt-2 border-t border-slate-200/60 dark:border-white/5 flex items-center justify-end text-[11px]">
+                                <div className="pt-2 border-t border-[var(--ms-line)] flex items-center justify-end text-[11px]">
                                   <div className="flex items-center gap-1">
                                     <button
                                       onClick={() =>
@@ -1335,11 +1270,11 @@ export default function Departments() {
                 {deptTab[activeSelectedDept.id] === 'admins' && (
                   <div className="space-y-6">
                     {/* Primary Admin Showcase Card */}
-                    <div className="p-5 rounded-2xl bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-transparent border border-amber-500/20 space-y-4">
+                    <div className="p-5 rounded-2xl bg-amber-500/5 dark:bg-amber-500/10 border border-amber-500/20 space-y-4">
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
                           <ShieldCheck className="w-5 h-5 text-amber-500" />
-                          <h3 className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-wider">
+                          <h3 className="text-sm font-black text-[var(--ms-ink)] uppercase tracking-wider">
                             Department Leadership (Mandatory Admin)
                           </h3>
                         </div>
@@ -1356,20 +1291,20 @@ export default function Departments() {
                           {deptAdminsByDept[activeSelectedDept.id].map(adm => (
                             <div
                               key={adm.id}
-                              className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-white/10 flex items-center justify-between shadow-xs"
+                              className="p-3.5 rounded-xl bg-[var(--ms-paper)] border border-[var(--ms-line)] flex items-center justify-between shadow-xs"
                             >
                               <div className="flex items-center gap-3">
                                 <div
                                   className="w-10 h-10 rounded-full flex items-center justify-center font-black text-sm text-white shadow-xs"
-                                  style={{ backgroundColor: adm.avatar_color || '#f59e0b' }}
+                                  style={{ backgroundColor: adm.avatar_color || '#d97706' }}
                                 >
                                   {getInitials(adm.full_name)}
                                 </div>
                                 <div>
-                                  <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+                                  <h4 className="text-sm font-bold text-[var(--ms-ink)]">
                                     {adm.full_name}
                                   </h4>
-                                  <p className="text-xs text-slate-500 dark:text-slate-400">{adm.email}</p>
+                                  <p className="text-xs text-[var(--ms-soft)]">{adm.email}</p>
                                 </div>
                               </div>
                               <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
@@ -1388,16 +1323,16 @@ export default function Departments() {
                     {/* Team Members List */}
                     <div className="space-y-3">
                       <div className="flex items-center justify-between">
-                        <h4 className="text-xs font-black uppercase tracking-wider text-slate-400">
+                        <h4 className="text-xs font-black uppercase tracking-wider text-[var(--ms-soft)]">
                           Team Members Roster ({usersByDept[activeSelectedDept.id]?.length || 0})
                         </h4>
-                        <span className="text-[11px] text-slate-400">
+                        <span className="text-[11px] text-[var(--ms-soft)]">
                           Governed by plan seat quota
                         </span>
                       </div>
 
                       {(!usersByDept[activeSelectedDept.id] || usersByDept[activeSelectedDept.id].length === 0) ? (
-                        <div className="p-8 rounded-2xl bg-slate-50/50 dark:bg-slate-800/20 border border-dashed border-slate-200 dark:border-white/10 text-center text-xs text-slate-400">
+                        <div className="p-8 rounded-2xl bg-[var(--ms-paper-2)] border border-dashed border-[var(--ms-line)] text-center text-xs text-[var(--ms-soft)]">
                           No team members registered yet in this department. Users can be added per service offering.
                         </div>
                       ) : (
@@ -1405,31 +1340,31 @@ export default function Departments() {
                           {usersByDept[activeSelectedDept.id].map(u => (
                             <div
                               key={u.id}
-                              className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-white/10 flex items-center justify-between shadow-xs hover:border-slate-300 transition-all"
+                              className="p-3.5 rounded-xl bg-[var(--ms-paper)] border border-[var(--ms-line)] flex items-center justify-between shadow-xs hover:border-[var(--ms-line-2)] transition-all"
                             >
                               <div className="flex items-center gap-3 truncate">
                                 <div
                                   className="w-9 h-9 rounded-full flex items-center justify-center font-black text-xs text-white shadow-xs flex-shrink-0"
-                                  style={{ backgroundColor: u.avatar_color || '#6366f1' }}
+                                  style={{ backgroundColor: u.avatar_color || '#611c69' }}
                                 >
                                   {getInitials(u.full_name)}
                                 </div>
                                 <div className="truncate">
-                                  <h5 className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                                  <h5 className="text-xs font-bold text-[var(--ms-ink)] truncate">
                                     {u.full_name}
                                   </h5>
-                                  <p className="text-[11px] text-slate-400 truncate">{u.email}</p>
+                                  <p className="text-[11px] text-[var(--ms-soft)] truncate">{u.email}</p>
                                 </div>
                               </div>
 
                               <div className="flex items-center gap-2 flex-shrink-0">
-                                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-[var(--ms-paper-2)] text-[var(--ms-ink-2)] border border-[var(--ms-line)]">
                                   {u.role}
                                 </span>
                                 {isSuperAdmin && u.id !== user?.id && (
                                   <button
                                     onClick={() => handleRemovePerson(u)}
-                                    className="p-1 rounded-lg text-slate-300 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30"
+                                    className="p-1 rounded-lg text-[var(--ms-soft)] hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30"
                                     title="Remove user"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
@@ -1457,18 +1392,18 @@ export default function Departments() {
             return (
               <div
                 key={dept.id}
-                className="bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl border border-slate-200/80 dark:border-white/10 rounded-3xl p-5 shadow-lg space-y-4 hover:shadow-xl transition-all relative group"
+                className="bg-[var(--ms-paper)] border border-[var(--ms-line)] rounded-3xl p-5 shadow-lg shadow-[rgba(var(--ms-shadow),0.05)] space-y-4 hover:shadow-xl hover:border-[var(--ms-line-2)] transition-all relative group text-[var(--ms-ink)]"
               >
                 <div className="flex items-start justify-between">
                   <div className="flex items-center gap-3">
-                    <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-indigo-600 to-violet-500 text-white font-black text-lg flex items-center justify-center shadow-md">
+                    <div className="w-12 h-12 rounded-2xl bg-brand-600 text-white font-black text-lg flex items-center justify-center shadow-md shadow-brand-500/25">
                       {getInitials(dept.name)}
                     </div>
                     <div>
-                      <h3 className="text-base font-black text-slate-900 dark:text-white leading-tight">
+                      <h3 className="text-base font-black text-[var(--ms-ink)] leading-tight">
                         {dept.name}
                       </h3>
-                      <p className="text-[11px] text-slate-400 mt-0.5">Division ID #{dept.id}</p>
+                      <p className="text-[11px] text-[var(--ms-soft)] mt-0.5">Division ID #{dept.id}</p>
                     </div>
                   </div>
 
@@ -1476,7 +1411,7 @@ export default function Departments() {
                     className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border ${
                       dept.is_active
                         ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
-                        : 'bg-slate-500/10 text-slate-400 border-slate-500/20'
+                        : 'bg-[var(--ms-paper-2)] text-[var(--ms-soft)] border-[var(--ms-line)]'
                     }`}
                   >
                     {dept.is_active ? 'Active' : 'Inactive'}
@@ -1484,16 +1419,16 @@ export default function Departments() {
                 </div>
 
                 {/* KPI metrics in Card */}
-                <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100 dark:border-white/5">
-                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 text-center">
-                    <span className="text-[10px] uppercase font-bold text-slate-400 block">Services</span>
-                    <span className="text-base font-black text-slate-900 dark:text-white">
+                <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[var(--ms-line)]">
+                  <div className="p-2.5 rounded-xl bg-[var(--ms-paper-2)] border border-[var(--ms-line)] text-center">
+                    <span className="text-[10px] uppercase font-bold text-[var(--ms-soft)] block">Services</span>
+                    <span className="text-base font-black text-[var(--ms-ink)]">
                       {dept.service_count}
                     </span>
                   </div>
-                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 text-center">
-                    <span className="text-[10px] uppercase font-bold text-slate-400 block">Users</span>
-                    <span className="text-base font-black text-slate-900 dark:text-white">
+                  <div className="p-2.5 rounded-xl bg-[var(--ms-paper-2)] border border-[var(--ms-line)] text-center">
+                    <span className="text-[10px] uppercase font-bold text-[var(--ms-soft)] block">Users</span>
+                    <span className="text-base font-black text-[var(--ms-ink)]">
                       {dept.user_count}
                     </span>
                   </div>
@@ -1503,8 +1438,8 @@ export default function Departments() {
                 <div className="p-3 rounded-xl bg-amber-500/5 border border-amber-500/15 flex items-center justify-between text-xs">
                   <div className="flex items-center gap-2 truncate">
                     <ShieldCheck className="w-4 h-4 text-amber-500 flex-shrink-0" />
-                    <span className="text-slate-500 dark:text-slate-400">Admin:</span>
-                    <span className="font-bold text-slate-800 dark:text-slate-200 truncate">
+                    <span className="text-[var(--ms-soft)]">Admin:</span>
+                    <span className="font-bold text-[var(--ms-ink)] truncate">
                       {primaryAdmin ? primaryAdmin.full_name : 'Mandatory Admin Missing'}
                     </span>
                   </div>
@@ -1517,7 +1452,7 @@ export default function Departments() {
                       setSelectedDeptId(dept.id);
                       setViewMode('split');
                     }}
-                    className="flex-1 py-2 text-xs font-bold rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950/40 dark:text-indigo-400 hover:bg-indigo-100 text-center transition-all"
+                    className="flex-1 py-2 text-xs font-bold rounded-xl bg-brand-500/10 text-brand-700 dark:text-brand-300 hover:bg-brand-500/20 border border-brand-500/20 text-center transition-all"
                   >
                     Open Console
                   </button>
@@ -1541,27 +1476,27 @@ export default function Departments() {
       {addDeptOpen && createPortal(
         <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
           <div className="absolute inset-0 bg-black/60 backdrop-blur-md" onClick={() => setAddDeptOpen(false)} />
-          <div className="relative w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200/80 dark:border-white/15 overflow-hidden animate-in fade-in-50 zoom-in-95 flex flex-col text-left">
-            <div className="flex items-center justify-between px-6 py-4.5 border-b border-slate-200/60 dark:border-white/10 flex-shrink-0">
+          <div className="relative w-full max-w-md bg-[var(--ms-paper)] text-[var(--ms-ink)] rounded-3xl shadow-2xl border border-[var(--ms-line)] overflow-hidden animate-in fade-in-50 zoom-in-95 flex flex-col text-left">
+            <div className="flex items-center justify-between px-6 py-4.5 border-b border-[var(--ms-line)] flex-shrink-0">
               <div className="flex items-center gap-3">
-                <div className="p-2.5 rounded-2xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
+                <div className="p-2.5 rounded-2xl bg-brand-500/10 text-brand-600 dark:text-brand-400 border border-brand-500/20">
                   <Building2 className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-base font-black text-slate-900 dark:text-white">Create Department</h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  <h3 className="text-base font-black text-[var(--ms-ink)]">Create Department</h3>
+                  <p className="text-xs text-[var(--ms-soft)] mt-0.5">
                     Plan Quota: {planQuota?.usage?.departments || 0} / {planQuota?.isUnlimitedDepartments ? '∞' : (planQuota?.plan?.maxDepartments || 1)} departments used
                   </p>
                 </div>
               </div>
-              <button onClick={() => setAddDeptOpen(false)} className="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 text-slate-400">
+              <button onClick={() => setAddDeptOpen(false)} className="p-2 rounded-xl hover:bg-[var(--ms-paper-2)] text-[var(--ms-soft)]">
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <form onSubmit={handleAddDepartment} className="p-6 space-y-4 text-left">
               <div>
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                <label className="text-xs font-bold text-[var(--ms-ink-2)] block mb-1">
                   Department Name <span className="text-red-500">*</span>
                 </label>
                 <input
@@ -1570,27 +1505,27 @@ export default function Departments() {
                   value={deptForm.name}
                   onChange={e => setDeptForm(p => ({ ...p, name: e.target.value }))}
                   placeholder="e.g. Cloud Infrastructure, Marketing, Sales"
-                  className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 focus:ring-2 focus:ring-indigo-500/30 font-semibold"
+                  className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-[var(--ms-paper-2)] border border-[var(--ms-line)] text-[var(--ms-ink)] placeholder-[var(--ms-soft)] focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 font-semibold"
                   autoFocus
                 />
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5 leading-relaxed">
+                <p className="text-[11px] text-[var(--ms-soft)] mt-1.5 leading-relaxed">
                   Creates an organizational department unit. Team members and department admins can be added and assigned under <strong>User Management</strong>.
                 </p>
               </div>
 
               {/* Form Buttons */}
-              <div className="flex gap-3 pt-3 border-t border-slate-200/60 dark:border-white/10">
+              <div className="flex gap-3 pt-3 border-t border-[var(--ms-line)]">
                 <button
                   type="button"
                   onClick={() => setAddDeptOpen(false)}
-                  className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 flex-1"
+                  className="px-4 py-2.5 rounded-xl border border-[var(--ms-line)] text-xs font-bold text-[var(--ms-ink-2)] hover:bg-[var(--ms-paper-2)] flex-1"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={submittingDept}
-                  className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-lg shadow-indigo-500/25 flex-1 flex items-center justify-center gap-2"
+                  className="px-5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-bold shadow-lg shadow-brand-500/25 flex-1 flex items-center justify-center gap-2"
                 >
                   {submittingDept && <Loader2 className="w-4 h-4 animate-spin" />}
                   <span>{submittingDept ? 'Creating…' : 'Create Department'}</span>
@@ -1606,27 +1541,27 @@ export default function Departments() {
       {mergeModalOpen && activeSelectedDept && createPortal(
         <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
           <div className="absolute inset-0 bg-black/60 backdrop-blur-md" onClick={() => setMergeModalOpen(false)} />
-          <div className="relative w-full max-w-lg bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200/80 dark:border-white/15 overflow-hidden animate-in fade-in-50 zoom-in-95 text-left">
-            <div className="flex items-center justify-between px-6 py-4.5 border-b border-slate-200/60 dark:border-white/10">
+          <div className="relative w-full max-w-lg bg-[var(--ms-paper)] text-[var(--ms-ink)] rounded-3xl shadow-2xl border border-[var(--ms-line)] overflow-hidden animate-in fade-in-50 zoom-in-95 text-left">
+            <div className="flex items-center justify-between px-6 py-4.5 border-b border-[var(--ms-line)]">
               <div className="flex items-center gap-3">
-                <div className="p-2.5 rounded-2xl bg-violet-500/10 text-violet-600 dark:text-violet-400 border border-violet-500/20">
+                <div className="p-2.5 rounded-2xl bg-brand-500/10 text-brand-600 dark:text-brand-400 border border-brand-500/20">
                   <FolderKanban className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-base font-black text-slate-900 dark:text-white">Merge Services into Group</h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  <h3 className="text-base font-black text-[var(--ms-ink)]">Merge Services into Group</h3>
+                  <p className="text-xs text-[var(--ms-soft)] mt-0.5">
                     Cluster multiple services together and assign a dedicated single user lead.
                   </p>
                 </div>
               </div>
-              <button onClick={() => setMergeModalOpen(false)} className="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 text-slate-400">
+              <button onClick={() => setMergeModalOpen(false)} className="p-2 rounded-xl hover:bg-[var(--ms-paper-2)] text-[var(--ms-soft)]">
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <form onSubmit={handleMergeServices} className="p-6 space-y-4">
               <div>
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                <label className="text-xs font-bold text-[var(--ms-ink-2)] block mb-1">
                   Group Name <span className="text-red-500">*</span>
                 </label>
                 <input
@@ -1635,24 +1570,24 @@ export default function Departments() {
                   value={mergeGroupName}
                   onChange={e => setMergeGroupName(e.target.value)}
                   placeholder="e.g. Cloud Hosting & DevOps, SaaS Subscriptions"
-                  className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 font-medium"
+                  className="w-full px-3 py-2 text-xs rounded-xl bg-[var(--ms-paper-2)] border border-[var(--ms-line)] text-[var(--ms-ink)] placeholder-[var(--ms-soft)] font-medium"
                 />
               </div>
 
               <div>
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                <label className="text-xs font-bold text-[var(--ms-ink-2)] block mb-1">
                   Select Services to Merge <span className="text-red-500">*</span>
                 </label>
-                <div className="max-h-48 overflow-y-auto space-y-1.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10">
+                <div className="max-h-48 overflow-y-auto space-y-1.5 p-3 rounded-xl bg-[var(--ms-paper-2)] border border-[var(--ms-line)] text-[var(--ms-ink)]">
                   {activeDepartmentServices.length === 0 ? (
-                    <p className="text-xs text-slate-400">No services available in this department.</p>
+                    <p className="text-xs text-[var(--ms-soft)]">No services available in this department.</p>
                   ) : (
                     activeDepartmentServices.map(s => {
                       const isChecked = mergeSelectedServiceIds.includes(s.id);
                       return (
                         <label
                           key={s.id}
-                          className="flex items-center gap-2.5 text-xs text-slate-800 dark:text-slate-200 p-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-700 cursor-pointer"
+                          className="flex items-center gap-2.5 text-xs text-[var(--ms-ink)] p-1.5 rounded-lg hover:bg-[var(--ms-paper)] cursor-pointer"
                         >
                           <input
                             type="checkbox"
@@ -1662,11 +1597,11 @@ export default function Departments() {
                                 isChecked ? prev.filter(id => id !== s.id) : [...prev, s.id]
                               );
                             }}
-                            className="rounded border-slate-300 text-violet-600 focus:ring-violet-500"
+                            className="rounded border-[var(--ms-line)] text-brand-600 focus:ring-brand-500"
                           />
                           <span className="font-semibold">{s.name}</span>
                           {s.group_name && (
-                            <span className="text-[10px] text-slate-400">({s.group_name})</span>
+                            <span className="text-[10px] text-[var(--ms-soft)]">({s.group_name})</span>
                           )}
                         </label>
                       );
@@ -1675,18 +1610,18 @@ export default function Departments() {
                 </div>
               </div>
 
-              <div className="flex gap-3 pt-3 border-t border-slate-200/60 dark:border-white/10">
+              <div className="flex gap-3 pt-3 border-t border-[var(--ms-line)]">
                 <button
                   type="button"
                   onClick={() => setMergeModalOpen(false)}
-                  className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 flex-1"
+                  className="px-4 py-2.5 rounded-xl border border-[var(--ms-line)] text-xs font-bold text-[var(--ms-ink-2)] hover:bg-[var(--ms-paper-2)] flex-1"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={submittingMerge}
-                  className="px-5 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold shadow-lg shadow-violet-500/25 flex-1 flex items-center justify-center gap-2"
+                  className="px-5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-bold shadow-lg shadow-brand-500/25 flex-1 flex items-center justify-center gap-2"
                 >
                   {submittingMerge && <Loader2 className="w-4 h-4 animate-spin" />}
                   <span>{submittingMerge ? 'Merging…' : 'Merge into Group'}</span>
@@ -1702,27 +1637,27 @@ export default function Departments() {
       {addServiceFor && createPortal(
         <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
           <div className="absolute inset-0 bg-black/60 backdrop-blur-md" onClick={() => setAddServiceFor(null)} />
-          <div className="relative w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200/80 dark:border-white/15 overflow-hidden animate-in fade-in-50 zoom-in-95 text-left">
-            <div className="flex items-center justify-between px-6 py-4.5 border-b border-slate-200/60 dark:border-white/10">
+          <div className="relative w-full max-w-md bg-[var(--ms-paper)] text-[var(--ms-ink)] rounded-3xl shadow-2xl border border-[var(--ms-line)] overflow-hidden animate-in fade-in-50 zoom-in-95 text-left">
+            <div className="flex items-center justify-between px-6 py-4.5 border-b border-[var(--ms-line)]">
               <div className="flex items-center gap-3">
-                <div className="p-2.5 rounded-2xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
+                <div className="p-2.5 rounded-2xl bg-brand-500/10 text-brand-600 dark:text-brand-400 border border-brand-500/20">
                   <Tag className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-base font-black text-slate-900 dark:text-white">Add Service Offering</h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  <h3 className="text-base font-black text-[var(--ms-ink)]">Add Service Offering</h3>
+                  <p className="text-xs text-[var(--ms-soft)] mt-0.5">
                     Adding services is unlimited across all subscription plans.
                   </p>
                 </div>
               </div>
-              <button onClick={() => setAddServiceFor(null)} className="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 text-slate-400">
+              <button onClick={() => setAddServiceFor(null)} className="p-2 rounded-xl hover:bg-[var(--ms-paper-2)] text-[var(--ms-soft)]">
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <form onSubmit={handleAddService} className="p-6 space-y-4">
               <div>
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                <label className="text-xs font-bold text-[var(--ms-ink-2)] block mb-1">
                   Service Name <span className="text-red-500">*</span>
                 </label>
                 <input
@@ -1731,13 +1666,13 @@ export default function Departments() {
                   value={serviceForm.name}
                   onChange={e => setServiceForm(p => ({ ...p, name: e.target.value }))}
                   placeholder="e.g. AWS Cloud, Microsoft 365, Cisco Hardware"
-                  className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 font-semibold"
+                  className="w-full px-3 py-2 text-xs rounded-xl bg-[var(--ms-paper-2)] border border-[var(--ms-line)] text-[var(--ms-ink)] placeholder-[var(--ms-soft)] font-semibold"
                   autoFocus
                 />
               </div>
 
               <div>
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                <label className="text-xs font-bold text-[var(--ms-ink-2)] block mb-1">
                   Service Group (Optional)
                 </label>
                 <input
@@ -1745,22 +1680,22 @@ export default function Departments() {
                   value={serviceForm.group_name}
                   onChange={e => setServiceForm(p => ({ ...p, group_name: e.target.value }))}
                   placeholder="e.g. Cloud Infrastructure"
-                  className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 font-medium"
+                  className="w-full px-3 py-2 text-xs rounded-xl bg-[var(--ms-paper-2)] border border-[var(--ms-line)] text-[var(--ms-ink)] placeholder-[var(--ms-soft)] font-medium"
                 />
               </div>
 
-              <div className="flex gap-3 pt-3 border-t border-slate-200/60 dark:border-white/10">
+              <div className="flex gap-3 pt-3 border-t border-[var(--ms-line)]">
                 <button
                   type="button"
                   onClick={() => setAddServiceFor(null)}
-                  className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 flex-1"
+                  className="px-4 py-2.5 rounded-xl border border-[var(--ms-line)] text-xs font-bold text-[var(--ms-ink-2)] hover:bg-[var(--ms-paper-2)] flex-1"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={submittingService}
-                  className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-lg shadow-indigo-500/25 flex-1 flex items-center justify-center gap-2"
+                  className="px-5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-bold shadow-lg shadow-brand-500/25 flex-1 flex items-center justify-center gap-2"
                 >
                   {submittingService && <Loader2 className="w-4 h-4 animate-spin" />}
                   <span>{submittingService ? 'Registering…' : 'Add Service'}</span>
@@ -1776,16 +1711,16 @@ export default function Departments() {
       {editDept && createPortal(
         <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
           <div className="absolute inset-0 bg-black/60 backdrop-blur-md" onClick={() => setEditDept(null)} />
-          <div className="relative w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200/80 dark:border-white/15 overflow-hidden animate-in fade-in-50 zoom-in-95 text-left">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200/60 dark:border-white/10">
-              <h3 className="text-base font-black text-slate-900 dark:text-white">Rename Department</h3>
-              <button onClick={() => setEditDept(null)} className="p-2 text-slate-400 hover:text-slate-600">
+          <div className="relative w-full max-w-md bg-[var(--ms-paper)] text-[var(--ms-ink)] rounded-3xl shadow-2xl border border-[var(--ms-line)] overflow-hidden animate-in fade-in-50 zoom-in-95 text-left">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--ms-line)]">
+              <h3 className="text-base font-black text-[var(--ms-ink)]">Rename Department</h3>
+              <button onClick={() => setEditDept(null)} className="p-2 text-[var(--ms-soft)] hover:text-[var(--ms-ink)]">
                 <X className="w-4 h-4" />
               </button>
             </div>
             <form onSubmit={handleEditDepartment} className="p-6 space-y-4">
               <div>
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                <label className="text-xs font-bold text-[var(--ms-ink-2)] block mb-1">
                   Department Name
                 </label>
                 <input
@@ -1793,7 +1728,7 @@ export default function Departments() {
                   required
                   value={editDeptName}
                   onChange={e => setEditDeptName(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 font-semibold"
+                  className="w-full px-3 py-2 text-xs rounded-xl bg-[var(--ms-paper-2)] border border-[var(--ms-line)] text-[var(--ms-ink)] font-semibold"
                   autoFocus
                 />
               </div>
@@ -1801,14 +1736,14 @@ export default function Departments() {
                 <button
                   type="button"
                   onClick={() => setEditDept(null)}
-                  className="px-4 py-2 text-xs font-bold rounded-xl border border-slate-200 dark:border-white/10 flex-1"
+                  className="px-4 py-2 text-xs font-bold rounded-xl border border-[var(--ms-line)] text-[var(--ms-ink-2)] hover:bg-[var(--ms-paper-2)] flex-1"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={submittingEditDept}
-                  className="px-4 py-2 text-xs font-bold rounded-xl bg-indigo-600 text-white flex-1"
+                  className="px-4 py-2 text-xs font-bold rounded-xl bg-brand-600 hover:bg-brand-500 text-white flex-1"
                 >
                   {submittingEditDept ? 'Saving…' : 'Save'}
                 </button>
@@ -1823,19 +1758,19 @@ export default function Departments() {
       {addAdminFor && createPortal(
         <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
           <div className="absolute inset-0 bg-black/60 backdrop-blur-md" onClick={() => setAddAdminFor(null)} />
-          <div className="relative w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200/80 dark:border-white/15 overflow-hidden animate-in fade-in-50 zoom-in-95 text-left">
-            <div className="flex items-center justify-between px-6 py-4.5 border-b border-slate-200/60 dark:border-white/10">
+          <div className="relative w-full max-w-md bg-[var(--ms-paper)] text-[var(--ms-ink)] rounded-3xl shadow-2xl border border-[var(--ms-line)] overflow-hidden animate-in fade-in-50 zoom-in-95 text-left">
+            <div className="flex items-center justify-between px-6 py-4.5 border-b border-[var(--ms-line)]">
               <div className="flex items-center gap-2.5">
                 <ShieldCheck className="w-5 h-5 text-amber-500" />
-                <h3 className="text-base font-black text-slate-900 dark:text-white">Designate Department Admin</h3>
+                <h3 className="text-base font-black text-[var(--ms-ink)]">Designate Department Admin</h3>
               </div>
-              <button onClick={() => setAddAdminFor(null)} className="p-2 text-slate-400">
+              <button onClick={() => setAddAdminFor(null)} className="p-2 text-[var(--ms-soft)]">
                 <X className="w-4 h-4" />
               </button>
             </div>
             <form onSubmit={handleAddAdmin} className="p-6 space-y-4">
               <div>
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                <label className="text-xs font-bold text-[var(--ms-ink-2)] block mb-1">
                   Full Name <span className="text-red-500">*</span>
                 </label>
                 <input
@@ -1844,11 +1779,11 @@ export default function Departments() {
                   value={personForm.full_name}
                   onChange={e => setPersonForm(p => ({ ...p, full_name: e.target.value }))}
                   placeholder="e.g. Aditi Sharma"
-                  className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10"
+                  className="w-full px-3 py-2 text-xs rounded-xl bg-[var(--ms-paper-2)] border border-[var(--ms-line)] text-[var(--ms-ink)]"
                 />
               </div>
               <div>
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                <label className="text-xs font-bold text-[var(--ms-ink-2)] block mb-1">
                   Email Address <span className="text-red-500">*</span>
                 </label>
                 <input
@@ -1857,14 +1792,14 @@ export default function Departments() {
                   value={personForm.email}
                   onChange={e => setPersonForm(p => ({ ...p, email: e.target.value }))}
                   placeholder="admin@company.com"
-                  className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10"
+                  className="w-full px-3 py-2 text-xs rounded-xl bg-[var(--ms-paper-2)] border border-[var(--ms-line)] text-[var(--ms-ink)]"
                 />
               </div>
               <div className="flex gap-3 pt-2">
                 <button
                   type="button"
                   onClick={() => setAddAdminFor(null)}
-                  className="px-4 py-2 text-xs font-bold rounded-xl border border-slate-200 dark:border-white/10 flex-1"
+                  className="px-4 py-2 text-xs font-bold rounded-xl border border-[var(--ms-line)] text-[var(--ms-ink-2)] hover:bg-[var(--ms-paper-2)] flex-1"
                 >
                   Cancel
                 </button>
@@ -1886,22 +1821,22 @@ export default function Departments() {
       {addUserFor && createPortal(
         <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
           <div className="absolute inset-0 bg-black/60 backdrop-blur-md" onClick={() => setAddUserFor(null)} />
-          <div className="relative w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200/80 dark:border-white/15 overflow-hidden animate-in fade-in-50 zoom-in-95 text-left">
-            <div className="flex items-center justify-between px-6 py-4.5 border-b border-slate-200/60 dark:border-white/10">
+          <div className="relative w-full max-w-md bg-[var(--ms-paper)] text-[var(--ms-ink)] rounded-3xl shadow-2xl border border-[var(--ms-line)] overflow-hidden animate-in fade-in-50 zoom-in-95 text-left">
+            <div className="flex items-center justify-between px-6 py-4.5 border-b border-[var(--ms-line)]">
               <div className="flex items-center gap-2.5">
-                <UserPlus className="w-5 h-5 text-indigo-500" />
+                <UserPlus className="w-5 h-5 text-brand-600 dark:text-brand-400" />
                 <div>
-                  <h3 className="text-base font-black text-slate-900 dark:text-white">Add Team Member</h3>
-                  <p className="text-xs text-slate-400">To {addUserFor.categoryName}</p>
+                  <h3 className="text-base font-black text-[var(--ms-ink)]">Add Team Member</h3>
+                  <p className="text-xs text-[var(--ms-soft)]">To {addUserFor.categoryName}</p>
                 </div>
               </div>
-              <button onClick={() => setAddUserFor(null)} className="p-2 text-slate-400">
+              <button onClick={() => setAddUserFor(null)} className="p-2 text-[var(--ms-soft)]">
                 <X className="w-4 h-4" />
               </button>
             </div>
             <form onSubmit={handleAddUser} className="p-6 space-y-4">
               <div>
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                <label className="text-xs font-bold text-[var(--ms-ink-2)] block mb-1">
                   Full Name <span className="text-red-500">*</span>
                 </label>
                 <input
@@ -1910,11 +1845,11 @@ export default function Departments() {
                   value={personForm.full_name}
                   onChange={e => setPersonForm(p => ({ ...p, full_name: e.target.value }))}
                   placeholder="e.g. Rohan Mehta"
-                  className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10"
+                  className="w-full px-3 py-2 text-xs rounded-xl bg-[var(--ms-paper-2)] border border-[var(--ms-line)] text-[var(--ms-ink)]"
                 />
               </div>
               <div>
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                <label className="text-xs font-bold text-[var(--ms-ink-2)] block mb-1">
                   Email Address <span className="text-red-500">*</span>
                 </label>
                 <input
@@ -1923,21 +1858,21 @@ export default function Departments() {
                   value={personForm.email}
                   onChange={e => setPersonForm(p => ({ ...p, email: e.target.value }))}
                   placeholder="member@company.com"
-                  className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10"
+                  className="w-full px-3 py-2 text-xs rounded-xl bg-[var(--ms-paper-2)] border border-[var(--ms-line)] text-[var(--ms-ink)]"
                 />
               </div>
               <div className="flex gap-3 pt-2">
                 <button
                   type="button"
                   onClick={() => setAddUserFor(null)}
-                  className="px-4 py-2 text-xs font-bold rounded-xl border border-slate-200 dark:border-white/10 flex-1"
+                  className="px-4 py-2 text-xs font-bold rounded-xl border border-[var(--ms-line)] text-[var(--ms-ink-2)] hover:bg-[var(--ms-paper-2)] flex-1"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={submittingPerson}
-                  className="px-4 py-2 text-xs font-bold rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white flex-1"
+                  className="px-4 py-2 text-xs font-bold rounded-xl bg-brand-600 hover:bg-brand-500 text-white flex-1"
                 >
                   {submittingPerson ? 'Adding…' : 'Add Member'}
                 </button>
@@ -1953,19 +1888,19 @@ export default function Departments() {
         <div
           ref={menuRef}
           style={{ position: 'fixed', top: `${menuAnchor.top}px`, right: `${menuAnchor.right}px`, zIndex: 99999 }}
-          className="w-48 bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200/80 dark:border-white/10 py-1.5 animate-in fade-in-50 zoom-in-95 text-left"
+          className="w-48 bg-[var(--ms-paper)] text-[var(--ms-ink)] rounded-2xl shadow-2xl border border-[var(--ms-line)] py-1.5 animate-in fade-in-50 zoom-in-95 text-left"
           onClick={e => e.stopPropagation()}
         >
           <button
             onClick={() => openEditDept(menuAnchor.dept)}
-            className="w-full px-4 py-2 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2"
+            className="w-full px-4 py-2 text-xs font-bold text-[var(--ms-ink)] hover:bg-[var(--ms-paper-2)] flex items-center gap-2"
           >
-            <Edit2 className="w-3.5 h-3.5 text-indigo-500" />
+            <Edit2 className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400" />
             <span>Rename Department</span>
           </button>
           <button
             onClick={() => handleToggleDeptActive(menuAnchor.dept)}
-            className="w-full px-4 py-2 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2"
+            className="w-full px-4 py-2 text-xs font-bold text-[var(--ms-ink)] hover:bg-[var(--ms-paper-2)] flex items-center gap-2"
           >
             <Power className="w-3.5 h-3.5 text-amber-500" />
             <span>{menuAnchor.dept.is_active ? 'Deactivate' : 'Activate'}</span>

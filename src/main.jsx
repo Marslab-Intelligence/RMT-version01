@@ -9,6 +9,10 @@ import { CurrencyProvider } from './context/CurrencyContext.jsx';
 import { Toaster } from 'react-hot-toast';
 import ConfirmHost from './components/ConfirmHost';
 import TaskTray from './components/TaskTray';
+import { applySavedTheme } from './components/themeChanger/themeApply';
+
+// Theme Changer: re-apply the saved accent colour and display scale before anything renders
+applySavedTheme();
 
 // Clear stale chunk reload markers on clean app mount
 try {

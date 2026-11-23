@@ -44,7 +44,7 @@ export function createReticulaEngine({ canvas, panel, isDark = false, reducedMot
   function pickColor() {
     const v = getComputedStyle(panel).getPropertyValue('--sm-azul').trim();
     if (v) return v;
-    return isDark ? '#5b7dff' : '#1f4dff';
+    return isDark ? '#a559a5' : '#611c69';
   }
 
   // ── build / rebuild grid ──

@@ -3,6 +3,7 @@ import toast from 'react-hot-toast';
 import { Bell, Mail, SlidersHorizontal, FileText, ListChecks, Send, Eye } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import PageHeader from '../components/common/PageHeader';
+import AppSelect from '../components/AppSelect';
 
 const inputCls = 'text-xs rounded-lg border border-slate-300 dark:border-white/15 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-brand-400';
 function useNApi() {
@@ -43,7 +44,7 @@ function Prefs() {
         <tr key={k} className="border-t border-slate-100 dark:border-white/5"><td className="px-3 py-2"><p className="font-semibold text-slate-800 dark:text-slate-100">{e.label}</p><p className="text-slate-500">For: {e.audience}</p></td>
           <td className="px-2"><input type="checkbox" checked={pr[k].inapp} onChange={x => save(k, { inapp: x.target.checked })} /></td>
           <td className="px-2"><input type="checkbox" checked={pr[k].email} onChange={x => save(k, { email: x.target.checked })} /></td>
-          <td className="px-2"><select className={inputCls} disabled={!pr[k].email} value={pr[k].digest} onChange={x => save(k, { digest: x.target.value })}><option value="instant">Straight away</option><option value="daily">Daily summary</option><option value="weekly">Weekly summary</option><option value="off">Pause this</option></select></td>
+          <td className="px-2"><AppSelect className={inputCls} disabled={!pr[k].email} value={pr[k].digest} onChange={x => save(k, { digest: x.target.value })}><option value="instant">Straight away</option><option value="daily">Daily summary</option><option value="weekly">Weekly summary</option><option value="off">Pause this</option></AppSelect></td>
           <td className="px-2 text-right"><button onClick={() => test(k)} className="text-brand-600 dark:text-brand-300 hover:underline flex items-center gap-1 ml-auto"><Send className="w-3 h-3" />Send me a test</button></td></tr>))}</tbody></table>
       <p className="px-3 py-2 text-[11px] text-slate-400">You only ever hear about renewals you are allowed to open.</p></div>
   );
@@ -57,7 +58,7 @@ function Log({ isOwner }) {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap gap-3">{d.stats.map(s => <div key={s.channel} className="card px-3 py-2 text-xs"><p className="font-bold capitalize text-slate-800 dark:text-slate-100">{s.channel}</p><p className="text-slate-500">{s.sent} sent · {s.failed} failed · {s.queued} waiting</p><p className="text-slate-500">{s.sent ? Math.round(s.read / s.sent * 100) : 0}% read (30 days)</p></div>)}</div>
-      <div className="flex gap-2"><select className={inputCls} value={f.channel} onChange={e => setF({ ...f, channel: e.target.value })}><option value="">All channels</option>{['inapp', 'email', 'teams', 'slack'].map(c => <option key={c} value={c}>{c}</option>)}</select><select className={inputCls} value={f.status} onChange={e => setF({ ...f, status: e.target.value })}><option value="">Any status</option>{['sent', 'queued', 'failed', 'skipped'].map(c => <option key={c} value={c}>{c}</option>)}</select></div>
+      <div className="flex gap-2"><AppSelect className={inputCls} value={f.channel} onChange={e => setF({ ...f, channel: e.target.value })}><option value="">All channels</option>{['inapp', 'email', 'teams', 'slack'].map(c => <option key={c} value={c}>{c}</option>)}</AppSelect><AppSelect className={inputCls} value={f.status} onChange={e => setF({ ...f, status: e.target.value })}><option value="">Any status</option>{['sent', 'queued', 'failed', 'skipped'].map(c => <option key={c} value={c}>{c}</option>)}</AppSelect></div>
       <div className="card overflow-hidden"><table className="w-full text-xs"><tbody>{d.rows.map(r => <tr key={r.id} className="border-t border-slate-100 dark:border-white/5 first:border-0"><td className="px-3 py-1.5 text-slate-400 whitespace-nowrap">{new Date(r.created_at).toLocaleString('en-IN')}</td>{isOwner && <td className="px-2">{r.user_name || 'Team channel'}</td>}<td className="px-2 capitalize">{r.channel}</td><td className="px-2 max-w-[360px] truncate">{r.subject}</td><td className={`px-2 font-semibold ${tone[r.status]}`}>{r.status}{r.digest && r.status === 'queued' ? ` (${r.digest})` : ''}</td><td className="px-2 text-slate-400">{r.read_at ? 'read' : ''}</td><td className="px-2 text-rose-500 truncate max-w-[180px]">{r.error}</td></tr>)}{d.rows.length === 0 && <tr><td className="px-3 py-6 text-center text-slate-500">Nothing yet.</td></tr>}</tbody></table></div>
     </div>
   );
@@ -92,7 +93,7 @@ function Templates() {
   const preview = async () => { try { setPv(await api('/templates/preview', 'POST', { ...f, channel: ch })); } catch (e) { toast.error(e.message); } };
   return (
     <div className="card p-4 space-y-3 max-w-3xl text-xs">
-      <div className="flex gap-2"><select className={inputCls} value={ev} onChange={e => setEv(e.target.value)}>{Object.entries(t).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select><select className={inputCls} value={ch} onChange={e => setCh(e.target.value)}><option value="inapp">In-app</option><option value="email">Email</option><option value="chat">Team chat</option></select>{t[ev][ch].custom && <span className="text-brand-600 self-center">customised</span>}</div>
+      <div className="flex gap-2"><AppSelect className={inputCls} value={ev} onChange={e => setEv(e.target.value)}>{Object.entries(t).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</AppSelect><AppSelect className={inputCls} value={ch} onChange={e => setCh(e.target.value)}><option value="inapp">In-app</option><option value="email">Email</option><option value="chat">Team chat</option></AppSelect>{t[ev][ch].custom && <span className="text-brand-600 self-center">customised</span>}</div>
       {ch !== 'chat' && <input className={`${inputCls} w-full`} placeholder="Subject" value={f.subject} onChange={e => setF({ ...f, subject: e.target.value })} />}
       <textarea rows={ch === 'email' ? 6 : 3} className={`${inputCls} w-full font-mono`} value={f.body} onChange={e => setF({ ...f, body: e.target.value })} />
       <p className="text-slate-500">You can use: {t[ev].vars.map(v => <code key={v} className="mr-1.5">{`{{${v}}}`}</code>)}</p>

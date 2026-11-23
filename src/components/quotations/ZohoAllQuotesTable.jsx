@@ -8,6 +8,7 @@ import {
 import toast from 'react-hot-toast';
 import { useAuth } from '../../context/AuthContext';
 import { formatDate } from '../../utils/formatters';
+import AppSelect from '../AppSelect';
 
 export default function ZohoAllQuotesTable({
   quotes = [],
@@ -568,16 +569,16 @@ export default function ZohoAllQuotesTable({
               </div>
               <div className="flex items-center gap-2">
                 <span className="text-slate-500 dark:text-surface-400">Target Margin:</span>
-                <select
+                <AppSelect
                   value={customMargin}
                   onChange={(e) => setCustomMargin(Number(e.target.value))}
-                  className="bg-white dark:bg-surface-800 border border-slate-200 dark:border-surface-700 rounded-lg px-2 py-1 text-xs font-semibold text-purple-600 dark:text-purple-300"
+                  size="xs"
                 >
                   <option value={10}>10% Conservative</option>
                   <option value={15}>15% Standard</option>
                   <option value={20}>20% Recommended</option>
                   <option value={25}>25% Premium</option>
-                </select>
+                </AppSelect>
                 <button
                   onClick={fetchPendingRenewals}
                   className="p-1.5 text-slate-500 hover:text-slate-800 dark:hover:text-surface-100 rounded hover:bg-slate-200/50 transition"

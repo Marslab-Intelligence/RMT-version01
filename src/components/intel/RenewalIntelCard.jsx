@@ -2,6 +2,8 @@ import React, { useEffect, useState, useCallback } from 'react';
 import toast from 'react-hot-toast';
 import { Radar, ShieldAlert, CheckCircle2, Clock, UserCog, X, ChevronDown, ChevronUp, Loader2, Lightbulb } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import GlassDatePicker from '../GlassDatePicker';
+import AppSelect from '../AppSelect';
 import { useIntelApi, RiskRing, Sparkline, TierChip, SEVERITY, PRIORITY, OWNER_ROLE, STATUS_LABEL, dueLabel } from './intelUi';
 
 const inputCls = 'text-xs rounded-lg border border-slate-300 dark:border-white/15 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-brand-400';
@@ -100,8 +102,8 @@ export default function RenewalIntelCard({ renewalId }) {
             {panel && (
               <div className="mt-3 flex flex-wrap items-end gap-2">
                 {(panel === 'done' || panel === 'dismiss') && <input className={`${inputCls} flex-1 min-w-[200px]`} placeholder={panel === 'done' ? 'What happened? (optional note)' : 'Why is it not relevant? (optional)'} value={note} onChange={e => setNote(e.target.value)} />}
-                {panel === 'postpone' && <input type="date" className={inputCls} value={date} onChange={e => setDate(e.target.value)} />}
-                {panel === 'reassign' && <select className={inputCls} value={assignee} onChange={e => setAssignee(e.target.value)}><option value="">Choose a person…</option>{people.map(p => <option key={p.id} value={p.id}>{p.full_name}</option>)}</select>}
+                {panel === 'postpone' && <GlassDatePicker size="sm" outputFormat="YYYY-MM-DD" value={date} onChange={(e, val) => setDate(val !== undefined ? val : e.target.value)} />}
+                {panel === 'reassign' && <AppSelect value={assignee} onChange={e => setAssignee(e.target.value)} size="sm"><option value="">Choose a person…</option>{people.map(p => <option key={p.id} value={p.id}>{p.full_name}</option>)}</AppSelect>}
                 <button disabled={busy || (panel === 'reassign' && !assignee)} onClick={() => panel === 'done' ? complete() : panel === 'dismiss' ? putAction({ op: 'dismiss', note }, 'Dismissed.') : panel === 'postpone' ? putAction({ op: 'postpone', due_date: date }, 'Postponed.') : putAction({ op: 'reassign', owner_user_id: assignee }, 'Reassigned.')} className="btn-primary text-xs py-1.5 px-3">{busy ? 'Saving…' : 'Confirm'}</button>
                 <button onClick={() => setPanel(null)} className="text-xs text-slate-500 px-1">Cancel</button>
               </div>

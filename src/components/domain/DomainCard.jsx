@@ -4,6 +4,7 @@ import { Workflow, Pencil, CheckCircle2, Clock, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useDomain } from '../../context/DomainContext';
 import CustomDetails, { saveDomainDetails, useDomainDetails } from './CustomDetails';
+import AppSelect from '../AppSelect';
 
 const KIND_TONE = { open: 'bg-slate-100 text-slate-700 dark:bg-white/10 dark:text-slate-200', engaged: 'bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300', quote: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300', approval: 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300', won: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300', lost: 'bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300', cancelled: 'bg-slate-200 text-slate-600 dark:bg-white/10 dark:text-slate-300' };
 const inputCls = 'text-xs rounded-lg border border-slate-300 dark:border-white/15 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-brand-400';
@@ -62,7 +63,7 @@ export default function DomainCard({ renewalId, onChanged }) {
         {moving && (
           <div className="mt-3 flex flex-wrap items-end gap-2 rounded-xl border border-slate-200 dark:border-white/10 p-3">
             <p className="text-xs font-semibold w-full text-slate-700 dark:text-slate-200">Move to “{moving.label}”</p>
-            {reasons.length > 0 && <select className={inputCls} value={reason} onChange={e => setReason(e.target.value)}><option value="">{moving.kind === 'won' ? 'Outcome (optional)' : 'Reason (required)'}</option>{reasons.map(r => <option key={r.id} value={r.label}>{r.label}</option>)}</select>}
+            {reasons.length > 0 && <AppSelect value={reason} onChange={e => setReason(e.target.value)} size="sm"><option value="">{moving.kind === 'won' ? 'Outcome (optional)' : 'Reason (required)'}</option>{reasons.map(r => <option key={r.id} value={r.label}>{r.label}</option>)}</AppSelect>}
             <input className={`${inputCls} flex-1 min-w-[160px]`} placeholder="Note (optional)" value={note} onChange={e => setNote(e.target.value)} />
             <button disabled={busy || (moving.kind !== 'won' && reasons.length > 0 && !reason)} onClick={() => call(`/renewals/${renewalId}/stage`, { to: moving.key, closure_reason: reason || undefined, note }, `Moved to ${moving.label}.`)} className="btn-primary text-xs py-1.5 px-3">Confirm</button>
             <button onClick={() => setMoving(null)} className="text-slate-400"><X className="w-4 h-4" /></button>

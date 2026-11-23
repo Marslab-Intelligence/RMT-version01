@@ -10,6 +10,7 @@ import { NotificationContext } from '../context/NotificationContext';
 import NotificationBell from './common/NotificationBell';
 import VersionNotifier from './VersionNotifier';
 import AgentDrawer from './AgentDrawer';
+import ErrorBoundary from './common/ErrorBoundary';
 import InfraMailboxDrawer from './infra/InfraMailboxDrawer';
 import ChatGptSidebar from './common/ChatGptSidebar';
 import { APP_VERSION } from '../version';
@@ -672,7 +673,9 @@ export default function Layout({ children }) {
         <VersionNotifier />
         {/* Floating AI Agent Assistant (Hidden for standard 'user' / sales role) */}
         {user?.role && user.role !== 'user' && user.role !== 'sales' && (
-          <AgentDrawer />
+          <ErrorBoundary>
+            <AgentDrawer />
+          </ErrorBoundary>
         )}
         {hasMailbox && (
           <InfraMailboxDrawer
@@ -752,7 +755,11 @@ export default function Layout({ children }) {
           <Menu className="w-5 h-5" />
         </button>
 
-        <main className={`flex-1 overflow-y-auto p-4 custom-scrollbar relative ${isPageBellMounted ? 'sm:p-6' : 'pt-14 sm:p-6 sm:pr-16'}`}>
+        <main className={`flex-1 overflow-y-auto p-4 custom-scrollbar relative ${
+          isPageBellMounted
+            ? 'sm:p-6'
+            : `pt-14 sm:p-6 ${hasMailbox ? 'pr-28 sm:pr-32' : 'pr-16 sm:pr-20'}`
+        }`}>
           <div className="w-full">
             {children}
           </div>

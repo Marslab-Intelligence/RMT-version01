@@ -366,7 +366,7 @@ export default function DepartmentAnalytics() {
             {departments.length === 0 ? (
               <EmptyState icon={Building2} title="No departments yet" description="Create a department first from the Departments screen." />
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(260px,1fr))]">
                 {departments.map((d) => (
                   <button
                     key={d.id}
@@ -476,7 +476,7 @@ export default function DepartmentAnalytics() {
             )}
 
             {/* Split Row: Vendor Concentration & Company Leaderboard */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
               {/* Vendor Concentration Card */}
               <div className="glass p-6 rounded-2xl shadow-xs space-y-4">
                 <div className="flex items-center justify-between">

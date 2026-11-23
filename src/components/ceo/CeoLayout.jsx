@@ -28,7 +28,7 @@ export default function CeoLayout({ children }) {
 
   return (
     <CeoProvider>
-      <div className="min-h-screen flex bg-surface-50 dark:bg-[#060a13] text-surface-900 dark:text-surface-100 antialiased selection:bg-brand-500/30 relative overflow-x-hidden">
+      <div className="min-h-screen flex bg-surface-50 dark:bg-[var(--app-bg)] text-surface-900 dark:text-surface-100 antialiased selection:bg-brand-500/30 relative overflow-x-hidden">
         {/* Dedicated CEO Sidebar */}
         <CeoSidebar
           isMobileOpen={isMobileMenuOpen}

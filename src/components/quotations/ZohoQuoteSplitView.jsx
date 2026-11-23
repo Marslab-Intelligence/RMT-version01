@@ -8,6 +8,8 @@ import {
 import toast from 'react-hot-toast';
 import ZohoQuotePaper from './ZohoQuotePaper';
 import InvoiceSenderModal from './InvoiceSenderModal';
+import GlassDatePicker from '../GlassDatePicker';
+import AppSelect from '../AppSelect';
 import { formatDate } from '../../utils/formatters';
 
 export default function ZohoQuoteSplitView({
@@ -786,27 +788,27 @@ export default function ZohoQuoteSplitView({
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Payment Date</label>
-                  <input
-                    type="date"
-                    required
+                  <GlassDatePicker
+                    className="w-full"
+                    size="sm"
+                    outputFormat="YYYY-MM-DD"
                     value={paymentDate}
-                    onChange={(e) => setPaymentDate(e.target.value)}
-                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs"
+                    onChange={(e, val) => setPaymentDate(val !== undefined ? val : e.target.value)}
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Mode</label>
-                  <select
+                  <label className="block font-semibold text-slate-700 dark:text-slate-200 mb-1">Mode</label>
+                  <AppSelect
                     value={paymentMode}
                     onChange={(e) => setPaymentMode(e.target.value)}
-                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs"
+                    className="w-full"
                   >
                     <option value="Bank Transfer (NEFT/RTGS)">Bank Transfer</option>
                     <option value="UPI">UPI</option>
                     <option value="Cheque">Cheque</option>
                     <option value="Card">Card</option>
                     <option value="Cash">Cash</option>
-                  </select>
+                  </AppSelect>
                 </div>
               </div>
 

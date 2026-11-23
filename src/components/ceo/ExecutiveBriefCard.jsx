@@ -46,7 +46,7 @@ export default function ExecutiveBriefCard({ briefItems = [], attribution = null
 
   if (loading) {
     return (
-      <div className="p-3 rounded-xl bg-gradient-to-r from-indigo-950/40 via-purple-950/40 to-slate-900/40 border border-indigo-500/20 text-white shadow-md animate-pulse flex items-center justify-between">
+      <div className="p-3 rounded-xl bg-gradient-to-r from-indigo-950/40 via-purple-950/40 to-slate-900/40 border border-indigo-500/20 text-white shadow-md animate-pulse flex items-center justify-between backdrop-blur-xl" style={{boxShadow: 'inset 0 1px 1px 0 rgba(255,255,255,0.08), 0 10px 30px -6px rgba(0,0,0,0.35)'}}>
         <div className="flex items-center gap-3 w-3/4">
           <div className="w-7 h-7 bg-white/20 rounded-lg shrink-0"></div>
           <div className="h-4 bg-white/20 rounded w-1/2"></div>
@@ -202,13 +202,14 @@ export default function ExecutiveBriefCard({ briefItems = [], attribution = null
           return (
             <div
               key={item.id || idx}
-              className={`p-3.5 rounded-xl border transition-all cursor-pointer ${
+              className={`p-3.5 rounded-xl border transition-all cursor-pointer backdrop-blur-sm ${
                 isCritical
-                  ? 'bg-rose-950/20 hover:bg-rose-950/30 border-rose-500/30'
+                  ? 'bg-rose-950/25 hover:bg-rose-950/35 border-rose-500/30'
                   : isHigh
-                  ? 'bg-amber-950/20 hover:bg-amber-950/30 border-amber-500/30'
-                  : 'bg-white/[0.04] hover:bg-white/[0.08] border-white/5'
+                  ? 'bg-amber-950/25 hover:bg-amber-950/35 border-amber-500/30'
+                  : 'bg-white/[0.06] hover:bg-white/[0.10] border-white/8'
               }`}
+              style={{boxShadow: 'inset 0 1px 1px 0 rgba(255,255,255,0.04), 0 4px 16px -3px rgba(0,0,0,0.25)'}}
               onClick={() => toggleExpand(item.id)}
             >
               <div className="flex items-start justify-between gap-3">
@@ -263,7 +264,7 @@ export default function ExecutiveBriefCard({ briefItems = [], attribution = null
                   </span>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     {item.evidence.map((ev, i) => (
-                      <div key={i} className="p-2 rounded-lg bg-black/40 border border-white/5">
+                      <div key={i} className="p-2 rounded-lg bg-black/50 border border-white/8 backdrop-blur-sm" style={{boxShadow: 'inset 0 1px 1px 0 rgba(255,255,255,0.05), 0 2px 8px -2px rgba(0,0,0,0.2)'}}>
                         <span className="text-[10px] text-slate-400 block">{ev.label}</span>
                         <span className="text-xs font-mono font-bold text-white mt-0.5 block">{ev.value}</span>
                       </div>
@@ -285,7 +286,8 @@ export default function ExecutiveBriefCard({ briefItems = [], attribution = null
           ───────────────────────────────────────────────────────────────────────────── */}
       {!isOpen && (
         <div
-          className="rounded-xl bg-gradient-to-r from-[#141228] via-[#1c163d] to-[#120f26] border border-indigo-500/30 text-white p-2.5 sm:px-4 sm:py-2.5 shadow-lg relative overflow-hidden transition-all group"
+          className="rounded-xl bg-gradient-to-r from-[#141228] via-[#1c163d] to-[#120f26] border border-indigo-500/30 text-white p-2.5 sm:px-4 sm:py-2.5 shadow-lg relative overflow-hidden transition-all group backdrop-blur-xl"
+          style={{boxShadow: 'inset 0 1px 1px 0 rgba(255,255,255,0.08), 0 10px 30px -6px rgba(0,0,0,0.4), inset 0 0 0 0.5px rgba(255,255,255,0.04)'}}
           onMouseEnter={() => setIsPaused(true)}
           onMouseLeave={() => setIsPaused(false)}
         >
@@ -391,7 +393,7 @@ export default function ExecutiveBriefCard({ briefItems = [], attribution = null
           2. EXPANDED EXECUTIVE MORNING BRIEF (CLEANLY ACCORDIONED WITH CLOSE BUTTON)
           ───────────────────────────────────────────────────────────────────────────── */}
       {isOpen && (
-        <div className="rounded-2xl bg-gradient-to-br from-[#131127] via-[#181335] to-[#120f24] text-white p-5 sm:p-6 border border-indigo-500/30 shadow-2xl relative overflow-hidden animate-fade-in">
+        <div className="rounded-2xl bg-gradient-to-br from-[#131127] via-[#181335] to-[#120f24] text-white p-5 sm:p-6 border border-indigo-500/30 shadow-2xl relative overflow-hidden animate-fade-in backdrop-blur-xl" style={{boxShadow: 'inset 0 1px 2px 0 rgba(255,255,255,0.06), 0 20px 50px -12px rgba(0,0,0,0.55), inset 0 0 0 0.5px rgba(255,255,255,0.03)'}}>
           {/* Ambient lighting */}
           <div className="absolute -top-24 -right-24 w-72 h-72 bg-brand-500/15 rounded-full blur-3xl pointer-events-none" />
           <div className="absolute -bottom-24 -left-24 w-72 h-72 bg-purple-500/10 rounded-full blur-3xl pointer-events-none" />
@@ -455,7 +457,7 @@ export default function ExecutiveBriefCard({ briefItems = [], attribution = null
       {isModalOpen && typeof document !== 'undefined' &&
         createPortal(
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in">
-            <div className="relative w-full max-w-3xl rounded-2xl bg-gradient-to-br from-[#131127] via-[#1a143a] to-[#120f26] border border-indigo-500/40 shadow-2xl p-6 text-white overflow-hidden max-h-[90vh] flex flex-col">
+            <div className="relative w-full max-w-3xl rounded-2xl bg-gradient-to-br from-[#131127] via-[#1a143a] to-[#120f26] border border-indigo-500/40 shadow-2xl p-6 text-white overflow-hidden max-h-[90vh] flex flex-col backdrop-blur-xl" style={{boxShadow: 'inset 0 1px 2px 0 rgba(255,255,255,0.08), 0 20px 50px -12px rgba(0,0,0,0.65), inset 0 0 0 0.5px rgba(255,255,255,0.04)'}}>
               {/* Modal Ambient Lights */}
               <div className="absolute -top-20 -right-20 w-64 h-64 bg-brand-500/20 rounded-full blur-3xl pointer-events-none" />
               <div className="absolute -bottom-20 -left-20 w-64 h-64 bg-purple-500/20 rounded-full blur-3xl pointer-events-none" />

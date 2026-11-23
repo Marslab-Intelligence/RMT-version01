@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import toast from 'react-hot-toast';
 import { LifeBuoy, Search, X, Send, Loader2, UserCheck, Unlock, KeyRound, ShieldOff, UserPlus, Copy, Users, StickyNote, CheckCircle2, RefreshCw, Mail } from 'lucide-react';
 import { confirmDialog } from '../ConfirmHost';
+import AppSelect from '../AppSelect';
 
 const STATUS = {
   open: ['Open', 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30'],
@@ -208,7 +209,7 @@ export default function SupportDesk({ token, platformRole = 'owner', onSummary }
         <div className="flex rounded-xl border border-zinc-200 dark:border-zinc-800 overflow-hidden text-xs font-semibold">
           {[['active', 'Active'], ['resolved', 'Resolved'], ['closed', 'Closed'], ['all', 'All']].map(([k, l]) => <button key={k} onClick={() => setStatus(k)} className={`px-3 py-1.5 cursor-pointer ${status === k ? 'bg-red-600 text-white' : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800'}`}>{l}</button>)}
         </div>
-        <select value={priority} onChange={(e) => setPriority(e.target.value)} className={`${inputCls} !w-auto`}><option value="">Any priority</option><option value="urgent">Urgent</option><option value="high">High</option><option value="normal">Normal</option><option value="low">Low</option></select>
+        <AppSelect value={priority} onChange={(e) => setPriority(e.target.value)} size="sm"><option value="">Any priority</option><option value="urgent">Urgent</option><option value="high">High</option><option value="normal">Normal</option><option value="low">Low</option></AppSelect>
         <label className="flex items-center gap-1.5 text-xs text-zinc-600 dark:text-zinc-300 cursor-pointer"><input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} /> Assigned to me</label>
         <div className="relative flex-1 min-w-[200px]"><Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" /><input className={`${inputCls} !pl-9`} placeholder="Search ticket no., subject, company or user…" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
       </div>

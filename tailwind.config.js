@@ -7,19 +7,20 @@ export default {
       colors: {
         // Slack Aubergine brand ramp — primary is Slack's signature
         // deep purple (#611C69 light / #A559A5 dark). Components follow
-        // the existing `text-brand-600 dark:text-brand-400` pattern.
+        // the existing `text-brand-600 dark:text-brand-400` pattern. Each step reads a CSS variable (the Theme Changer
+        // sets them); the triplets here are the default aubergine.
         brand: {
-          50: '#faf5fb',
-          100: '#f3e8f4',
-          200: '#e7d1ea',
-          300: '#d4add9',
-          400: '#c07cc0',
-          500: '#a559a5',
-          600: '#611c69',
-          700: '#4b154c',
-          800: '#3d1240',
-          900: '#331037',
-          950: '#1e0821',
+          50: 'rgb(var(--brand-50, 250 245 251) / <alpha-value>)',
+          100: 'rgb(var(--brand-100, 243 232 244) / <alpha-value>)',
+          200: 'rgb(var(--brand-200, 231 209 234) / <alpha-value>)',
+          300: 'rgb(var(--brand-300, 212 173 217) / <alpha-value>)',
+          400: 'rgb(var(--brand-400, 192 124 192) / <alpha-value>)',
+          500: 'rgb(var(--brand-500, 165 89 165) / <alpha-value>)',
+          600: 'rgb(var(--brand-600, 97 28 105) / <alpha-value>)',
+          700: 'rgb(var(--brand-700, 75 21 76) / <alpha-value>)',
+          800: 'rgb(var(--brand-800, 61 18 64) / <alpha-value>)',
+          900: 'rgb(var(--brand-900, 51 16 55) / <alpha-value>)',
+          950: 'rgb(var(--brand-950, 30 8 33) / <alpha-value>)',
         },
         // Warm purple-gray neutral ramp — complements the aubergine
         // accent and reads correctly in dark-mode surfaces via

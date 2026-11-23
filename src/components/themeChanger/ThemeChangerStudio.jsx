@@ -6,6 +6,7 @@ import ThemeSegmented from './ThemeSegmented';
 import ThemeSlider from './ThemeSlider';
 import ThemeModePicker from './ThemeModePicker';
 import ThemeAccentPicker from './ThemeAccentPicker';
+import { DEFAULT_ACCENT, getSavedAccent, getSavedScale, resetTheme } from './themeApply';
 import ThemeMasterGroup from './ThemeMasterGroup';
 
 export default function ThemeChangerStudio({ onClose }) {
@@ -21,19 +22,10 @@ export default function ThemeChangerStudio({ onClose }) {
 
   // Appearance state
   const [accent, setAccent] = useState(() => {
-    try {
-      return localStorage.getItem('theme_accent') || 'indigo';
-    } catch {
-      return 'indigo';
-    }
+    return getSavedAccent();
   });
   const [textSize, setTextSize] = useState(() => {
-    try {
-      const s = localStorage.getItem('theme_scale');
-      return s ? Number(s) : 100;
-    } catch {
-      return 100;
-    }
+    return getSavedScale();
   });
 
   // Notifications state
@@ -118,21 +110,9 @@ export default function ThemeChangerStudio({ onClose }) {
     setSpaceName('My Enterprise Workspace');
     setLanguage('en');
     if (setThemeMode) setThemeMode('system');
-    setAccent('indigo');
+    setAccent(DEFAULT_ACCENT);
     setTextSize(100);
-    if (typeof document !== 'undefined') {
-      const root = document.documentElement;
-      root.style.setProperty('--sn-acento', '#5b5bf0');
-      root.style.setProperty('--sn-acento-2', '#8a8aff');
-      root.style.setProperty('--sn-acento-texto', '#a5a5ff');
-      root.style.setProperty('--accent-primary', '#5b5bf0');
-      root.style.setProperty('--accent-primary-hover', '#8a8aff');
-      root.style.removeProperty('--app-font-scale');
-      try {
-        localStorage.removeItem('theme_accent');
-        localStorage.removeItem('theme_scale');
-      } catch (_) {}
-    }
+    resetTheme();
     setNotificationsEnabled(true);
     triggerAutoSave();
   };

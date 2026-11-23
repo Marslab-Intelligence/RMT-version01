@@ -36,7 +36,7 @@
 
 /* role cards: they double as the role filter */
 .ua-roles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
-.ua-role { position: relative; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; min-width: 0; padding: 14px; border-radius: 18px; border: 1.5px solid var(--ms-line); background: var(--ms-paper); text-align: left; color: inherit;
+.ua-role { position: relative; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; min-width: 0; padding: 14px 22px 14px 14px; border-radius: 18px; border: 1.5px solid var(--ms-line); background: var(--ms-paper); text-align: left; color: inherit;
   box-shadow: 0 10px 18px -16px rgba(var(--ms-shadow), .5); transition: border-color .25s, background-color .25s, box-shadow .3s, transform .4s var(--ms-spring); }
 .ua-role:hover { transform: translateY(-2px); border-color: var(--ms-line-2); }
 .ua-role:active { transform: scale(.98); }
@@ -44,10 +44,11 @@
 .ua-role-t { min-width: 0; }
 .ua-role-t b { display: block; font-size: 14px; font-weight: 700; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ua-role-t small { display: block; margin-top: 3px; font-size: 11.5px; color: var(--ms-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ua-role-n { font-size: 28px; font-weight: 800; letter-spacing: -.03em; line-height: 1; color: var(--ms-ink); }
+.ua-role-n { font-size: 28px; font-weight: 800; letter-spacing: -.03em; line-height: 1; color: var(--ms-ink); padding-right: 6px; }
+.ua-role .ms-tick { top: -6px !important; right: -6px !important; width: 20px !important; height: 20px !important; border-radius: 50% !important; border: 2px solid var(--ms-paper) !important; box-shadow: 0 2px 6px rgba(var(--ms-shadow), .35) !important; z-index: 10 !important; }
 .ua-role[aria-pressed="true"] { border-color: var(--ms-accent); background: var(--ms-sand-3); box-shadow: 0 0 0 4px var(--ms-accent-s), 0 16px 26px -18px rgba(var(--ms-shadow), .55); }
 .ua-role[aria-pressed="true"] .ms-ico { background: var(--ms-accent); color: var(--ms-on-accent); transform: scale(1.06) rotate(-6deg); }
-.ua-role[aria-pressed="true"] .ms-tick { transform: none; opacity: 1; }
+.ua-role[aria-pressed="true"] .ms-tick { transform: scale(1); opacity: 1; }
 
 /* ── the notice when there are no departments ── */
 .ua-notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; padding: 16px 18px; border-radius: 20px; background: var(--ms-warn-s); border: 1px solid var(--ms-line); }

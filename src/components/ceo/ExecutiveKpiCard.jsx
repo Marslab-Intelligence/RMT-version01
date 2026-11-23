@@ -25,14 +25,14 @@ export default function ExecutiveKpiCard({
   };
 
   const getTrendColor = () => {
-    if (changeType === 'positive') return 'text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200/60 dark:border-emerald-800/40';
-    if (changeType === 'negative') return 'text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 border-rose-200/60 dark:border-rose-800/40';
-    return 'text-surface-600 dark:text-surface-400 bg-surface-100 dark:bg-surface-800/60 border-surface-200 dark:border-surface-700';
+    if (changeType === 'positive') return 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/8 dark:bg-emerald-900/20 border-emerald-200/50 dark:border-emerald-800/30 backdrop-blur-sm';
+    if (changeType === 'negative') return 'text-rose-600 dark:text-rose-400 bg-rose-500/8 dark:bg-rose-900/20 border-rose-200/50 dark:border-rose-800/30 backdrop-blur-sm';
+    return 'text-surface-600 dark:text-surface-400 bg-surface-100/60 dark:bg-surface-800/40 border-surface-200/60 dark:border-surface-700/50 backdrop-blur-sm';
   };
 
   if (loading) {
     return (
-      <div className="p-5 rounded-2xl bg-white/70 dark:bg-surface-900/60 backdrop-blur-xl border border-surface-200/80 dark:border-surface-800 shadow-sm animate-pulse min-h-[140px] flex flex-col justify-between">
+      <div className="p-5 rounded-2xl bg-white/50 dark:bg-surface-900/40 backdrop-blur-xl border border-surface-200/60 dark:border-surface-800/60 shadow-sm animate-pulse min-h-[140px] flex flex-col justify-between" style={{borderTop: '1px solid rgba(255,255,255,0.65)', borderLeft: '1px solid rgba(255,255,255,0.50)', boxShadow: 'inset 0 1px 1px 0 rgba(255,255,255,0.35), 0 8px 24px -4px rgba(61,18,64,0.08)'}}>
         <div className="h-4 bg-surface-200 dark:bg-surface-800 rounded w-1/2"></div>
         <div className="h-8 bg-surface-200 dark:bg-surface-800 rounded w-3/4 my-2"></div>
         <div className="h-3 bg-surface-200 dark:bg-surface-800 rounded w-1/3"></div>
@@ -44,15 +44,20 @@ export default function ExecutiveKpiCard({
     <div
       onClick={onClick}
       className={`group relative p-5 rounded-2xl transition-all duration-300 ${
-        onClick ? 'cursor-pointer hover:shadow-md hover:border-brand-400/80 dark:hover:border-brand-500/50 hover:-translate-y-0.5' : ''
-      } bg-white/80 dark:bg-[#131b2b]/80 backdrop-blur-xl border border-surface-200/80 dark:border-surface-800/80 shadow-sm flex flex-col justify-between`}
+        onClick ? 'cursor-pointer hover:shadow-md hover:border-brand-400/60 dark:hover:border-brand-500/40 hover:-translate-y-0.5' : ''
+      } bg-white/50 dark:bg-[#131b2b]/50 backdrop-blur-xl border border-surface-200/60 dark:border-surface-800/60 shadow-sm flex flex-col justify-between`}
+      style={{
+        borderTop: '1px solid rgba(255,255,255,0.70)',
+        borderLeft: '1px solid rgba(255,255,255,0.55)',
+        boxShadow: 'inset 0 1px 1px 0 rgba(255,255,255,0.45), inset 0 0 0 0.5px rgba(255,255,255,0.12), 0 8px 24px -4px rgba(61,18,64,0.08), 0 3px 10px -3px rgba(0,0,0,0.04)',
+      }}
     >
       <div>
         {/* Header line: Title, Icon & Optional Badge */}
         <div className="flex items-center justify-between gap-2 mb-2">
           <div className="flex items-center gap-2">
             {Icon && (
-              <div className="w-7 h-7 rounded-lg bg-surface-100 dark:bg-surface-800/80 flex items-center justify-center text-surface-600 dark:text-surface-300">
+              <div className="w-7 h-7 rounded-lg bg-white/50 dark:bg-surface-800/40 border border-surface-200/60 dark:border-surface-700/50 flex items-center justify-center text-surface-600 dark:text-surface-300 backdrop-blur-sm" style={{boxShadow: 'inset 0 1px 1px 0 rgba(255,255,255,0.35), 0 2px 6px -1px rgba(0,0,0,0.04)'}}>
                 <Icon className="w-4 h-4" />
               </div>
             )}
@@ -61,7 +66,7 @@ export default function ExecutiveKpiCard({
             </span>
           </div>
           {badge && (
-            <span className={`text-[10.5px] font-bold px-2 py-0.5 rounded-full border ${badgeColor === 'rose' ? 'bg-rose-50 text-rose-600 border-rose-200 dark:bg-rose-950/30 dark:text-rose-400 dark:border-rose-800/50' : badgeColor === 'amber' ? 'bg-amber-50 text-amber-600 border-amber-200 dark:bg-amber-950/30 dark:text-amber-400 dark:border-amber-800/50' : 'bg-emerald-50 text-emerald-600 border-emerald-200 dark:bg-emerald-950/30 dark:text-emerald-400 dark:border-emerald-800/50'}`}>
+            <span className={`text-[10.5px] font-bold px-2 py-0.5 rounded-full border backdrop-blur-sm ${badgeColor === 'rose' ? 'bg-rose-500/10 text-rose-600 border-rose-200/60 dark:bg-rose-950/20 dark:text-rose-400 dark:border-rose-800/40' : badgeColor === 'amber' ? 'bg-amber-500/10 text-amber-600 border-amber-200/60 dark:bg-amber-950/20 dark:text-amber-400 dark:border-amber-800/40' : 'bg-emerald-500/10 text-emerald-600 border-emerald-200/60 dark:bg-emerald-950/20 dark:text-emerald-400 dark:border-emerald-800/40'}`} style={{boxShadow: 'inset 0 1px 1px 0 rgba(255,255,255,0.25)'}}>
               {badge}
             </span>
           )}
@@ -89,7 +94,7 @@ export default function ExecutiveKpiCard({
       </div>
 
       {/* Footer line: Delta trend indicator & context note */}
-      <div className="mt-4 pt-3 border-t border-surface-100 dark:border-surface-800/60 flex items-center justify-between gap-2 flex-wrap">
+      <div className="mt-4 pt-3 border-t border-surface-100/60 dark:border-surface-800/40 flex items-center justify-between gap-2 flex-wrap">
         {change !== undefined && change !== null && (
           <div className="flex items-center gap-1.5">
             <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold border ${getTrendColor()}`}>

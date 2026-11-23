@@ -1,63 +1,28 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import './themeChanger.css';
+import { THEME_ACCENTS, DEFAULT_ACCENT, applyAccent, getSavedAccent } from './themeApply';
 
-export const THEME_ACCENTS = [
-  { id: 'indigo', name: 'Indigo Brand', c1: '#5b5bf0', c2: '#8a8aff', text: '#a5a5ff' },
-  { id: 'violeta', name: 'Royal Violet', c1: '#8e51ea', c2: '#b875ff', text: '#c895ff' },
-  { id: 'esmeralda', name: 'Emerald Mint', c1: '#129e72', c2: '#3dd4a0', text: '#5de0b5' },
-  { id: 'ambar', name: 'Warm Amber', c1: '#d97a06', c2: '#fbbf24', text: '#fcd34d' },
-  { id: 'rosa', name: 'Vibrant Rose', c1: '#d94685', c2: '#f472b6', text: '#f9a8d4' },
-  { id: 'grafito', name: 'Cosmic Slate', c1: '#64748b', c2: '#94a3b8', text: '#cbd5e1' },
-];
-
+export { THEME_ACCENTS };
 export const SINTONIA_ACCENTS = THEME_ACCENTS;
 
 export default function ThemeAccentPicker({
   value: controlledValue,
-  defaultValue = 'indigo',
+  defaultValue = DEFAULT_ACCENT,
   onChange,
   label = 'Accent Color',
   className = '',
 }) {
-  const [internalValue, setInternalValue] = useState(() => {
-    try {
-      return localStorage.getItem('theme_accent') || defaultValue;
-    } catch {
-      return defaultValue;
-    }
-  });
+  const [internalValue, setInternalValue] = useState(() => getSavedAccent() || defaultValue);
   const currentId = controlledValue !== undefined ? controlledValue : internalValue;
 
   const currentAccent = SINTONIA_ACCENTS.find((a) => a.id === currentId) || SINTONIA_ACCENTS[0];
-
-  useEffect(() => {
-    if (typeof document !== 'undefined' && currentAccent) {
-      const root = document.documentElement;
-      root.style.setProperty('--sn-acento', currentAccent.c1);
-      root.style.setProperty('--sn-acento-2', currentAccent.c2);
-      root.style.setProperty('--sn-acento-texto', currentAccent.text);
-      root.style.setProperty('--accent-primary', currentAccent.c1);
-      root.style.setProperty('--accent-primary-hover', currentAccent.c2);
-    }
-  }, [currentId]);
 
   const handleSelect = (accent) => {
     if (controlledValue === undefined) {
       setInternalValue(accent.id);
     }
 
-    // Apply color variables directly to document/scene
-    if (typeof document !== 'undefined') {
-      const root = document.documentElement;
-      root.style.setProperty('--sn-acento', accent.c1);
-      root.style.setProperty('--sn-acento-2', accent.c2);
-      root.style.setProperty('--sn-acento-texto', accent.text);
-      root.style.setProperty('--accent-primary', accent.c1);
-      root.style.setProperty('--accent-primary-hover', accent.c2);
-      try {
-        localStorage.setItem('theme_accent', accent.id);
-      } catch (_) {}
-    }
+    applyAccent(accent.id);
 
     if (onChange) {
       onChange(accent.id, accent);

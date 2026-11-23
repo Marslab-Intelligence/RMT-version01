@@ -6,6 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import { useDomain } from '../context/DomainContext';
 import PageHeader from '../components/common/PageHeader';
 import { TierChip } from '../components/intel/intelUi';
+import AppSelect from '../components/AppSelect';
 
 const inputCls = 'text-xs rounded-lg border border-slate-300 dark:border-white/15 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-brand-400';
 const inr = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
@@ -29,7 +30,12 @@ export default function Clients() {
       <PageHeader title={terms.clients} subtitle={`One record per ${terms.client.toLowerCase()}, across all their ${terms.renewals.toLowerCase()} and connected systems`} />
       <div className="flex flex-wrap gap-2 items-center">
         <div className="relative"><Search className="w-3.5 h-3.5 absolute left-2.5 top-2 text-slate-400" /><input className={`${inputCls} pl-8 w-64`} placeholder={`Search ${terms.clients.toLowerCase()}`} value={q} onChange={e => setQ(e.target.value)} /></div>
-        <select className={inputCls} value={sort} onChange={e => setSort(e.target.value)}><option value="value">Highest value</option><option value="risk">Highest risk</option><option value="renewals">Most {terms.renewals.toLowerCase()}</option><option value="name">Name</option></select>
+        <AppSelect value={sort} onChange={e => setSort(e.target.value)} size="sm">
+          <option value="value">Highest value</option>
+          <option value="risk">Highest risk</option>
+          <option value="renewals">Most {terms.renewals.toLowerCase()}</option>
+          <option value="name">Name</option>
+        </AppSelect>
       </div>
       {!data ? <p className="text-xs text-slate-500">Loading…</p> : (
         <div className="card overflow-hidden"><table className="w-full text-xs"><thead className="bg-black/[0.04] dark:bg-white/5 text-left text-slate-500"><tr><th className="px-3 py-2">{terms.client}</th><th>{terms.renewals}</th><th>Open</th><th className="text-right">Total value</th><th>Risk</th><th>Next due</th></tr></thead>

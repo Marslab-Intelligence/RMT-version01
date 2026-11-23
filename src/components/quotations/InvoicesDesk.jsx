@@ -11,6 +11,8 @@ import ZohoQuotePaper from './ZohoQuotePaper';
 import InvoiceSenderModal from './InvoiceSenderModal';
 import { formatDate } from '../../utils/formatters';
 import RollingNumber from '../common/RollingNumber';
+import GlassDatePicker from '../GlassDatePicker';
+import AppSelect from '../AppSelect';
 
 export default function InvoicesDesk({
   apiToken,
@@ -553,12 +555,11 @@ export default function InvoicesDesk({
                   <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Payment Date <span className="text-brand-600 dark:text-brand-400">*</span>
                   </label>
-                  <input
-                    type="date"
-                    required
+                  <GlassDatePicker
+                    className="w-full"
+                    outputFormat="YYYY-MM-DD"
                     value={paymentFormData.paymentDate}
-                    onChange={(e) => setPaymentFormData(prev => ({ ...prev, paymentDate: e.target.value }))}
-                    className="w-full px-3 py-2 border border-slate-300 dark:border-surface-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/30 bg-white dark:bg-surface-800 dark:text-white"
+                    onChange={(e, val) => setPaymentFormData(prev => ({ ...prev, paymentDate: val !== undefined ? val : e.target.value }))}
                   />
                 </div>
               </div>
@@ -568,17 +569,17 @@ export default function InvoicesDesk({
                 <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Payment Mode / Method
                 </label>
-                <select
+                <AppSelect
                   value={paymentFormData.paymentMode}
                   onChange={(e) => setPaymentFormData(prev => ({ ...prev, paymentMode: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-300 dark:border-surface-700 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-brand-500/30 bg-white dark:bg-surface-800 dark:text-white"
+                  className="w-full"
                 >
                   <option value="Bank Transfer (NEFT/RTGS)">Bank Transfer (NEFT / RTGS / IMPS)</option>
                   <option value="UPI (GPay / PhonePe / Paytm)">UPI (Google Pay / PhonePe / BHIM)</option>
                   <option value="Cheque / DD">Cheque / Demand Draft</option>
                   <option value="Credit / Debit Card">Credit / Debit Card</option>
                   <option value="Cash Realization">Cash Realization</option>
-                </select>
+                </AppSelect>
               </div>
 
               {/* UTR / Ref Number & Deposit Account */}

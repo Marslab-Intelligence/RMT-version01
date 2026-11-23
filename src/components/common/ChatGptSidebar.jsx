@@ -156,7 +156,7 @@ export default function ChatGptSidebar({
           {normalizedSections.map((section, sIdx) => (
             <div key={sIdx} className="space-y-1">
               {isExpanded && section.label && (
-                <div className="px-2.5 pt-2 pb-1 text-[10px] font-bold uppercase tracking-widest text-[var(--text-muted)]">{section.label}</div>
+                <div className="px-2.5 pt-2 pb-1 text-[11px] font-bold uppercase tracking-widest text-[var(--text-muted)]">{section.label}</div>
               )}
               <div className="space-y-0.5">
                 {section.items.map((item, iIdx) => {
@@ -179,7 +179,7 @@ export default function ChatGptSidebar({
                       }}
                       className={({ isActive }) =>
                         `group flex items-center rounded-xl transition-all ${
-                          isExpanded ? 'px-3 py-2 gap-3 text-xs' : 'w-10 h-10 mx-auto justify-center'
+                          isExpanded ? 'px-3 py-2 gap-3 text-[13px]' : 'w-10 h-10 mx-auto justify-center'
                         } ${
                           isActive
                             ? 'bg-[var(--glass-tint-primary)] text-[var(--accent-primary)] font-bold border border-[var(--glass-border-tint-primary)] shadow-xs'
@@ -324,13 +324,13 @@ export default function ChatGptSidebar({
                 </div>
                 <div className="truncate min-w-0 text-left">
                   <div
-                    className="text-xs font-semibold text-[var(--text-primary)] truncate"
+                    className="text-[13px] font-semibold text-[var(--text-primary)] truncate"
                     title={user?.fullName || user?.name || 'User'}
                   >
                     {user?.fullName || user?.name || (user?.email ? user.email.split('@')[0] : 'User')}
                   </div>
                   <div
-                    className="text-[10px] text-[var(--text-muted)] truncate"
+                    className="text-[11px] text-[var(--text-muted)] truncate"
                     title={user?.email || roleBadge}
                   >
                     {user?.email || user?.role?.replace('_', ' ') || roleBadge || 'Member'}

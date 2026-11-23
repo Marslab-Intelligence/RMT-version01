@@ -44,7 +44,7 @@ export default function CountUpDemo() {
   const target = DEMO_TARGETS[activeId] || 0;
 
   return (
-    <div className="min-h-screen bg-surface-50 dark:bg-surface-950 text-surface-900 dark:text-surface-100">
+    <div className="min-h-screen bg-surface-50 dark:bg-[var(--app-bg)] text-surface-900 dark:text-surface-100">
       <header className="border-b border-white/10 dark:border-white/5 bg-surface-50/60 dark:bg-surface-900/60 backdrop-blur sticky top-0 z-20">
         <div className="max-w-7xl mx-auto px-4 py-4">
           <h1 className="text-2xl font-black text-brand-600 dark:text-brand-400 tracking-tight">

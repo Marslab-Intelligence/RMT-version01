@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { AlertTriangle, FileWarning, Lightbulb, X } from 'lucide-react';
+import GlassDatePicker from '../GlassDatePicker';
+import AppSelect from '../AppSelect';
 
 const inputCls = 'w-full text-xs rounded-lg border border-slate-300 dark:border-white/15 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 px-2.5 py-2 focus:outline-none focus:ring-2 focus:ring-brand-400';
 
@@ -16,12 +18,12 @@ export default function MissingDetailsPopup({ preview, categories, defaults, cat
 
   const control = (m) => {
     if (m.field === 'service') return (
-      <select className={inputCls} value={cat} onChange={e => setCat(e.target.value)}>
+      <AppSelect className="w-full" value={cat} onChange={e => setCat(e.target.value)}>
         <option value="">Choose a service for every row…</option>
         {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-      </select>
+      </AppSelect>
     );
-    if (m.field === 'renewal_date') return <input type="date" className={inputCls} value={vals.renewal_date || ''} onChange={e => set('renewal_date', e.target.value)} />;
+    if (m.field === 'renewal_date') return <GlassDatePicker className="w-full" outputFormat="YYYY-MM-DD" value={vals.renewal_date || ''} onChange={(e, val) => set('renewal_date', val !== undefined ? val : e.target.value)} />;
     return <input className={inputCls} placeholder={m.field === 'client_email' ? 'e.g. accounts@company.com (used for every row)' : 'Value for every row'} value={vals[m.field] || ''} onChange={e => set(m.field, e.target.value)} />;
   };
 

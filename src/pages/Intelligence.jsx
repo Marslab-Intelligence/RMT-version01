@@ -6,6 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import PageHeader from '../components/common/PageHeader';
 import ExecutiveSummary from '../components/intel/ExecutiveSummary';
 import { useIntelApi, TierChip, TIER, SEVERITY, PRIORITY, OWNER_ROLE, STATUS_LABEL, dueLabel } from '../components/intel/intelUi';
+import AppSelect from '../components/AppSelect';
 
 const inputCls = 'text-xs rounded-lg border border-slate-300 dark:border-white/15 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-brand-400';
 const inr = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
@@ -101,9 +102,9 @@ function AnomalyTab({ api, nav, onChange }) {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap gap-2">
-        <select className={inputCls} value={f.severity} onChange={e => setF({ ...f, severity: e.target.value })}><option value="">All severities</option>{Object.keys(SEVERITY).map(s => <option key={s} value={s}>{SEVERITY[s].label}</option>)}</select>
-        <select className={inputCls} value={f.type} onChange={e => setF({ ...f, type: e.target.value })}><option value="">All types</option>{Object.entries(data?.types || {}).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
-        <select className={inputCls} value={f.status} onChange={e => setF({ ...f, status: e.target.value })}><option value="active">Needs attention</option><option value="approved">Approved</option><option value="action_taken">Action taken</option><option value="all">Everything</option></select>
+        <AppSelect value={f.severity} onChange={e => setF({ ...f, severity: e.target.value })} size="sm"><option value="">All severities</option>{Object.keys(SEVERITY).map(s => <option key={s} value={s}>{SEVERITY[s].label}</option>)}</AppSelect>
+        <AppSelect value={f.type} onChange={e => setF({ ...f, type: e.target.value })} size="sm"><option value="">All types</option>{Object.entries(data?.types || {}).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</AppSelect>
+        <AppSelect value={f.status} onChange={e => setF({ ...f, status: e.target.value })} size="sm"><option value="active">Needs attention</option><option value="approved">Approved</option><option value="action_taken">Action taken</option><option value="all">Everything</option></AppSelect>
       </div>
       {!data ? <p className="text-xs text-slate-500">Loading…</p> : data.rows.length === 0 ? <p className="text-sm text-slate-500 py-8 text-center">No anomalies here — nothing unusual detected.</p> : (
         <ul className="space-y-2">
@@ -146,8 +147,8 @@ function ActionsTab({ api, nav, isAdmin, onChange }) {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap gap-2 items-center">
-        {isAdmin && <select className={inputCls} value={scope} onChange={e => setScope(e.target.value)}><option value="team">Whole team</option><option value="mine">Assigned to me</option></select>}
-        <select className={inputCls} value={due} onChange={e => setDue(e.target.value)}><option value="">All pending</option><option value="today">Due today or earlier</option><option value="overdue">Overdue</option></select>
+        {isAdmin && <AppSelect value={scope} onChange={e => setScope(e.target.value)} size="sm"><option value="team">Whole team</option><option value="mine">Assigned to me</option></AppSelect>}
+        <AppSelect value={due} onChange={e => setDue(e.target.value)} size="sm"><option value="">All pending</option><option value="today">Due today or earlier</option><option value="overdue">Overdue</option></AppSelect>
       </div>
       {!data ? <p className="text-xs text-slate-500">Loading…</p> : data.rows.length === 0 ? <p className="text-sm text-slate-500 py-8 text-center">No pending actions.</p> : (
         <ul className="space-y-2">
@@ -156,7 +157,7 @@ function ActionsTab({ api, nav, isAdmin, onChange }) {
               <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${PRIORITY[a.priority].chip}`}>{PRIORITY[a.priority].label}</span>
               <div className="min-w-[220px] flex-1"><p className="font-semibold text-slate-800 dark:text-slate-100">{a.title}</p><button onClick={() => nav(`/renewals/${a.renewal_id}`)} className="text-slate-500 hover:underline">{a.client_name} · {a.service}</button><p className="text-slate-400 mt-0.5">{a.reason}</p></div>
               <div className="text-slate-600 dark:text-slate-300 w-40"><p>{a.owner_name || OWNER_ROLE[a.owner_role]}</p><p className={d.tone}>{d.text}</p></div>
-              {isAdmin && <select className={`${inputCls} w-36`} value="" onChange={e => assign(a, e.target.value)}><option value="">Reassign…</option>{people.map(p => <option key={p.id} value={p.id}>{p.full_name}</option>)}</select>}
+              {isAdmin && <AppSelect className={`${inputCls} w-36`} value="" onChange={e => assign(a, e.target.value)}><option value="">Reassign…</option>{people.map(p => <option key={p.id} value={p.id}>{p.full_name}</option>)}</AppSelect>}
               <button onClick={() => done(a)} className="btn-primary text-xs py-1 px-3">Done</button>
             </li>); })}
         </ul>
@@ -187,7 +188,7 @@ function SettingsTab({ api, onSaved }) {
     <div className="grid lg:grid-cols-2 gap-5">
       <div className="card p-4 space-y-4">
         <div><p className="text-sm font-bold text-slate-800 dark:text-slate-100">Industry template</p><p className="text-xs text-slate-500 mb-2">Presets the risk weights and margin baseline for your kind of business.</p>
-          <select className={inputCls} value={cfg.industry} onChange={e => pickIndustry(e.target.value)}>{Object.entries(cfg.industries).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select></div>
+          <AppSelect className={inputCls} value={cfg.industry} onChange={e => pickIndustry(e.target.value)}>{Object.entries(cfg.industries).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</AppSelect></div>
         <div><p className="text-sm font-bold text-slate-800 dark:text-slate-100 mb-2">Risk weights</p>
           {Object.entries(cfg.risk.weights).map(([k, w]) => <div key={k} className="flex items-center gap-2 text-xs mb-1.5"><span className="w-40 text-slate-600 dark:text-slate-300">{WEIGHT_LABELS[k]}</span><input type="range" min="0" max="50" value={w} onChange={e => setRisk('weights', k, Number(e.target.value))} className="flex-1" /><span className="w-14 text-right tabular-nums text-slate-500">{Math.round(w / total * 100)}%</span></div>)}
           <p className="text-[11px] text-slate-400">Weights are shown as a share of the total, so they always add up to 100%.</p></div>

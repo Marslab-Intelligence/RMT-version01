@@ -1,4 +1,5 @@
-import React, { useRef, useEffect, useMemo, useState } from 'react';
+import React, { useRef, useEffect, useMemo, useState, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { useNotifications } from '../../context/NotificationContext';
 import { Bell, Mail } from 'lucide-react';
@@ -18,7 +19,9 @@ export default function NotificationBell({ className = '', isFloating = false })
   const context = useNotifications();
   const navigate = useNavigate();
   const notificationsRef = useRef(null);
+  const panelRef = useRef(null);
   const leaveTimeoutRef = useRef(null);
+  const [panelPos, setPanelPos] = useState({ top: 0, right: 0 });
 
   const notifications = context?.notifications || [];
   const unreadCount = context?.unreadCount || 0;
@@ -46,16 +49,37 @@ export default function NotificationBell({ className = '', isFloating = false })
     }
   }, [isFloating, registerPageBell]);
 
-  // Click outside to close dropdown
+  // Click outside to close dropdown (the panel is portaled to <body>, so it's checked separately)
   useEffect(() => {
     const handleClickOutside = (event) => {
-      if (notificationsRef.current && !notificationsRef.current.contains(event.target)) {
+      if (
+        notificationsRef.current && !notificationsRef.current.contains(event.target) &&
+        (!panelRef.current || !panelRef.current.contains(event.target))
+      ) {
         if (setShowNotifications) setShowNotifications(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [setShowNotifications]);
+
+  // Keep the portaled panel anchored under the bell, clear of any ancestor's `overflow: hidden`/stacking context
+  const updatePanelPos = useCallback(() => {
+    if (!notificationsRef.current) return;
+    const rect = notificationsRef.current.getBoundingClientRect();
+    setPanelPos({ top: rect.bottom + 8, right: Math.max(8, window.innerWidth - rect.right) });
+  }, []);
+
+  useEffect(() => {
+    if (!showNotifications) return;
+    updatePanelPos();
+    window.addEventListener('scroll', updatePanelPos, true);
+    window.addEventListener('resize', updatePanelPos);
+    return () => {
+      window.removeEventListener('scroll', updatePanelPos, true);
+      window.removeEventListener('resize', updatePanelPos);
+    };
+  }, [showNotifications, updatePanelPos]);
 
   const handleMouseEnter = () => {
     if (leaveTimeoutRef.current) {
@@ -121,8 +145,16 @@ export default function NotificationBell({ className = '', isFloating = false })
         )}
       </button>
 
-      {showNotifications && (
-        <div className="ns-panel absolute right-0 top-full mt-2 z-50 animate-in fade-in zoom-in-95" role="dialog" aria-label="Notifications">
+      {showNotifications && createPortal(
+        <div
+          ref={panelRef}
+          className="ns-panel fixed z-[1000] animate-in fade-in zoom-in-95"
+          style={{ top: panelPos.top, right: panelPos.right }}
+          role="dialog"
+          aria-label="Notifications"
+          onMouseEnter={handleMouseEnter}
+          onMouseLeave={handleMouseLeave}
+        >
           <div className="ns-panel-head">
             <h3>Notifications</h3>
             {(stackCount ?? unread.length) > 0 && <span className="ns-count"><RollingNumber value={String(stackCount ?? unread.length)} /></span>}
@@ -154,7 +186,8 @@ export default function NotificationBell({ className = '', isFloating = false })
           >
             View all notifications
           </button>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
