@@ -472,14 +472,12 @@ app.listen(PORT, async () => {
 
   startScheduler();
 
-  // Separate demo instance: always keep one live, freshly seeded sandbox available.
-  if (process.env.DEMO_INSTANCE === 'true') {
-    const { ensureLiveDemoWorkspace } = await import('./platform/demo.js');
-    const provision = () => ensureLiveDemoWorkspace().catch(e => console.error('[demo provision]', e?.message || e));
-    await provision();
-    setInterval(provision, 60 * 60 * 1000);
-    console.log('🧪 DEMO INSTANCE — isolated database; demo logins are shown on the login page.');
-  }
+  // Keep one live demo sandbox provisioned and refreshed
+  const { ensureLiveDemoWorkspace } = await import('./platform/demo.js');
+  const provision = () => ensureLiveDemoWorkspace().catch(e => console.error('[demo provision]', e?.message || e));
+  await provision();
+  setInterval(provision, 60 * 60 * 1000);
+  console.log('🧪 DEMO SANDBOX — active and available at /login.');
 });
 
 // Prevent closed terminal/pipe EPIPE errors from crashing or spinning the event loop

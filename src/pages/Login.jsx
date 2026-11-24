@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef, useMemo, useCallback } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { Eye, EyeOff, Lock, Mail, User, Shield, AlertTriangle, CheckCircle2, ArrowLeft, Smartphone, Sun, Moon } from 'lucide-react';
 import toast from 'react-hot-toast';
 import SupportRequestModal from '../components/auth/SupportRequestModal';
@@ -12,11 +12,14 @@ import '../components/signup/signup.css';
 import '../components/signup/authSwitch.css';
 import AcidSquares from './AcidSquares';
 
-export default function Login({ initialMode = 'signin' }) {
+export default function Login({ initialMode = 'signin', isDemo = false }) {
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
   const navigate = useNavigate();
   const { login } = useAuth();
   const { isDarkMode, toggleTheme } = useTheme();
+
+  const isDemoMode = isDemo || location.pathname.includes('/demo') || searchParams.get('demo') === '1';
 
   // Mode: 'signin' | 'signup'
   const [mode, setMode] = useState(() => {
@@ -714,7 +717,7 @@ export default function Login({ initialMode = 'signin' }) {
                     <Smartphone className="w-4 h-4 text-brand-500" /> Sign in with authenticator code
                   </button>
 
-                  {demo.accounts?.length > 0 && (
+                  {isDemoMode && demo.accounts?.length > 0 && (
                     <div className="sm-demo-box mt-5 p-3.5 rounded-xl border border-brand-500/30 bg-slate-900/40 dark:bg-zinc-950/40" style={{ width: '100%' }}>
                       <div className="flex items-center justify-between mb-2">
                         <span className="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
