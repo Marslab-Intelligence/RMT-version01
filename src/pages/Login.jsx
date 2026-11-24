@@ -993,27 +993,49 @@ export default function Login({ initialMode = 'signin' }) {
 
                   {/* Demo Sandbox Quick-Logins */}
                   {demo.accounts?.length > 0 && (
-                    <div className="sm-demo-box">
-                      <div className="flex items-center justify-between mb-1">
-                        <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">Demo Accounts</span>
-                        <span className="text-[10px] text-amber-500 font-medium">{demo.workspace}</span>
+                    <div className="sm-demo-box mt-5 p-3.5 rounded-xl border border-purple-500/30 bg-purple-950/20 dark:bg-purple-950/30">
+                      <div className="flex items-center justify-between mb-2">
+                        <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                          Demo Profiles
+                        </span>
+                        <span className="text-[10px] text-amber-400 font-medium px-2 py-0.5 rounded bg-amber-400/10 border border-amber-400/20">
+                          {demo.workspace}
+                        </span>
                       </div>
-                      <div className="space-y-1">
+                      <div className="space-y-1.5">
                         {demo.accounts.map((a) => (
                           <div
                             key={a.email}
-                            className="sm-demo-item"
-                            onClick={() => {
-                              setEmail(a.email);
-                              setPassword(a.password);
-                              setErrorMessage('');
-                            }}
+                            className="flex items-center justify-between gap-2 p-2 rounded-lg border border-zinc-800/80 bg-zinc-900/60 hover:border-purple-500/50 hover:bg-purple-950/20 transition-all duration-150 group"
                           >
-                            <div>
-                              <div className="font-semibold text-slate-800 dark:text-slate-100">{a.roleName || a.role}</div>
-                              <div className="text-[10px] text-slate-500">{a.email}</div>
-                            </div>
-                            <span className="text-[10px] font-semibold text-blue-600 dark:text-blue-400">Select →</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEmail(a.email);
+                                setPassword(a.password);
+                                setErrorMessage('');
+                              }}
+                              className="text-left min-w-0 flex-1 cursor-pointer"
+                              title="Fill login form with this profile"
+                            >
+                              <div className="text-xs font-bold text-zinc-100 group-hover:text-purple-300 transition-colors">
+                                {a.name || a.roleName || (a.role ? a.role.replace('_', ' ').toUpperCase() : 'User')}
+                              </div>
+                              <div className="text-[10px] text-zinc-400 truncate">{a.email}</div>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={submitting}
+                              onClick={() => {
+                                setEmail(a.email);
+                                setPassword(a.password);
+                                executeLogin(a.email, a.password);
+                              }}
+                              className="text-[11px] font-bold px-2.5 py-1 rounded-md bg-purple-600/30 hover:bg-purple-600 text-purple-200 hover:text-white border border-purple-500/40 hover:border-purple-400 transition-all disabled:opacity-50 cursor-pointer shadow-sm"
+                            >
+                              Sign in →
+                            </button>
                           </div>
                         ))}
                       </div>

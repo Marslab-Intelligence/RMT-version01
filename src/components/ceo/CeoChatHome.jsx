@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ChevronDown, ChevronRight, ArrowUp, Square, Paperclip, ThumbsUp, ThumbsDown,
-  RotateCcw, Copy, Check, Link2, PanelRight, LayoutGrid,
+  RotateCcw, Copy, Check, Link2, LayoutGrid,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
@@ -159,7 +159,7 @@ function AssistantMessage({ m, onFollowUp, onEvidence, onRate, onRegenerate, isL
   );
 }
 
-export default function CeoChatHome({ panelOpen, onTogglePanel, onOpenClassic }) {
+export default function CeoChatHome({ onOpenClassic }) {
   const { user, token, getValidToken } = useAuth();
   const navigate = useNavigate();
   const firstName = (user?.name || user?.fullName || '').split(' ')[0] || 'there';
@@ -290,17 +290,6 @@ export default function CeoChatHome({ panelOpen, onTogglePanel, onOpenClassic })
             className="flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1.5 rounded-lg border border-surface-200/70 dark:border-surface-700/60 text-surface-600 dark:text-surface-300 hover:bg-surface-100 dark:hover:bg-surface-800/60 transition-colors cursor-pointer"
           >
             <LayoutGrid className="w-3.5 h-3.5" /> Classic view
-          </button>
-          <button
-            type="button"
-            onClick={onTogglePanel}
-            className={`flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1.5 rounded-lg border transition-colors cursor-pointer ${
-              panelOpen
-                ? 'bg-brand-50 dark:bg-brand-950/40 text-brand-600 dark:text-brand-400 border-brand-200 dark:border-brand-800'
-                : 'border-surface-200/70 dark:border-surface-700/60 text-surface-600 dark:text-surface-300 hover:bg-surface-100 dark:hover:bg-surface-800/60'
-            }`}
-          >
-            <PanelRight className="w-3.5 h-3.5" /> Dashboard
           </button>
         </div>
       </div>

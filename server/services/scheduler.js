@@ -1104,6 +1104,7 @@ export function startScheduler() {
     const runHub = () => import('./integrations/hub.js').then((m) => m.runDueConnectors()).catch((e) => console.error('[integration hub]', e.message));
     runHub();
     const runDots = () => import('../agent/dotEngine.js').then((m) => m.runDueDots()).catch((e) => console.error('[dots]', e.message));
+    runDots();
     const runWeekly = () => import('./renewalIntel/weekly.js').then((m) => m.runWeeklySummaries()).catch((e) => console.error('[weekly summary]', e.message));
     const runDigest = () => import('./notify/engine.js').then((m) => m.runDigestsAllTenants()).catch((e) => console.error('[digests]', e.message));
     setInterval(() => {

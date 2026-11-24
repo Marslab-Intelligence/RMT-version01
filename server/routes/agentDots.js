@@ -72,7 +72,8 @@ router.post('/steps/:id/approve', authenticateToken, anyRole, wrap(async (req, r
   const tool = TOOLS[step.tool];
   if (!tool) return res.status(400).json({ error: 'That tool no longer exists.' });
   if (tool.risk === 'external_send' && !isAdminLike(req.user.role)) return res.status(403).json({ error: 'Only an admin can approve sending something to a client.' });
-  const result = await tool.run(step.args, ctxFor(req));
+  // A draft already generated at queue time is what the approver reviewed, so keep it instead of regenerating a different one.
+  const result = (step.tool === 'draft_client_email' && step.result?.preview && step.result?.draft) ? { ...step.result, preview: undefined } : await tool.run(step.args, ctxFor(req));
   await db.query(`UPDATE agent_dot_steps SET status = 'done', result = $2, decided_by = $3, decided_at = NOW() WHERE id = $1`, [step.id, JSON.stringify(result), req.user.id]);
   if (result?.entityTable && result.ok) {
     await db.query(`INSERT INTO agent_write_log (tenant_id, dot_id, step_id, user_id, tool, entity_table, entity_id, before_data, after_data) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,

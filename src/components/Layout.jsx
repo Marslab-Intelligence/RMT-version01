@@ -545,7 +545,7 @@ export default function Layout({ children }) {
             { name: 'Quotations', path: '/quotations', icon: FileSpreadsheet },
             { name: 'Vendor Pricing', path: '/pricing', icon: Tag },
             { name: 'Renewal Intelligence', path: '/intelligence', icon: Radar },
-            { name: 'Ask RMT', path: '/ask', icon: MessagesSquare },
+            { name: 'Remi', path: '/ask', icon: MessagesSquare },
           ],
         },
         {
@@ -593,7 +593,7 @@ export default function Layout({ children }) {
             { name: 'Quotations', path: '/quotations', icon: FileSpreadsheet },
             { name: 'Vendor Pricing', path: '/pricing', icon: Tag },
             { name: 'Renewal Intelligence', path: '/intelligence', icon: Radar },
-            { name: 'Ask RMT', path: '/ask', icon: MessagesSquare },
+            { name: 'Remi', path: '/ask', icon: MessagesSquare },
           ],
         },
         {
@@ -628,7 +628,7 @@ export default function Layout({ children }) {
           { name: 'Quotations', path: '/quotations', icon: FileSpreadsheet },
           { name: 'Vendor Pricing', path: '/pricing', icon: Tag },
           { name: 'Renewal Intelligence', path: '/intelligence', icon: Radar },
-          { name: 'Ask RMT', path: '/ask', icon: MessagesSquare },
+          { name: 'Remi', path: '/ask', icon: MessagesSquare },
         ],
       },
       {
@@ -670,8 +670,8 @@ export default function Layout({ children }) {
       <div className="flex h-screen relative overflow-hidden selection:bg-brand-500/30">
         {/* Dynamic Version Update Notification Banner */}
         <VersionNotifier />
-        {/* Floating AI Agent Assistant (Hidden for standard 'user' / sales role) */}
-        {user?.role && user.role !== 'user' && user.role !== 'sales' && (
+        {/* Floating AI Agent Assistant */}
+        {user && (
           <AgentDrawer />
         )}
         {hasMailbox && (
@@ -772,7 +772,7 @@ export default function Layout({ children }) {
           id="expiry-widget"
           style={{
             position: 'fixed',
-            bottom: '24px',
+            bottom: '96px',
             right: '24px',
             zIndex: 200,
             display: 'flex',

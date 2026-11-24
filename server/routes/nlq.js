@@ -3,7 +3,7 @@ import db from '../db.js';
 import { authenticateToken, requireRole } from '../middleware/auth.js';
 import { ask, INTENTS, submitAssistantFeedback, getAssistantLearningStats, getProactiveRenewalAlerts, gatherGroundingSnapshot } from '../services/nlq/engine.js';
 import { autoBuildQuotation } from '../services/autoQuoteBuilder.js';
-import { generateBriefing, AGENT_NAME } from '../services/nemotronService.js';
+import { generateBriefing, AGENT_NAME, checkNemotronHealth } from '../services/nemotronService.js';
 
 const router = Router();
 
@@ -42,6 +42,17 @@ router.get('/learning', authenticateToken, async (req, res) => {
 });
 
 router.get('/capabilities', authenticateToken, (req, res) => res.json({ intents: INTENTS.map(i => i.key) }));
+
+// AI model health — mirrors /api/agent/health so the UI can query either path.
+router.get('/health', authenticateToken, async (req, res) => {
+  try {
+    const modelOk = await checkNemotronHealth();
+    res.json({ model: modelOk ? 'online' : 'offline', status: modelOk ? 'healthy' : 'unreachable' });
+  } catch (err) {
+    console.error('[nlq health]', err.message);
+    res.json({ model: 'offline', status: 'error', error: err.message });
+  }
+});
 
 // ============================================================
 // PROACTIVE BRIEFING: the agent's own unprompted opening read of the portfolio, not an answer to a

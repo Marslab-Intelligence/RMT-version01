@@ -36,3 +36,12 @@ backups/
 *.orig
 .tts-cache/
 xx-*
+
+# Local LLM, Training, Datasets & Continual Learning
+llama.cpp/
+ml/
+training_data/
+*.jsonl
+docs/Agent/
+.continue/
+

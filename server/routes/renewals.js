@@ -156,7 +156,99 @@ const notifyAdminAndSales = async (title, message, type = 'info', link = null) =
   }
 };
 
+// Smart client autocomplete and intelligence suggestions for renewal creation
+router.get('/client-suggestions', authenticateToken, async (req, res) => {
+  try {
+    const scope = buildScopeClause(req.user, 1, 'r', req.tenant);
+    const params = [...scope.params];
+    const q = String(req.query.q || '').trim();
+    let qClause = '';
+    let qClientClause = '';
+    if (q) {
+      params.push(`%${q.toLowerCase()}%`);
+      qClause = ` AND LOWER(r.client_name) LIKE $${params.length}`;
+      qClientClause = ` AND LOWER(c.name) LIKE $${params.length}`;
+    }
 
+    const query = `
+      WITH renewal_clients AS (
+        SELECT 
+          TRIM(r.client_name) AS client_name,
+          LOWER(TRIM(r.client_name)) AS norm_name,
+          COALESCE(MAX(NULLIF(r.client_email, '')), '') AS client_email,
+          COALESCE(MAX(NULLIF(r.sales_email, '')), '') AS sales_email,
+          COALESCE(MAX(NULLIF(r.contact_number, '')), '') AS contact_number,
+          COALESCE(MAX(NULLIF(r.contact_person, '')), '') AS contact_person,
+          COALESCE(MAX(NULLIF(r.client_address, '')), '') AS client_address,
+          COALESCE(MAX(NULLIF(r.owner, '')), '') AS owner,
+          (ARRAY_AGG(r.department_id ORDER BY r.renewal_date DESC NULLS LAST, r.id DESC) FILTER (WHERE r.department_id IS NOT NULL))[1] AS department_id,
+          (ARRAY_AGG(r.category_id ORDER BY r.renewal_date DESC NULLS LAST, r.id DESC) FILTER (WHERE r.category_id IS NOT NULL))[1] AS category_id,
+          (ARRAY_AGG(r.service ORDER BY r.renewal_date DESC NULLS LAST, r.id DESC) FILTER (WHERE r.service IS NOT NULL))[1] AS service,
+          (ARRAY_AGG(r.plan_period ORDER BY r.renewal_date DESC NULLS LAST, r.id DESC) FILTER (WHERE r.plan_period IS NOT NULL))[1] AS plan_period,
+          COUNT(r.id)::int AS total_renewals,
+          COUNT(r.id) FILTER (WHERE r.renewal_confirmation NOT IN ('renewed','lost','cancelled','service_discontinued'))::int AS active_renewals,
+          COALESCE(SUM(r.value), 0)::float AS total_value,
+          MAX(r.renewal_date) AS latest_renewal_date,
+          COALESCE(
+            JSON_AGG(
+              JSON_BUILD_OBJECT(
+                'service', r.service,
+                'renewal_date', r.renewal_date,
+                'status', r.renewal_confirmation,
+                'value', r.value
+              ) ORDER BY r.renewal_date DESC NULLS LAST
+            ) FILTER (WHERE r.renewal_confirmation NOT IN ('renewed','lost','cancelled','service_discontinued')),
+            '[]'::json
+          ) AS active_contracts
+        FROM renewals r
+        WHERE (r.is_deleted IS NULL OR r.is_deleted = false)
+          AND r.client_name IS NOT NULL AND TRIM(r.client_name) != ''
+          ${scope.clause}
+          ${qClause}
+        GROUP BY LOWER(TRIM(r.client_name)), TRIM(r.client_name)
+      ),
+      master_clients AS (
+        SELECT 
+          TRIM(c.name) AS client_name,
+          LOWER(TRIM(c.name)) AS norm_name,
+          COALESCE(c.email, '') AS client_email,
+          '' AS sales_email,
+          COALESCE(c.phone, '') AS contact_number,
+          '' AS contact_person,
+          COALESCE(c.address, '') AS client_address,
+          COALESCE(c.account_owner, '') AS owner,
+          NULL::int AS department_id,
+          NULL::int AS category_id,
+          '' AS service,
+          'yearly_plan' AS plan_period,
+          0 AS total_renewals,
+          0 AS active_renewals,
+          0::float AS total_value,
+          NULL::date AS latest_renewal_date,
+          '[]'::json AS active_contracts
+        FROM clients c
+        WHERE c.tenant_id = $1
+          ${qClientClause}
+          AND NOT EXISTS (
+            SELECT 1 FROM renewal_clients rc WHERE rc.norm_name = LOWER(TRIM(c.name))
+          )
+      )
+      SELECT * FROM (
+        SELECT * FROM renewal_clients
+        UNION ALL
+        SELECT * FROM master_clients
+      ) all_clients
+      ORDER BY active_renewals DESC, total_renewals DESC, client_name ASC
+      LIMIT 150;
+    `;
+
+    const { rows } = await db.query(query, params);
+    res.json({ clients: rows });
+  } catch (err) {
+    console.error('Error fetching client suggestions:', err);
+    res.status(500).json({ error: 'Failed to fetch client suggestions' });
+  }
+});
 
 // Get all renewals
 router.get('/', authenticateToken, async (req, res) => {

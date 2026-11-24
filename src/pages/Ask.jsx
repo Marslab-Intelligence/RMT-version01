@@ -37,14 +37,14 @@ import PageHeader from '../components/common/PageHeader';
 import ActionCard from '../components/common/ActionCard';
 
 const STARTERS = [
+  { label: 'Watch overdue payments above ₹5 lakh', icon: Sparkles, cat: 'Standing Agent (Dot)' },
+  { label: 'What dots do I have?', icon: BrainCircuit, cat: 'Agent Standing Goals' },
+  { label: 'What needs my approval?', icon: ShieldCheck, cat: 'Agent Approvals' },
   { label: 'Which renewals are at high risk?', icon: AlertCircle, cat: 'Risk Audit' },
   { label: 'Draft quote for Galaxy Computers', icon: Zap, cat: 'Autonomous Builder' },
   { label: 'Think and analyze system health', icon: BrainCircuit, cat: 'Diagnosis' },
-  { label: 'How do I create a quotation?', icon: FileText, cat: 'Help Desk' },
-  { label: 'How does email automation work?', icon: Mail, cat: 'Automation' },
   { label: 'What is due in the next 30 days?', icon: Clock, cat: 'Timeline' },
   { label: 'How much revenue is at risk?', icon: Database, cat: 'Finance' },
-  { label: 'Show deleted renewals in trash', icon: Trash2, cat: 'Recovery' }
 ];
 
 function formatTimeAgo(dateStr) {
@@ -337,7 +337,7 @@ export default function Ask() {
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h2 className="text-sm font-bold text-slate-900 dark:text-white">Ask RMT Autonomous Assistant</h2>
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">Remi Autonomous Renewal Agent</h2>
               <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                 Active
@@ -408,7 +408,7 @@ export default function Ask() {
                     How can I assist your renewals and contracts today?
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1 max-w-md mx-auto leading-relaxed">
-                    Ask anything in natural language. Ask RMT can draft quotations, move cancelled contracts to trash, audit portfolio risk, or guide you step-by-step.
+                    Ask anything in natural language. Remi can draft quotations, move cancelled contracts to trash, audit portfolio risk, or guide you step-by-step.
                   </p>
                 </div>
 
@@ -463,7 +463,7 @@ export default function Ask() {
                           >
                             <span className="flex items-center gap-1.5">
                               <BrainCircuit className="w-3.5 h-3.5 text-brand-500" />
-                              Autonomous Reasoning ({m.thinking.durationMs}ms)
+                              {m.thinking.model ? `${m.thinking.model} Reasoning` : 'Autonomous Reasoning'} ({m.thinking.durationMs}ms)
                             </span>
                             {expandedThinking[m.id || i] ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                           </button>
@@ -495,7 +495,7 @@ export default function Ask() {
                       </div>
                     )}
 
-                    {/* Structured Table for Telemetry / Audits */}
+                    {/* Structured Table for Telemetry / Audits / Dots */}
                     {m.table && m.table.rows?.length > 0 && (
                       <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-surface-700 bg-white dark:bg-surface-900 shadow-xs">
                         <table className="w-full text-xs">
@@ -504,18 +504,44 @@ export default function Ask() {
                               {m.table.columns.map((c) => (
                                 <th key={c} className="px-3 py-2">{c}</th>
                               ))}
+                              {m.intent === 'pending_approvals' && (
+                                <th className="px-3 py-2 text-right">Actions</th>
+                              )}
                             </tr>
                           </thead>
                           <tbody>
-                            {m.table.rows.map((r, ri) => (
-                              <tr key={ri} className="border-t border-slate-100 dark:border-surface-800/60 hover:bg-slate-50/50 dark:hover:bg-surface-800/40">
-                                {r.map((c, ci) => (
-                                  <td key={ci} className="px-3 py-2 text-slate-700 dark:text-surface-200">
-                                    {String(c)}
-                                  </td>
-                                ))}
-                              </tr>
-                            ))}
+                            {m.table.rows.map((r, ri) => {
+                              const stepId = m.intent === 'pending_approvals' ? r[0] : null;
+                              return (
+                                <tr key={ri} className="border-t border-slate-100 dark:border-surface-800/60 hover:bg-slate-50/50 dark:hover:bg-surface-800/40">
+                                  {r.map((c, ci) => (
+                                    <td key={ci} className="px-3 py-2 text-slate-700 dark:text-surface-200">
+                                      {String(c)}
+                                    </td>
+                                  ))}
+                                  {stepId && (
+                                    <td className="px-3 py-2 text-right">
+                                      <div className="flex items-center justify-end gap-1.5">
+                                        <button
+                                          type="button"
+                                          onClick={() => send(`approve step ${stepId}`)}
+                                          className="px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-600 hover:bg-emerald-700 text-white transition-colors cursor-pointer"
+                                        >
+                                          Approve
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => send(`reject step ${stepId}`)}
+                                          className="px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-200 hover:bg-rose-100 hover:text-rose-700 text-slate-700 dark:bg-surface-700 dark:text-surface-200 transition-colors cursor-pointer"
+                                        >
+                                          Reject
+                                        </button>
+                                      </div>
+                                    </td>
+                                  )}
+                                </tr>
+                              );
+                            })}
                           </tbody>
                         </table>
                       </div>
@@ -623,7 +649,7 @@ export default function Ask() {
               </button>
             </form>
             <p className="text-[10px] text-center text-slate-400 dark:text-zinc-500 mt-2">
-              Ask RMT can execute real-time quotation drafting, soft deletion, and database operations based on your role permissions.
+              Remi can execute real-time quotation drafting, soft deletion, and database operations based on your role permissions.
             </p>
           </div>
         </div>
@@ -820,7 +846,7 @@ export default function Ask() {
 
                           <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400 pt-1 border-t border-slate-100 dark:border-surface-700/50">
                             <span className="truncate">
-                              By: <strong className="text-slate-700 dark:text-surface-200">{log.full_name || 'Ask RMT Autonomous'}</strong>
+                              By: <strong className="text-slate-700 dark:text-surface-200">{log.full_name || 'Remi Autonomous'}</strong>
                             </span>
 
                             {isQuote && (

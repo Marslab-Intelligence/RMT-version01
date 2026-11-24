@@ -5,7 +5,7 @@
 import db from '../db.js';
 import { runWithTenantContext } from '../context/tenantContext.js';
 import { plan, GOALS } from './cognitive/planner.js';
-import { TOOLS, detectEmailScenario } from './tools/registry.js';
+import { TOOLS, detectEmailScenario, buildEmailDraft } from './tools/registry.js';
 
 const HEARTBEAT_MINUTES = 15;
 
@@ -62,8 +62,8 @@ async function queueStep(dot, toolName, args, explanation) {
   const tool = TOOLS[toolName];
   // JSONB equality (not a text-cast string compare), so Postgres's own key normalisation on both sides
   // of the comparison can never make two logically-identical args objects look different.
-  const dup = await db.query(`SELECT 1 FROM agent_dot_steps WHERE dot_id = $1 AND tool = $2 AND status = 'pending' AND args = $3::jsonb`, [dot.id, toolName, JSON.stringify(args)]);
-  if (dup.rowCount) return null; // never queue the same proposed step twice
+  const dup = await db.query(`SELECT 1 FROM agent_dot_steps WHERE dot_id = $1 AND tool = $2 AND (status = 'pending' OR (status IN ('done','approved','rejected') AND requested_at > NOW() - INTERVAL '7 days')) AND args = $3::jsonb`, [dot.id, toolName, JSON.stringify(args)]);
+  if (dup.rowCount) return null; // never queue the same proposed step twice (or re-propose one that was just approved or rejected, which would otherwise repeat every heartbeat)
   const { rows: [count] } = await db.query('SELECT COALESCE(MAX(step_index),0)::int + 1 AS n FROM agent_dot_steps WHERE dot_id = $1', [dot.id]);
   const { rows: [step] } = await db.query(`INSERT INTO agent_dot_steps (tenant_id, dot_id, step_index, tool, args, risk, explanation) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
     [dot.tenant_id, dot.id, count.n, toolName, JSON.stringify(args), tool.risk, explanation]);
@@ -80,7 +80,7 @@ async function tickDot(dot) {
     const res = await TOOLS.list_overdue_payments.run({ minValue: dot.standards.minOverdueValue || 0 }, { user: { id: dot.created_by, role: 'super_admin', tenantId: dot.tenant_id }, tenant: null });
     for (const r of res.rows.slice(0, 10)) {
       const step = await queueStep(dot, 'add_note', { renewalId: r.id, note: `Dot "${dot.title}": overdue payment of ${r.outstanding} crossed the watch threshold.` },
-        `Overdue payment ${r.outstanding} on ${r.client_name} is above the ₹${dot.standards.minOverdueValue.toLocaleString('en-IN')} threshold you set.`);
+        `Overdue payment ${r.outstanding} on ${r.client_name} is above the ₹${Number(dot.standards.minOverdueValue || 0).toLocaleString('en-IN')} threshold you set.`);
       if (step) notices.push(step);
     }
   }
@@ -115,7 +115,16 @@ async function tickDot(dot) {
       const scenario = detectEmailScenario(r);
       const step = await queueStep(dot, 'draft_client_email', { renewalId: r.id, scenario },
         `"${dot.title}": ${r.client_name}'s renewal (${r.unique_id}) needs outreach — ${scenario.replace(/_/g, ' ')}. Drafted for your review; nothing is sent until you approve it.`);
-      if (step) notices.push(step);
+      if (step) {
+        // Generate the draft now so the pending card shows the real email, not just a description.
+        // Stored in `result` (null while pending); the approve route reuses it so what was reviewed is what is saved.
+        try {
+          const preview = await Promise.race([buildEmailDraft(r, { scenario }), new Promise((_, rej) => setTimeout(() => rej(new Error('draft timeout')), 25000))]);
+          await db.query('UPDATE agent_dot_steps SET result = $2 WHERE id = $1', [step.id, JSON.stringify({ ...preview, preview: true })]);
+          step.result = { ...preview, preview: true };
+        } catch (e) { console.error(`[dots] draft preview for step ${step.id} failed: ${e.message}`); }
+        notices.push(step);
+      }
     }
   }
   await db.query('UPDATE agent_dots SET last_heartbeat_at = NOW(), next_wake_at = NOW() + ($2 || \' minutes\')::interval WHERE id = $1', [dot.id, HEARTBEAT_MINUTES]);

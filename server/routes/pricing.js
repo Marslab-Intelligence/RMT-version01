@@ -2,6 +2,8 @@ import express from 'express';
 import pool from '../db.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { canViewCostAndMargin } from '../auth/permissions.js';
+import { parseFile } from '../services/smartImport/parser.js';
+import { extractVendorPricing } from '../services/vendorPricingExtractor.js';
 
 const router = express.Router();
 
@@ -627,6 +629,158 @@ router.delete('/:id', authenticateToken, async (req, res) => {
   } catch (err) {
     console.error('Error deleting product pricing:', err);
     res.status(500).json({ error: 'Failed to delete pricing entry' });
+  }
+});
+
+// POST /api/pricing/upload-sheet - Smart Vendor Pricing Sheet Upload & AI Extraction
+router.post(
+  '/upload-sheet',
+  authenticateToken,
+  express.raw({ type: () => true, limit: '25mb' }),
+  async (req, res) => {
+    try {
+      const fileName = decodeURIComponent(req.headers['x-file-name'] || 'vendor_pricing.xlsx');
+      const buf = req.body;
+
+      if (!Buffer.isBuffer(buf) || !buf.length) {
+        return res.status(400).json({ error: 'No file received or file is empty.' });
+      }
+
+      const parsed = await parseFile(buf, fileName);
+
+      // Fetch distinct vendors from existing product catalog & renewals for high accuracy
+      const [pricingVendorsRes, renewalsVendorsRes] = await Promise.all([
+        pool.query('SELECT DISTINCT vendor FROM product_pricing WHERE vendor IS NOT NULL AND vendor != \'\''),
+        pool.query('SELECT DISTINCT vendor FROM renewals WHERE vendor IS NOT NULL AND vendor != \'\'')
+      ]);
+
+      const dbVendors = [...new Set([
+        ...pricingVendorsRes.rows.map(r => r.vendor),
+        ...renewalsVendorsRes.rows.map(r => r.vendor)
+      ])];
+
+      const extractionResult = await extractVendorPricing({
+        sheets: parsed.sheets,
+        fileName,
+        dbVendors
+      });
+
+      res.json(extractionResult);
+    } catch (err) {
+      console.error('[Pricing Upload Sheet] Error:', err);
+      res.status(422).json({ error: `Could not parse pricing sheet: ${err.message}` });
+    }
+  }
+);
+
+// POST /api/pricing/bulk-import - Bulk Commit Extracted Pricing Items to Catalog
+router.post('/bulk-import', authenticateToken, async (req, res) => {
+  const client = await pool.connect();
+  try {
+    const scope = await resolveUserPricingScope(req.user);
+    const { vendor, items = [], updateExisting = true } = req.body;
+
+    if (!items.length) {
+      return res.status(400).json({ error: 'No items provided for import.' });
+    }
+
+    await client.query('BEGIN');
+
+    let insertedCount = 0;
+    let updatedCount = 0;
+    const skippedItems = [];
+
+    for (const item of items) {
+      const itemVendor = (vendor || item.vendor || 'General Vendor').trim();
+      const productName = (item.product_name || '').trim();
+      const serviceCategory = (item.service_category || 'Software & Services').trim();
+      const purchaseCost = parseFloat(item.purchase_cost) || 0;
+      const salesCost = parseFloat(item.sales_cost) || 0;
+      const erpPrice = parseFloat(item.erp_price) || salesCost || 0;
+      const listPrice = parseFloat(item.list_price) || erpPrice || Math.round(purchaseCost * 1.25);
+      const couponDiscount = parseFloat(item.coupon_discount_percent) || 0;
+      const description = (item.description || `Imported vendor pricing for ${itemVendor}`).trim();
+
+      if (!productName) continue;
+
+      // Role permission check for dept_admin / user
+      if (scope.type === 'department') {
+        const allowed = scope.categoryNames.map(n => n.toLowerCase());
+        if (!allowed.includes(serviceCategory.toLowerCase())) {
+          skippedItems.push({ productName, reason: `Category '${serviceCategory}' outside department scope.` });
+          continue;
+        }
+      }
+
+      // Check if product already exists for this vendor
+      const existingRes = await client.query(
+        'SELECT id FROM product_pricing WHERE LOWER(vendor) = LOWER($1) AND LOWER(product_name) = LOWER($2) LIMIT 1',
+        [itemVendor, productName]
+      );
+
+      if (existingRes.rows.length > 0) {
+        if (updateExisting) {
+          await client.query(
+            `UPDATE product_pricing SET
+              service_category = $1,
+              list_price = $2,
+              erp_price = $3,
+              purchase_cost = $4,
+              sales_cost = $5,
+              coupon_discount_percent = $6,
+              description = $7,
+              updated_at = CURRENT_TIMESTAMP
+             WHERE id = $8`,
+            [
+              serviceCategory,
+              listPrice,
+              erpPrice,
+              purchaseCost,
+              salesCost,
+              couponDiscount,
+              description,
+              existingRes.rows[0].id
+            ]
+          );
+          updatedCount++;
+        }
+      } else {
+        await client.query(
+          `INSERT INTO product_pricing
+           (vendor, product_name, service_category, list_price, erp_price, purchase_cost, sales_cost, coupon_discount_percent, description)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+          [
+            itemVendor,
+            productName,
+            serviceCategory,
+            listPrice,
+            erpPrice,
+            purchaseCost,
+            salesCost,
+            couponDiscount,
+            description
+          ]
+        );
+        insertedCount++;
+      }
+    }
+
+    await client.query('COMMIT');
+
+    res.json({
+      success: true,
+      message: `Successfully processed ${insertedCount + updatedCount} items (${insertedCount} new, ${updatedCount} updated).`,
+      insertedCount,
+      updatedCount,
+      skippedCount: skippedItems.length,
+      skippedItems
+    });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('Error during bulk pricing import:', err);
+    res.status(500).json({ error: 'Failed to import pricing items: ' + err.message });
+  } finally {
+    client.release();
   }
 });
 

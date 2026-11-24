@@ -47,11 +47,13 @@ import {
   Calculator,
   Info,
   Check,
-  X
+  X,
+  UploadCloud
 } from 'lucide-react';
 import GlassSelect from '../components/GlassSelect';
 import NotificationBell from '../components/common/NotificationBell';
 import RollingNumber from '../components/common/RollingNumber';
+import VendorPricingUploadModal from '../components/VendorPricingUploadModal';
 
 const PALETTE = [
   '#a559a5', // Indigo
@@ -112,6 +114,7 @@ export default function Pricing() {
   // Modal states
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -525,6 +528,15 @@ export default function Pricing() {
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             <span>Refresh Data</span>
+          </button>
+
+          <button
+            onClick={() => setIsUploadModalOpen(true)}
+            className="btn-secondary !px-4 !py-2 !rounded-xl text-xs font-bold shadow-md hover:shadow-lg transition-all h-9 flex items-center gap-1.5 border border-purple-500/40 text-purple-300 hover:text-purple-100 hover:bg-purple-500/15"
+            title="Upload vendor price sheet (Excel, CSV, PDF) with AI extraction"
+          >
+            <Sparkles className="w-4 h-4 text-purple-400" />
+            <span>Upload Vendor Sheet</span>
           </button>
 
           <button
@@ -1716,6 +1728,14 @@ export default function Pricing() {
           </div>
         </div>
       )}
+
+      {/* ── VENDOR PRICING SHEET AI UPLOAD MODAL ── */}
+      <VendorPricingUploadModal
+        isOpen={isUploadModalOpen}
+        onClose={() => setIsUploadModalOpen(false)}
+        onSuccess={() => fetchPricingData()}
+        availableCategories={availableServicePlans}
+      />
 
     </div>
   );

@@ -56,6 +56,27 @@ export function detectEmailScenario(r) {
 }
 export const EMAIL_SCENARIOS = ['standard_checkin', 'payment_overdue', 'about_to_expire', 'lapsed_winback', 'thank_you_renewed'];
 
+export async function buildEmailDraft(r, { tone = 'neutral', scenario } = {}) {
+  scenario = scenario || detectEmailScenario(r);
+  const renewalDateStr = r.renewal_date ? new Date(r.renewal_date).toLocaleDateString('en-IN') : 'soon';
+  const outstanding = Number(r.invoice_value || 0) - Number(r.payment_amount || 0);
+  const FALLBACK_LINES = {
+    payment_overdue: outstanding > 0 ? `We show an outstanding balance of ₹${Math.round(outstanding).toLocaleString('en-IN')} on this account. Could you help us get that settled, and let us know your renewal plans at the same time?` : 'We show an outstanding balance on this account — could you help us get that settled?',
+    about_to_expire: `The ${renewalDateStr} renewal date is coming up fast and we haven't heard back yet — could we get a quick decision or a call before then?`,
+    lapsed_winback: `We noticed the ${r.service} renewal passed its date without being renewed. No worries — happy to help pick it back up whenever works for you.`,
+    thank_you_renewed: `Thanks for confirming the ${r.service} renewal! Let us know if you have any questions about next steps.`,
+    standard_checkin: `Wanted to check in about the ${r.service} renewal due ${renewalDateStr}. ${tone === 'urgent' ? 'This is time-sensitive, so a quick response would help a lot.' : 'Happy to help with anything you need to move this forward.'}`,
+  };
+  const fallbackSubject = `${scenario === 'thank_you_renewed' ? 'Thank you' : 'Following up'} — ${r.service} renewal (${r.unique_id})`;
+  const fallbackBody = `Hi,\n\n${FALLBACK_LINES[scenario] || FALLBACK_LINES.standard_checkin}\n\nThanks.`;
+  // Real generated draft when the model server is reachable; template fallback otherwise — never
+  // sent either way, always goes through the normal approval UI before dispatch.
+  const generated = await draftScenarioEmail({ renewal: r, tone, scenario }).catch(() => null);
+  const subject = generated?.subject || fallbackSubject;
+  const body = generated?.body || fallbackBody;
+  return { draft: { to: r.client_email, subject, body }, scenario, generatedByAI: !!generated, citation: [{ table: 'renewals', id: r.id }] };
+}
+
 export const TOOLS = {
   // ── read tools ──────────────────────────────────────────────────────────────────────────────────────
   search_renewals: {
@@ -197,24 +218,7 @@ export const TOOLS = {
     async run(rawArgs, ctx) {
       const { renewalId, tone, scenario: scenarioArg } = validate(this.args, rawArgs);
       const r = await loadRenewal('draft_client_email', { id: renewalId }, ctx);
-      const scenario = scenarioArg || detectEmailScenario(r);
-      const renewalDateStr = r.renewal_date ? new Date(r.renewal_date).toLocaleDateString('en-IN') : 'soon';
-      const outstanding = Number(r.invoice_value || 0) - Number(r.payment_amount || 0);
-      const FALLBACK_LINES = {
-        payment_overdue: outstanding > 0 ? `We show an outstanding balance of ₹${Math.round(outstanding).toLocaleString('en-IN')} on this account. Could you help us get that settled, and let us know your renewal plans at the same time?` : 'We show an outstanding balance on this account — could you help us get that settled?',
-        about_to_expire: `The ${renewalDateStr} renewal date is coming up fast and we haven't heard back yet — could we get a quick decision or a call before then?`,
-        lapsed_winback: `We noticed the ${r.service} renewal passed its date without being renewed. No worries — happy to help pick it back up whenever works for you.`,
-        thank_you_renewed: `Thanks for confirming the ${r.service} renewal! Let us know if you have any questions about next steps.`,
-        standard_checkin: `Wanted to check in about the ${r.service} renewal due ${renewalDateStr}. ${tone === 'urgent' ? 'This is time-sensitive, so a quick response would help a lot.' : 'Happy to help with anything you need to move this forward.'}`,
-      };
-      const fallbackSubject = `${scenario === 'thank_you_renewed' ? 'Thank you' : 'Following up'} — ${r.service} renewal (${r.unique_id})`;
-      const fallbackBody = `Hi,\n\n${FALLBACK_LINES[scenario] || FALLBACK_LINES.standard_checkin}\n\nThanks.`;
-      // Real generated draft when the model server is reachable; template fallback otherwise — never
-      // sent either way, always goes through the normal approval UI before dispatch.
-      const generated = await draftScenarioEmail({ renewal: r, tone, scenario }).catch(() => null);
-      const subject = generated?.subject || fallbackSubject;
-      const body = generated?.body || fallbackBody;
-      return { draft: { to: r.client_email, subject, body }, scenario, generatedByAI: !!generated, citation: [{ table: 'renewals', id: r.id }] };
+      return buildEmailDraft(r, { tone, scenario: scenarioArg });
     },
   },
 };
