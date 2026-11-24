@@ -38,12 +38,9 @@ import {
   Building2,
   MessageSquare,
   Radar,
-  Settings2,
-  ListChecks,
   Plug,
   Coins,
-  MessagesSquare,
-  ShieldCheck
+  MessagesSquare
 } from 'lucide-react';
 
 const getRoleLabel = (role) => {
@@ -555,9 +552,6 @@ export default function Layout({ children }) {
             { name: 'Subscriptions & Billing', path: '/billing', icon: CreditCard },
             { name: 'Users & Access', path: '/admin/users', icon: Users },
             { name: 'Departments', path: '/admin/departments', icon: Building2 },
-            { name: 'Setup Guide', path: '/onboarding', icon: ListChecks },
-            { name: 'Business Setup', path: '/setup', icon: Settings2 },
-            { name: 'Enterprise Sign-in', path: '/sso', icon: ShieldCheck },
             { name: 'Audit & Compliance', path: '/activity-logs', icon: History },
             { name: 'Recovery Center', path: '/trash', icon: Trash2 },
           ],
