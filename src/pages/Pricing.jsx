@@ -48,11 +48,13 @@ import {
   Info,
   Check,
   X,
-  ArrowRight
+  ArrowRight,
+  UploadCloud
 } from 'lucide-react';
 import GlassSelect from '../components/GlassSelect';
 import NotificationBell from '../components/common/NotificationBell';
 import RollingNumber from '../components/common/RollingNumber';
+import VendorPricingUploadModal from '../components/VendorPricingUploadModal';
 import '../components/memberSetup/memberSetup.css';
 import '../components/memberSetup/userAccess.css';
 
@@ -115,6 +117,7 @@ export default function Pricing() {
   // Modal states
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -533,6 +536,16 @@ export default function Pricing() {
             >
               <RefreshCw className={`w-3.5 h-3.5 text-[var(--ms-accent)] ${loading ? 'animate-spin' : ''}`} />
               <span>Refresh Data</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsUploadModalOpen(true)}
+              className="ua-seats !px-4 hover:bg-[var(--ms-accent-s)] hover:border-[var(--ms-accent)] transition-all cursor-pointer font-bold text-xs"
+              title="Upload vendor price sheet (Excel, CSV, PDF) with AI extraction"
+            >
+              <UploadCloud className="w-3.5 h-3.5 text-[var(--ms-accent)]" />
+              <span>Upload Vendor Sheet</span>
             </button>
 
             <button
@@ -1727,6 +1740,14 @@ export default function Pricing() {
           </div>
         </div>
       )}
+
+      {/* ── VENDOR PRICING SHEET AI UPLOAD MODAL ── */}
+      <VendorPricingUploadModal
+        isOpen={isUploadModalOpen}
+        onClose={() => setIsUploadModalOpen(false)}
+        onSuccess={() => fetchPricingData()}
+        availableCategories={availableServicePlans}
+      />
 
     </div>
   );
