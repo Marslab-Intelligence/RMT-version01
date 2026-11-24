@@ -760,7 +760,7 @@ export default function Layout({ children }) {
             ? 'sm:p-6'
             : `pt-14 sm:p-6 ${hasMailbox ? 'pr-28 sm:pr-32' : 'pr-16 sm:pr-20'}`
         }`}>
-          <div className="w-full">
+          <div className="w-full h-full min-h-full">
             {children}
           </div>
         </main>

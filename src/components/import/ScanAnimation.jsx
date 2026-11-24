@@ -10,6 +10,11 @@ const STAGES = [
   { title: 'Checking dates, emails and amounts', desc: 'Sanitizing dates, GST currency and duplicates' },
 ];
 
+const shortHeader = (h) => {
+  const m = /^\(column (\d+), no heading\)$/.exec(h || '');
+  return m ? `Column ${m[1]}` : h;
+};
+
 const confColor = (c) => (c >= 85 ? 'bg-emerald-500' : c >= 60 ? 'bg-amber-500' : 'bg-slate-400');
 const confBadge = (c) => (c >= 85 ? 'text-emerald-700 bg-emerald-100 dark:bg-emerald-500/20 dark:text-emerald-300' : c >= 60 ? 'text-amber-700 bg-amber-100 dark:bg-amber-500/20 dark:text-amber-300' : 'text-slate-600 bg-slate-100 dark:bg-slate-800 dark:text-slate-300');
 
@@ -161,7 +166,7 @@ export default function ScanAnimation({ fileName, analysis, fieldLabels, done })
                         : 'border-white/10 bg-white/5 text-slate-400'
                     }`}
                   >
-                    <div className="truncate">{i < revealed && c.field ? fieldLabels[c.field] || c.field : c.header}</div>
+                    <div className="truncate" title={c.field ? undefined : c.header}>{i < revealed && c.field ? fieldLabels[c.field] || c.field : shortHeader(c.header)}</div>
                     {i < revealed && c.field && (
                       <span className="text-[9px] text-emerald-400 font-mono block">✓ {c.confidence}% match</span>
                     )}
@@ -181,6 +186,7 @@ export default function ScanAnimation({ fileName, analysis, fieldLabels, done })
                       className={`truncate text-[11px] transition-colors duration-300 ${
                         ci < revealed && c.field ? 'text-slate-100 font-medium' : 'text-slate-500'
                       }`}
+                      title={r[c.index] || undefined}
                     >
                       {r[c.index] || '—'}
                     </div>
@@ -328,7 +334,7 @@ export default function ScanAnimation({ fileName, analysis, fieldLabels, done })
         </AnimatePresence>
 
         {/* Schema Tag Cloud with Spring Stagger */}
-        {analysis && (
+        {analysis && recognised > 0 && (
           <div className="space-y-1.5">
             <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block">
               Auto-Identified Columns ({cols.filter((c) => c.field).length})
@@ -358,6 +364,11 @@ export default function ScanAnimation({ fileName, analysis, fieldLabels, done })
                 ))}
             </div>
           </div>
+        )}
+        {analysis && recognised === 0 && (
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 px-0.5">
+            No columns matched a known RMT field automatically — you'll map them by hand in the next step.
+          </p>
         )}
       </div>
     </div>

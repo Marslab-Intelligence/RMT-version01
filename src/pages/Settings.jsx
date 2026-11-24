@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { Save, User, Shield, Settings as SettingsIcon, KeyRound, Zap, Camera, Trash2, Sun, Moon, Palette, PanelLeft, LogOut, LifeBuoy, Monitor, Check, LayoutGrid, Coins, Globe2, Sparkles } from 'lucide-react';
+import { Save, User, Shield, Settings as SettingsIcon, KeyRound, Zap, Camera, Trash2, Sun, Moon, Palette, PanelLeft, LogOut, LifeBuoy, Monitor, Check, LayoutGrid, Coins, Globe2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import StatusBadge from '../components/common/StatusBadge';
 import MfaSettingsCard from '../components/auth/MfaSettingsCard';
@@ -12,7 +12,7 @@ import CustomDashboardStudio from '../components/dashboard/CustomDashboardStudio
 import { ChangeEmailCard, OwnershipCard, DevicesCard } from '../components/auth/AccountSecurityCards';
 import { useSearchParams } from 'react-router-dom';
 import { confirmDialog } from '../components/ConfirmHost';
-import { ThemeAccentPicker, ThemeSlider, ThemeChangerStudio } from '../components/themeChanger';
+import { ThemeAccentPicker, ThemeSlider, ThemeWindow } from '../components/themeChanger';
 
 const ROLE_LABEL = { super_admin: 'Super Admin', dept_admin: 'Department Admin', user: 'Team User', ceo: 'CEO / Executive', infra_manager: 'Infra Manager' };
 
@@ -41,7 +41,7 @@ export default function Settings() {
   const { isDarkMode, setTheme, themeMode, setThemeMode } = useTheme();
   const { currency, setCurrency, availableCurrencies, currencyConfig } = useCurrency();
   const [params] = useSearchParams();
-  const [activeTab, setActiveTab] = useState(['profile', 'appearance', 'custom_dashboard', 'security', 'support', 'system', 'theme_changer', 'sintonia'].includes(params.get('tab')) ? (params.get('tab') === 'sintonia' ? 'theme_changer' : params.get('tab')) : 'profile');
+  const [activeTab, setActiveTab] = useState(['profile', 'appearance', 'custom_dashboard', 'security', 'support', 'system', 'theme_changer', 'sintonia'].includes(params.get('tab')) ? (params.get('tab') === 'sintonia' || params.get('tab') === 'theme_changer' ? 'appearance' : params.get('tab')) : 'profile');
   const fileRef = useRef(null);
   const [nameDraft, setNameDraft] = useState(user?.fullName || '');
   const [savingName, setSavingName] = useState(false);
@@ -146,145 +146,42 @@ export default function Settings() {
       .toUpperCase();
   };
 
+  const settingsTabs = [
+    { id: 'profile', label: 'My Profile', title: 'My Profile', description: 'Your picture and name, shown across RMT.', icon: <User /> },
+    { id: 'appearance', label: 'Appearance', title: 'Appearance & Preferences', description: 'Theme, accent colors, currency and layout preferences.', icon: <Palette /> },
+    { id: 'custom_dashboard', label: 'Custom Dashboard', title: 'Custom Dashboard', description: 'Build your own AI-assisted dashboard layout.', icon: <LayoutGrid /> },
+    { id: 'security', label: 'Security & Sign-in', title: 'Security & Sign-in', description: 'Password, devices, multi-factor authentication and account ownership.', icon: <Shield /> },
+    { id: 'support', label: 'Support', title: 'Support', description: 'Reach the RMT team or browse help resources.', icon: <LifeBuoy /> },
+    ...(user?.role === 'super_admin' ? [{ id: 'system', label: 'Organisation', title: 'Organisation (Super Admin)', description: 'Manual operational triggers and organisation-wide security policy.', icon: <Zap /> }] : []),
+  ];
+
   return (
-    <div className="w-full space-y-8 animate-fade-in pb-16">
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 bg-brand-500/10 text-brand-600 dark:text-brand-400 rounded-xl border border-brand-500/20 shadow-sm">
-              <SettingsIcon className="w-6 h-6" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">Account & System Settings</h1>
-              <p className="text-xs text-slate-500 dark:text-slate-400 font-medium mt-0.5">
-                Your own profile, appearance, sign-in security and support.
-              </p>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-        {/* Navigation Sidebar Tabs */}
-        <div className="md:col-span-1 space-y-2">
-          <button
-            onClick={() => setActiveTab('profile')}
-            className={`w-full flex items-center gap-3 px-4 py-3 rounded-2xl font-bold text-xs transition-all border text-left ${
-              activeTab === 'profile'
-                ? 'bg-white/80 dark:bg-slate-900/80 text-brand-600 dark:text-brand-400 border-brand-500/30 shadow-md backdrop-blur-xl'
-                : 'bg-white/40 dark:bg-white/5 text-slate-600 dark:text-slate-400 border-transparent hover:bg-white/60 dark:hover:bg-white/10'
-            }`}
-          >
-            <User className="w-4 h-4 flex-shrink-0" />
-            <span>My Profile</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('appearance')}
-            className={`w-full flex items-center gap-3 px-4 py-3 rounded-2xl font-bold text-xs transition-all border text-left ${
-              activeTab === 'appearance'
-                ? 'bg-white/80 dark:bg-slate-900/80 text-brand-600 dark:text-brand-400 border-brand-500/30 shadow-md backdrop-blur-xl'
-                : 'bg-white/40 dark:bg-white/5 text-slate-600 dark:text-slate-400 border-transparent hover:bg-white/60 dark:hover:bg-white/10'
-            }`}
-          >
-            <Palette className="w-4 h-4 flex-shrink-0" />
-            <span>Appearance</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('custom_dashboard')}
-            className={`w-full flex items-center justify-between px-4 py-3 rounded-2xl font-bold text-xs transition-all border text-left ${
-              activeTab === 'custom_dashboard'
-                ? 'bg-white/80 dark:bg-slate-900/80 text-brand-600 dark:text-brand-400 border-brand-500/30 shadow-md backdrop-blur-xl'
-                : 'bg-white/40 dark:bg-white/5 text-slate-600 dark:text-slate-400 border-transparent hover:bg-white/60 dark:hover:bg-white/10'
-            }`}
-          >
-            <div className="flex items-center gap-3">
-              <LayoutGrid className="w-4 h-4 flex-shrink-0" />
-              <span>Custom Dashboard</span>
-            </div>
-            <span className="px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider bg-brand-500/15 text-brand-600 dark:text-brand-400 rounded-md border border-brand-500/30">
-              AI
-            </span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('theme_changer')}
-            className={`w-full flex items-center justify-between px-4 py-3 rounded-2xl font-bold text-xs transition-all border text-left ${
-              activeTab === 'theme_changer' || activeTab === 'sintonia'
-                ? 'bg-white/80 dark:bg-slate-900/80 text-brand-600 dark:text-brand-400 border-brand-500/30 shadow-md backdrop-blur-xl'
-                : 'bg-white/40 dark:bg-white/5 text-slate-600 dark:text-slate-400 border-transparent hover:bg-white/60 dark:hover:bg-white/10'
-            }`}
-          >
-            <div className="flex items-center gap-3">
-              <Palette className="w-4 h-4 flex-shrink-0 text-brand-500" />
-              <span>Theme Changer</span>
-            </div>
-            <span className="px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider bg-brand-500/15 text-brand-600 dark:text-brand-400 rounded-md border border-brand-500/30">
-              NEW
-            </span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('security')}
-            className={`w-full flex items-center gap-3 px-4 py-3 rounded-2xl font-bold text-xs transition-all border text-left ${
-              activeTab === 'security'
-                ? 'bg-white/80 dark:bg-slate-900/80 text-brand-600 dark:text-brand-400 border-brand-500/30 shadow-md backdrop-blur-xl'
-                : 'bg-white/40 dark:bg-white/5 text-slate-600 dark:text-slate-400 border-transparent hover:bg-white/60 dark:hover:bg-white/10'
-            }`}
-          >
-            <Shield className="w-4 h-4 flex-shrink-0" />
-            <span>Security & Sign-in</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('support')}
-            className={`w-full flex items-center gap-3 px-4 py-3 rounded-2xl font-bold text-xs transition-all border text-left ${
-              activeTab === 'support'
-                ? 'bg-white/80 dark:bg-slate-900/80 text-brand-600 dark:text-brand-400 border-brand-500/30 shadow-md backdrop-blur-xl'
-                : 'bg-white/40 dark:bg-white/5 text-slate-600 dark:text-slate-400 border-transparent hover:bg-white/60 dark:hover:bg-white/10'
-            }`}
-          >
-            <LifeBuoy className="w-4 h-4 flex-shrink-0" />
-            <span>Support</span>
-          </button>
-
-          {user?.role === 'super_admin' && (
-            <button
-              onClick={() => setActiveTab('system')}
-              className={`w-full flex items-center gap-3 px-4 py-3 rounded-2xl font-bold text-xs transition-all border text-left ${
-                activeTab === 'system'
-                  ? 'bg-white/80 dark:bg-slate-900/80 text-brand-600 dark:text-brand-400 border-brand-500/30 shadow-md backdrop-blur-xl'
-                  : 'bg-white/40 dark:bg-white/5 text-slate-600 dark:text-slate-400 border-transparent hover:bg-white/60 dark:hover:bg-white/10'
-              }`}
-            >
-              <Zap className="w-4 h-4 flex-shrink-0" />
-              <span>Organisation (Super Admin)</span>
-            </button>
-          )}
-        </div>
-
-        {/* Content Area */}
-        <div className="md:col-span-3 space-y-6">
+    <ThemeWindow
+      title="Account & System Settings"
+      brandIcon={<SettingsIcon />}
+      tabs={settingsTabs}
+      activeTab={activeTab === 'sintonia' || activeTab === 'theme_changer' ? 'appearance' : activeTab}
+      onTabChange={setActiveTab}
+      versionText="RMT · Account Settings"
+    >
           {activeTab === 'profile' && (
-            <>
-              <div className="card p-6 border-slate-200/80 dark:border-white/10 shadow-xl">
-                <div className="flex items-center justify-between pb-4 mb-6 border-b border-slate-200/60 dark:border-white/10">
-                  <div className="flex items-center gap-2">
+            <section className="sn-panel" hidden={activeTab !== 'profile'}>
+              <div className="card p-8 sm:p-10 border-slate-200/80 dark:border-white/10 shadow-xl flex-1 flex flex-col">
+                <div className="flex items-center justify-between pb-5 mb-8 border-b border-slate-200/60 dark:border-white/10">
+                  <div className="flex items-center gap-2.5">
                     <User className="w-5 h-5 text-brand-500" />
                     <div>
-                      <h2 className="text-base font-black text-slate-900 dark:text-white">My Profile</h2>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">Your picture and name, shown across RMT.</p>
+                      <h2 className="text-lg font-black text-slate-900 dark:text-white">My Profile</h2>
+                      <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">Your picture and name, shown across RMT.</p>
                     </div>
                   </div>
                   <StatusBadge status={user?.role || 'user'} size="xs" />
                 </div>
 
-                <div className="flex flex-col sm:flex-row items-center sm:items-start gap-6">
-                  <div className="flex flex-col items-center gap-3">
+                <div className="flex flex-col sm:flex-row items-center sm:items-start gap-8 sm:gap-10">
+                  <div className="flex flex-col items-center gap-4">
                     <div
-                      className="w-28 h-28 rounded-3xl overflow-hidden flex items-center justify-center text-white text-3xl font-black shadow-xl ring-4 ring-brand-500/20"
+                      className="w-32 h-32 sm:w-36 sm:h-36 rounded-3xl overflow-hidden flex items-center justify-center text-white text-4xl font-black shadow-xl ring-4 ring-brand-500/20"
                       style={{ backgroundColor: user?.avatarColor || '#4f91a8' }}
                     >
                       {user?.avatarUrl ? <img src={user.avatarUrl} alt="Your profile" className="w-full h-full object-cover" /> : getInitials(user?.fullName)}
@@ -303,7 +200,7 @@ export default function Settings() {
                     <p className="text-[10px] text-slate-400 text-center max-w-[11rem]">PNG, JPG or WebP. It is cropped to a square automatically.</p>
                   </div>
 
-                  <div className="flex-1 w-full space-y-4">
+                  <div className="flex-1 w-full space-y-6">
                     <form onSubmit={saveName} className="space-y-2">
                       <label className="label">Full name</label>
                       <div className="flex flex-col sm:flex-row gap-2">
@@ -314,23 +211,38 @@ export default function Settings() {
                       </div>
                     </form>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                       {[['Email', user?.email], ['Username', user?.username], ['Role', ROLE_LABEL[user?.role] || user?.role], ['Department', user?.departmentName || user?.categoryName || 'All departments']].map(([k, v]) => (
-                        <div key={k} className="p-3 rounded-xl bg-slate-50/70 dark:bg-slate-950/40 border border-slate-200/60 dark:border-white/5 min-w-0">
+                        <div key={k} className="p-4 rounded-xl bg-slate-50/70 dark:bg-slate-950/40 border border-slate-200/60 dark:border-white/5 min-w-0">
                           <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">{k}</span>
-                          <span className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate block" title={v || ''}>{v || '—'}</span>
+                          <span className="text-sm font-bold text-slate-800 dark:text-slate-200 truncate block mt-1" title={v || ''}>{v || '—'}</span>
                         </div>
                       ))}
                     </div>
                     <p className="text-[11px] text-slate-400">To change your sign-in email, open Security & Sign-in. Username and role are managed by your Super Admin.</p>
                   </div>
                 </div>
+
+                <div className="mt-auto pt-8 flex flex-wrap gap-3">
+                  <div className="flex-1 min-w-[180px] p-4 rounded-xl bg-slate-50/70 dark:bg-slate-950/40 border border-slate-200/60 dark:border-white/5">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Account status</span>
+                    <span className="text-sm font-bold text-emerald-600 dark:text-emerald-400 block mt-1">Active</span>
+                  </div>
+                  <div className="flex-1 min-w-[180px] p-4 rounded-xl bg-slate-50/70 dark:bg-slate-950/40 border border-slate-200/60 dark:border-white/5">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Access level</span>
+                    <span className="text-sm font-bold text-slate-800 dark:text-slate-200 block mt-1">{ROLE_LABEL[user?.role] || user?.role || '—'}</span>
+                  </div>
+                  <div className="flex-1 min-w-[180px] p-4 rounded-xl bg-slate-50/70 dark:bg-slate-950/40 border border-slate-200/60 dark:border-white/5">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Workspace scope</span>
+                    <span className="text-sm font-bold text-slate-800 dark:text-slate-200 block mt-1 truncate" title={user?.departmentName || user?.categoryName || 'All departments'}>{user?.departmentName || user?.categoryName || 'All departments'}</span>
+                  </div>
+                </div>
               </div>
-            </>
+            </section>
           )}
 
           {activeTab === 'appearance' && (
-            <>
+            <section className="sn-panel" hidden={activeTab !== 'appearance'}>
               <div className="card p-6 sm:p-7 border-slate-200/80 dark:border-white/10 shadow-xl bg-white dark:bg-slate-900/90 rounded-2xl">
                 <div className="mb-6">
                   <h2 className="text-xl font-black text-slate-900 dark:text-white tracking-tight">Appearance & Theme Preferences</h2>
@@ -499,25 +411,12 @@ export default function Settings() {
                       <Palette className="w-5 h-5" />
                     </div>
                     <div>
-                      <div className="flex items-center gap-2">
-                        <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-white">Theme Changer</h2>
-                        <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full bg-brand-500/15 text-brand-600 dark:text-brand-400 font-bold border border-brand-500/30">
-                          Active
-                        </span>
-                      </div>
+                      <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-white">Accent & Display Scaling</h2>
                       <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                         Customize dynamic workspace accent colors, contrast harmony, and font display scaling.
                       </p>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('theme_changer')}
-                    className="text-xs font-bold text-brand-600 dark:text-brand-400 hover:text-brand-500 transition-all flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand-500/10 hover:bg-brand-500/15 border border-brand-500/20 shadow-xs self-start sm:self-auto cursor-pointer"
-                  >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>Open Full Theme Studio ➔</span>
-                  </button>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-1">
@@ -621,16 +520,17 @@ export default function Settings() {
                   <span><span className="block text-sm font-semibold text-slate-800 dark:text-slate-100">Keep the sidebar open</span><span className="block text-xs text-slate-500 dark:text-slate-400">Turn off to collapse it to icons and gain more room for tables.</span></span>
                 </label>
               </div>
-            </>
-
+            </section>
           )}
 
           {activeTab === 'custom_dashboard' && (
-            <CustomDashboardStudio />
+            <section className="sn-panel" hidden={activeTab !== 'custom_dashboard'}>
+              <CustomDashboardStudio />
+            </section>
           )}
 
           {activeTab === 'security' && (
-            <>
+            <section className="sn-panel" hidden={activeTab !== 'security'}>
               <ChangeEmailCard />
               <MfaSettingsCard token={token} />
 
@@ -706,19 +606,15 @@ export default function Settings() {
                 </div>
                 <button type="button" onClick={logout} className="btn-secondary text-rose-600 flex items-center gap-2 justify-center"><LogOut className="w-4 h-4" /> Sign out</button>
               </div>
-            </>
+            </section>
           )}
 
-          {(activeTab === 'theme_changer' || activeTab === 'sintonia') && (
-            <div className="w-full">
-              <ThemeChangerStudio />
-            </div>
+          {activeTab === 'support' && (
+            <section className="sn-panel"><Support embedded /></section>
           )}
-
-          {activeTab === 'support' && <Support embedded />}
 
           {activeTab === 'system' && user?.role === 'super_admin' && (
-            <>
+            <section className="sn-panel" hidden={activeTab !== 'system'}>
             <MfaPolicyCard token={token} />
             <div className="card p-6 border-amber-500/25 bg-amber-500/5 backdrop-blur-xl shadow-xl space-y-4">
               <div className="flex items-center gap-3 pb-3 border-b border-amber-500/20">
@@ -748,10 +644,8 @@ export default function Settings() {
                 </button>
               </div>
             </div>
-            </>
+            </section>
           )}
-        </div>
-      </div>
-    </div>
+    </ThemeWindow>
   );
 }

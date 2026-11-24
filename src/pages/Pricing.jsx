@@ -47,11 +47,14 @@ import {
   Calculator,
   Info,
   Check,
-  X
+  X,
+  ArrowRight
 } from 'lucide-react';
 import GlassSelect from '../components/GlassSelect';
 import NotificationBell from '../components/common/NotificationBell';
 import RollingNumber from '../components/common/RollingNumber';
+import '../components/memberSetup/memberSetup.css';
+import '../components/memberSetup/userAccess.css';
 
 const PALETTE = [
   '#a559a5', // Indigo
@@ -486,74 +489,82 @@ export default function Pricing() {
     <div className="space-y-6 w-full pb-16 animate-fadeIn">
 
 
-      {/* ── HEADER WITH ACTIONS ── */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-3">
-            <span className="p-3 rounded-2xl glass-tile-primary shadow-sm flex items-center justify-center">
-              <Tag className="w-6 h-6 text-[var(--accent-primary)]" />
-            </span>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="glass-pill glass-pill-primary text-[10.5px] uppercase tracking-wider font-extrabold">
-                  {isRegularUser ? (
-                    <ShieldCheck className="w-3.5 h-3.5" />
-                  ) : isDeptAdmin ? (
-                    <Building2 className="w-3.5 h-3.5" />
-                  ) : (
-                    <Sparkles className="w-3.5 h-3.5" />
-                  )}
-                  {scopeBadgeText}
-                </span>
-                <span className="w-2 h-2 rounded-full bg-[var(--accent-success)] animate-pulse shadow-xs" />
-              </div>
-              <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-[var(--text-primary)] mt-1.5">
-                {pageTitle}
-              </h1>
-            </div>
+      {/* ── 1. Top Executive Plan & Pricing Header Bar ── */}
+      <section className="ua-hero">
+        <div className="ua-top">
+          <div>
+            <p className="ua-kicker">
+              {isRegularUser ? (
+                <ShieldCheck />
+              ) : isDeptAdmin ? (
+                <Building2 />
+              ) : (
+                <Sparkles />
+              )}
+              {scopeBadgeText}
+              <span><ShieldCheck />Active ERP Margin Engine</span>
+              <span><Tag />Live Pricing Matrix</span>
+            </p>
+
+            <h1>{pageTitle}</h1>
+
+            <p className="ua-sub">
+              {pageSubtitle}
+            </p>
           </div>
-          <p className="mt-2 text-xs sm:text-sm text-[var(--text-secondary)] font-medium">
-            {pageSubtitle}
-          </p>
+
+          <div className="ua-actions">
+            {analytics && (
+              <div className="ua-seats hidden xl:inline-flex" title="Catalog Average ERP Margin Target">
+                <Percent />
+                <span>Target Margin <b>+{analytics.catalog_avg_margin_percent || analytics.net_margin_percent}%</b></span>
+                <span className="ua-free">
+                  {analytics.active_contracts_count || 0} contracts
+                </span>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={fetchPricingData}
+              disabled={loading}
+              className="ua-seats !px-4 hover:bg-[var(--ms-accent-s)] hover:border-[var(--ms-accent)] transition-all cursor-pointer font-bold text-xs"
+              title="Refresh live pricing & ERP margin calculations"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 text-[var(--ms-accent)] ${loading ? 'animate-spin' : ''}`} />
+              <span>Refresh Data</span>
+            </button>
+
+            <button
+              type="button"
+              className="ua-go"
+              onClick={() => {
+                setEditingProduct(null);
+                setIsCustomVendor(false);
+                setIsCustomServicePlan(false);
+                const defaultCategory = isRegularUser
+                  ? (analytics?.scope?.service_name || user?.categoryName || 'Software & Services')
+                  : (isDeptAdmin && analytics?.scope?.allowed_services?.[0]) || 'Software & Services';
+                setFormData({
+                  vendor: 'Microsoft',
+                  product_name: '',
+                  service_category: defaultCategory,
+                  purchase_cost: '',
+                  sales_cost: '',
+                  erp_price: ''
+                });
+                setIsAddModalOpen(true);
+              }}
+            >
+              <Plus />
+              <span>Add Product Pricing</span>
+              <ArrowRight className="ua-arrow" />
+            </button>
+
+            <NotificationBell />
+          </div>
         </div>
-
-        <div className="flex items-center gap-2.5 shrink-0 self-start sm:self-center flex-nowrap">
-          <button
-            onClick={fetchPricingData}
-            disabled={loading}
-            className="btn-secondary !px-3.5 !py-2 !rounded-xl text-xs font-bold h-9 flex items-center gap-1.5"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>Refresh Data</span>
-          </button>
-
-          <button
-            onClick={() => {
-              setEditingProduct(null);
-              setIsCustomVendor(false);
-              setIsCustomServicePlan(false);
-              const defaultCategory = isRegularUser
-                ? (analytics?.scope?.service_name || user?.categoryName || 'Software & Services')
-                : (isDeptAdmin && analytics?.scope?.allowed_services?.[0]) || 'Software & Services';
-              setFormData({
-                vendor: 'Microsoft',
-                product_name: '',
-                service_category: defaultCategory,
-                purchase_cost: '',
-                sales_cost: '',
-                erp_price: ''
-              });
-              setIsAddModalOpen(true);
-            }}
-            className="btn-primary !px-4 !py-2 !rounded-xl text-xs font-bold shadow-md hover:shadow-lg transition-all h-9 flex items-center gap-1.5"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Add Product Pricing</span>
-          </button>
-
-          <NotificationBell />
-        </div>
-      </div>
+      </section>
 
       {/* ── EXECUTIVE DATA ANALYTICAL DASHBOARD ── */}
       {analytics && (

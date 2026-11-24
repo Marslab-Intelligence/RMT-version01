@@ -869,7 +869,7 @@ export default function QuotationsPage() {
             </div>
             <div>
               <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="text-xl sm:text-2xl font-black text-surface-900 dark:text-white tracking-tight">
+                <h1 className="text-2xl font-black text-surface-900 dark:text-white tracking-tight">
                   Quotation Hub &amp; Command Center
                 </h1>
                 <span className="px-2 py-0.5 text-[10px] font-extrabold uppercase rounded-full bg-gradient-to-r from-purple-500 to-indigo-500 text-white shadow-xs">
