@@ -108,7 +108,7 @@ try {
         scriptSrc: ["'self'", "'unsafe-inline'", "'unsafe-eval'"],
         styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
         fontSrc: ["'self'", 'data:', "https://fonts.gstatic.com"],
-        imgSrc: ["'self'", 'data:', 'blob:'],
+        imgSrc: ["'self'", 'data:', 'blob:', "https://api.qrserver.com", "https://*.qrserver.com"],
         connectSrc: ["'self'", 'ws:', 'wss:'],
         frameSrc: ["'none'"],
         objectSrc: ["'none'"],
