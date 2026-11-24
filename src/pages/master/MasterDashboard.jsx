@@ -6,6 +6,8 @@ import { useAuth } from '../../context/AuthContext';
 import MasterLayout from '../../components/master/MasterLayout';
 import SupportDesk from '../../components/master/SupportDesk';
 import MasterSettings from '../../components/master/MasterSettings';
+import ClientOnboardingSuite, { INDUSTRY_PRESETS } from '../../components/master/ClientOnboardingSuite';
+import ClientSetupHandoverModal from '../../components/master/ClientSetupHandoverModal';
 import { MasterThemeProvider, useMasterTheme } from '../../context/MasterThemeContext';
 import { formatCurrency } from '../../utils/formatters';
 import toast from 'react-hot-toast';
@@ -51,7 +53,8 @@ import {
   Ban,
   Check,
   X,
-  Trash2
+  Trash2,
+  Sliders
 } from 'lucide-react';
 import RollingNumber from '../../components/common/RollingNumber';
 
@@ -117,8 +120,11 @@ function MasterDashboardInner({ initialTab }) {
   const [actionForm, setActionForm] = useState({ plan_name: 'growth', billing_cycle: 'monthly', days: 7, reason: '', note: '' });
   const [submittingAction, setSubmittingAction] = useState(false);
 
+  // Client Setup & Turnkey Handover Modal State
+  const [setupModal, setSetupModal] = useState({ open: false, tenant: null });
+
   // Onboarding Wizard Form State
-  const [onboardForm, setOnboardForm] = useState({
+  const initialOnboardState = {
     company_name: '',
     legal_name: '',
     slug: '',
@@ -131,8 +137,26 @@ function MasterDashboardInner({ initialTab }) {
     id_prefix: 'RMT',
     deployment_mode: 'cloud',
     state_code: '33',
-    gstin: ''
-  });
+    gstin: '',
+    industry: 'software',
+    terminology: { client: 'Client', renewal: 'Renewal', service: 'Service', owner: 'Account Manager' },
+    departments: ['Cloud & Infrastructure', 'Cybersecurity', 'Managed Services', 'SaaS Licensing'],
+    custom_fields: [
+      { key: 'license_key', label: 'License / Contract ID', type: 'text', required: true, show_in_list: true },
+      { key: 'seats', label: 'Seats / User Count', type: 'number', required: false, show_in_list: true },
+    ],
+    sso_config: {
+      enabled: false,
+      type: 'oidc',
+      domains: [],
+      client_id: '',
+      client_secret: '',
+      discovery_url: '',
+      entity_id: '',
+      sso_url: ''
+    }
+  };
+  const [onboardForm, setOnboardForm] = useState(initialOnboardState);
   const [onboardingResult, setOnboardingResult] = useState(null);
   const [onboardingSubmitting, setOnboardingSubmitting] = useState(false);
 
@@ -713,6 +737,17 @@ function MasterDashboardInner({ initialTab }) {
 
                             <button
                               onClick={() => {
+                                setSetupModal({ open: true, tenant: c });
+                              }}
+                              className="px-2 py-1 rounded-lg text-xs font-semibold bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 dark:bg-purple-950/60 dark:hover:bg-purple-900/80 dark:text-purple-300 dark:border-purple-700/50 transition cursor-pointer flex items-center gap-1 shadow-2xs"
+                              title="Setup Guide, Business Setup, SSO & Turnkey Handover"
+                            >
+                              <Sliders className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
+                              <span>Setup</span>
+                            </button>
+
+                            <button
+                              onClick={() => {
                                 setSelectedTenant(c);
                                 setActiveTab('mfa');
                               }}
@@ -1119,333 +1154,23 @@ function MasterDashboardInner({ initialTab }) {
           </div>
         )}
 
-        {/* ─── TAB 2: CLIENT ONBOARDING WIZARD ─────────────────────────────────────── */}
+        {/* ─── TAB 2: CLIENT ONBOARDING & PROVISIONING SUITE ────────────────────────── */}
         {activeTab === 'onboarding' && (
-          <div className="space-y-6">
-            <div className="bg-gradient-to-r from-purple-500/10 via-slate-50 to-purple-500/5 dark:from-purple-950/40 dark:via-zinc-900/60 dark:to-zinc-900/60 p-6 rounded-2xl border border-purple-500/30 shadow-xs">
-              <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2.5">
-                <UserPlus className="w-5 h-5 text-purple-600 dark:text-purple-400" />
-                Client Workspace Provisioning Wizard
-              </h2>
-              <p className="text-xs text-slate-600 dark:text-zinc-400 mt-1 max-w-2xl">
-                Onboard a new client company into RMT SaaS. This provisions an isolated PostgreSQL schema context, configures their initial subscription plan, and creates their designated Super Admin with temporary credentials.
-              </p>
-            </div>
-
-            {onboardingResult ? (
-              <div className="p-6 rounded-2xl bg-white dark:bg-zinc-900/80 border border-emerald-500/40 space-y-4 shadow-sm">
-                <div className="flex items-center gap-3 text-emerald-600 dark:text-emerald-400">
-                  <CheckCircle2 className="w-6 h-6" />
-                  <h3 className="text-lg font-bold text-slate-900 dark:text-white">Client Provisioned Successfully!</h3>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
-                  <div className="p-4 rounded-xl bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 space-y-2">
-                    <span className="text-[11px] font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wider">Tenant Workspace</span>
-                    <p className="text-base font-bold text-slate-900 dark:text-white">{onboardingResult.tenant?.company_name}</p>
-                    <p className="text-xs font-mono text-purple-600 dark:text-purple-400">https://{onboardingResult.tenant?.slug}.rmt.app</p>
-                    <p className="text-xs text-slate-600 dark:text-zinc-400">Plan: <span className="text-slate-800 dark:text-zinc-200 font-bold uppercase">{onboardForm.plan_name}</span> ({onboardForm.billing_cycle})</p>
-                  </div>
-
-                  <div className="p-4 rounded-xl bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 space-y-2">
-                    {(() => {
-                      const admin = onboardingResult.super_admin || onboardingResult.superAdmin || {};
-                      const setPasswordUrl = admin.setPasswordUrl || `${window.location.origin}/set-password?token=${admin.inviteToken || ''}`;
-                      const uName = admin.username || '';
-                      const uEmail = admin.email || '';
-                      return (
-                        <>
-                          <div className="flex items-center justify-between">
-                            <span className="text-[11px] font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wider">Designated Super Admin</span>
-                            <div className="flex items-center gap-2">
-                              <button
-                                onClick={() => {
-                                  navigator.clipboard.writeText(setPasswordUrl);
-                                  toast.success('Password setup link copied!');
-                                }}
-                                className="text-xs text-purple-700 dark:text-purple-400 hover:text-purple-800 dark:hover:text-purple-300 flex items-center gap-1 cursor-pointer bg-purple-50 dark:bg-purple-500/10 hover:bg-purple-100 dark:hover:bg-purple-500/20 px-2 py-0.5 rounded border border-purple-200 dark:border-purple-500/20"
-                              >
-                                <Copy className="w-3.5 h-3.5" />
-                                <span>Copy Link</span>
-                              </button>
-                              <button
-                                onClick={() => {
-                                  const text = `Organization: ${onboardingResult.tenant?.company_name}\nUsername: ${uName}\nEmail: ${uEmail}\nSet Password: ${setPasswordUrl}`;
-                                  navigator.clipboard.writeText(text);
-                                  toast.success('All client details copied!');
-                                }}
-                                className="text-xs text-slate-700 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200 flex items-center gap-1 cursor-pointer bg-slate-100 dark:bg-zinc-800/80 px-2 py-0.5 rounded border border-slate-300 dark:border-zinc-700"
-                              >
-                                <Copy className="w-3.5 h-3.5" />
-                                <span>All Details</span>
-                              </button>
-                            </div>
-                          </div>
-                          <p className="text-sm font-semibold text-slate-900 dark:text-white">{uEmail}</p>
-                          <p className="text-xs font-mono text-slate-600 dark:text-zinc-300">Username: <span className="text-slate-900 dark:text-white font-bold">{uName}</span></p>
-                          <div className="p-2.5 rounded-lg bg-white dark:bg-zinc-900 border border-purple-300 dark:border-purple-500/30 space-y-1">
-                            <span className="text-[10px] font-semibold text-purple-700 dark:text-purple-400 uppercase tracking-wider block">Password Setup Link:</span>
-                            <p className="text-xs font-mono text-slate-700 dark:text-zinc-300 break-all select-all">{setPasswordUrl}</p>
-                          </div>
-                          <div className="p-2 rounded bg-emerald-500/10 border border-emerald-500/20 text-[11px] text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
-                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                            <span>Real activation email dispatched from <strong>sameerulrahman.f@marslab.work</strong></span>
-                          </div>
-                          <p className="text-[10px] text-slate-500 dark:text-zinc-400">* The client can open the email link to set their permanent password and sign in.</p>
-                        </>
-                      );
-                    })()}
-                  </div>
-                </div>
-
-                <div className="flex gap-3 pt-2">
-                  <button
-                    onClick={() => {
-                      setOnboardingResult(null);
-                      setOnboardForm({
-                        company_name: '',
-                        legal_name: '',
-                        slug: '',
-                        plan_name: 'growth',
-                        billing_cycle: 'monthly',
-                        super_admin_name: '',
-                        super_admin_email: '',
-                        super_admin_username: '',
-                        super_admin_phone: '',
-                        id_prefix: 'RMT',
-                        deployment_mode: 'cloud',
-                        state_code: '33',
-                        gstin: ''
-                      });
-                    }}
-                    className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 dark:bg-zinc-800 dark:hover:bg-zinc-700 dark:text-zinc-300 dark:border-zinc-700 transition cursor-pointer"
-                  >
-                    Onboard Another Client
-                  </button>
-                  <button
-                    onClick={() => {
-                      setOnboardingResult(null);
-                      setActiveTab('overview');
-                    }}
-                    className="px-4 py-2 rounded-xl text-xs font-bold bg-purple-600 hover:bg-purple-500 text-white transition cursor-pointer flex items-center gap-1.5 shadow-md shadow-purple-600/20"
-                  >
-                    <LayoutDashboard className="w-3.5 h-3.5" />
-                    <span>View in Platform Cockpit</span>
-                  </button>
-                  <button
-                    onClick={() => setActiveTab('tenants')}
-                    className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 dark:bg-zinc-800 dark:hover:bg-zinc-700 dark:text-zinc-200 dark:border-zinc-700 transition cursor-pointer"
-                  >
-                    View in Tenants List
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <form onSubmit={handleOnboardSubmit} className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                {/* Column 1: Company Profile */}
-                <div className="p-6 rounded-2xl bg-white dark:bg-zinc-900/60 border border-slate-200 dark:border-zinc-800 space-y-4 shadow-xs">
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-2 border-b border-slate-200 dark:border-zinc-800 pb-3">
-                    <Building2 className="w-4 h-4 text-purple-600 dark:text-purple-400" />
-                    1. Client Organization Details
-                  </h3>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">Company Display Name *</label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="e.g. Acme Corporation"
-                      value={onboardForm.company_name}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        const autoSlug = val.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30);
-                        setOnboardForm(prev => ({
-                          ...prev,
-                          company_name: val,
-                          legal_name: prev.legal_name || val,
-                          slug: prev.slug ? prev.slug : autoSlug
-                        }));
-                      }}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-zinc-950 border border-slate-300 dark:border-zinc-800 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-zinc-600 text-xs focus:outline-none focus:border-purple-500 shadow-2xs"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">Subdomain Slug (URL Prefix) *</label>
-                    <div className="flex items-center">
-                      <input
-                        type="text"
-                        required
-                        pattern="^[a-z0-9]([a-z0-9-]{1,28}[a-z0-9])?$"
-                        placeholder="acme-corp"
-                        value={onboardForm.slug}
-                        onChange={(e) => setOnboardForm({ ...onboardForm, slug: e.target.value.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '') })}
-                        className="w-full px-3.5 py-2.5 rounded-l-xl bg-white dark:bg-zinc-950 border border-slate-300 dark:border-zinc-800 text-purple-700 dark:text-purple-300 font-mono text-xs focus:outline-none focus:border-purple-500 shadow-2xs"
-                      />
-                      <span className="px-3 py-2.5 rounded-r-xl bg-slate-100 dark:bg-zinc-800/80 border border-l-0 border-slate-300 dark:border-zinc-800 text-slate-600 dark:text-zinc-400 text-xs font-mono">
-                        .rmt.app
-                      </span>
-                    </div>
-                    <span className="text-[10px] text-slate-500 dark:text-zinc-400 mt-1 block">3–30 lowercase alphanumeric characters with hyphens.</span>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">Renewal ID Prefix</label>
-                      <input
-                        type="text"
-                        placeholder="RMT"
-                        value={onboardForm.id_prefix}
-                        onChange={(e) => setOnboardForm({ ...onboardForm, id_prefix: e.target.value.toUpperCase() })}
-                        className="w-full px-3 py-2 rounded-xl bg-white dark:bg-zinc-950 border border-slate-300 dark:border-zinc-800 text-slate-900 dark:text-white text-xs font-mono shadow-2xs"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">State Code (GST)</label>
-                      <input
-                        type="text"
-                        placeholder="33 (Tamil Nadu)"
-                        value={onboardForm.state_code}
-                        onChange={(e) => setOnboardForm({ ...onboardForm, state_code: e.target.value })}
-                        className="w-full px-3 py-2 rounded-xl bg-white dark:bg-zinc-950 border border-slate-300 dark:border-zinc-800 text-slate-900 dark:text-white text-xs font-mono shadow-2xs"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">GSTIN (Optional)</label>
-                    <input
-                      type="text"
-                      placeholder="e.g. 33AAAAA0000A1Z5"
-                      value={onboardForm.gstin}
-                      onChange={(e) => setOnboardForm({ ...onboardForm, gstin: e.target.value.toUpperCase() })}
-                      className="w-full px-3 py-2 rounded-xl bg-white dark:bg-zinc-950 border border-slate-300 dark:border-zinc-800 text-slate-900 dark:text-white text-xs font-mono shadow-2xs"
-                    />
-                  </div>
-                </div>
-
-                {/* Column 2: Subscription Plan & Super Admin Credentials */}
-                <div className="p-6 rounded-2xl bg-white dark:bg-zinc-900/60 border border-slate-200 dark:border-zinc-800 space-y-4 shadow-xs">
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-2 border-b border-slate-200 dark:border-zinc-800 pb-3">
-                    <Sparkles className="w-4 h-4 text-purple-600 dark:text-purple-400" />
-                    2. Plan Selection & Super Admin
-                  </h3>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5">Choose Subscription Plan *</label>
-                    <div className="grid grid-cols-2 gap-2">
-                      {[
-                        { id: 'trial', name: '7-Day Free Trial', price: '₹0' },
-                        { id: 'starter', name: 'Starter (4 seats)', price: '₹2,999/mo' },
-                        { id: 'growth', name: 'Growth (10 seats)', price: '₹9,999/mo' },
-                        { id: 'business', name: 'Business (25 seats)', price: '₹24,999/mo' },
-                      ].map(p => (
-                        <div
-                          key={p.id}
-                          onClick={() => setOnboardForm({ ...onboardForm, plan_name: p.id })}
-                          className={`p-3 rounded-xl border text-left cursor-pointer transition ${
-                            onboardForm.plan_name === p.id
-                              ? 'bg-purple-500/15 border-purple-500 text-purple-900 dark:text-white shadow-2xs'
-                              : 'bg-slate-50 dark:bg-zinc-950 border-slate-200 dark:border-zinc-800 text-slate-700 dark:text-zinc-400 hover:border-purple-300 dark:hover:border-zinc-700'
-                          }`}
-                        >
-                          <div className="text-xs font-bold">{p.name}</div>
-                          <div className="text-[11px] text-purple-600 dark:text-purple-300 font-mono mt-0.5">{p.price}</div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">Billing Cycle</label>
-                    <div className="flex gap-3">
-                      {['monthly', 'yearly'].map(c => (
-                        <label key={c} className="flex items-center gap-2 text-xs text-slate-700 dark:text-zinc-300 cursor-pointer">
-                          <input
-                            type="radio"
-                            name="billing_cycle"
-                            value={c}
-                            checked={onboardForm.billing_cycle === c}
-                            onChange={() => setOnboardForm({ ...onboardForm, billing_cycle: c })}
-                            className="accent-purple-600"
-                          />
-                          <span className="capitalize">{c} {c === 'yearly' && '(10x price ratio)'}</span>
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="pt-2 border-t border-slate-200 dark:border-zinc-800 space-y-3">
-                    <span className="text-[11px] font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wider block">Super Admin Account</span>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">Admin Full Name *</label>
-                      <input
-                        type="text"
-                        required
-                        placeholder="John Doe"
-                        value={onboardForm.super_admin_name}
-                        onChange={(e) => setOnboardForm({ ...onboardForm, super_admin_name: e.target.value })}
-                        className="w-full px-3 py-2 rounded-xl bg-white dark:bg-zinc-950 border border-slate-300 dark:border-zinc-800 text-slate-900 dark:text-white text-xs shadow-2xs"
-                      />
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">Admin Email *</label>
-                        <input
-                          type="email"
-                          required
-                          placeholder="admin@acme.com"
-                          value={onboardForm.super_admin_email}
-                          onChange={(e) => {
-                            const em = e.target.value;
-                            setOnboardForm(prev => ({
-                              ...prev,
-                              super_admin_email: em,
-                              super_admin_username: prev.super_admin_username || em.split('@')[0]
-                            }));
-                          }}
-                          className="w-full px-3 py-2 rounded-xl bg-white dark:bg-zinc-950 border border-slate-300 dark:border-zinc-800 text-slate-900 dark:text-white text-xs shadow-2xs"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">Admin Username *</label>
-                        <input
-                          type="text"
-                          required
-                          placeholder="john_admin"
-                          value={onboardForm.super_admin_username}
-                          onChange={(e) => setOnboardForm({ ...onboardForm, super_admin_username: e.target.value })}
-                          className="w-full px-3 py-2 rounded-xl bg-white dark:bg-zinc-950 border border-slate-300 dark:border-zinc-800 text-slate-900 dark:text-white text-xs font-mono shadow-2xs"
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="pt-3">
-                    <button
-                      type="submit"
-                      disabled={onboardingSubmitting}
-                      className="w-full py-3 rounded-xl text-xs font-bold bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white shadow-md shadow-purple-600/30 transition cursor-pointer flex items-center justify-center gap-2"
-                    >
-                      {onboardingSubmitting ? (
-                        <>
-                          <RefreshCw className="w-4 h-4 animate-spin" />
-                          <span>Provisioning Client Tenant...</span>
-                        </>
-                      ) : (
-                        <>
-                          <CheckCircle2 className="w-4 h-4" />
-                          <span>Provision Client Workspace</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </div>
-              </form>
-            )}
-          </div>
+          <ClientOnboardingSuite
+            onboardForm={onboardForm}
+            setOnboardForm={setOnboardForm}
+            onboardingResult={onboardingResult}
+            setOnboardingResult={setOnboardingResult}
+            onboardingSubmitting={onboardingSubmitting}
+            onSubmit={handleOnboardSubmit}
+            onReset={() => {
+              setOnboardForm(initialOnboardState);
+              setOnboardingResult(null);
+            }}
+            onViewOverview={() => setActiveTab('overview')}
+            onViewTenants={() => setActiveTab('tenants')}
+            getHeaders={getHeaders}
+          />
         )}
 
         {/* ─── TAB 3: TENANTS & PLANS MANAGEMENT ────────────────────────────────────── */}
@@ -1618,6 +1343,17 @@ function MasterDashboardInner({ initialTab }) {
                                 </button>
                               </>
                             ) : null}
+
+                            <button
+                              onClick={() => {
+                                setSetupModal({ open: true, tenant: c });
+                              }}
+                              className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 dark:bg-purple-950/60 dark:hover:bg-purple-900/80 dark:text-purple-300 dark:border-purple-700/50 transition cursor-pointer flex items-center gap-1 shadow-2xs"
+                              title="Client Setup Guide, Business Taxonomy, SSO & Handover"
+                            >
+                              <Sliders className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
+                              <span>Setup & Handover</span>
+                            </button>
 
                             <button
                               onClick={() => {
@@ -2305,6 +2041,14 @@ function MasterDashboardInner({ initialTab }) {
             </div>
           </div>
         )}
+        {/* Client Setup Guide, Business Setup & Handover Modal */}
+        <ClientSetupHandoverModal
+          tenant={setupModal.tenant}
+          isOpen={setupModal.open}
+          onClose={() => setSetupModal({ open: false, tenant: null })}
+          getHeaders={getHeaders}
+          onTenantUpdated={fetchPlatformData}
+        />
       </div>
     </MasterLayout>
   );
