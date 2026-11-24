@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import './themeChanger.css';
+import { applyScale, getSavedScale } from './themeApply';
 
 export default function ThemeSlider({
   label = 'Text Size',
@@ -18,14 +19,7 @@ export default function ThemeSlider({
   previewLinkText = 'Learn more',
   className = '',
 }) {
-  const [internalValue, setInternalValue] = useState(() => {
-    try {
-      const saved = localStorage.getItem('theme_scale');
-      return saved ? Number(saved) : defaultValue;
-    } catch {
-      return defaultValue;
-    }
-  });
+  const [internalValue, setInternalValue] = useState(() => getSavedScale(defaultValue));
   const currentValue = controlledValue !== undefined ? controlledValue : internalValue;
 
   const handleChange = (e) => {
@@ -33,12 +27,7 @@ export default function ThemeSlider({
     if (controlledValue === undefined) {
       setInternalValue(num);
     }
-    if (typeof document !== 'undefined') {
-      document.documentElement.style.setProperty('--app-font-scale', `${num / 100}`);
-      try {
-        localStorage.setItem('theme_scale', num);
-      } catch (_) {}
-    }
+    applyScale(num);
     if (onChange) {
       onChange(num);
     }
@@ -74,14 +63,7 @@ export default function ThemeSlider({
       </div>
 
       {showPreview && (
-        <div
-          className="sn-vista"
-          style={{
-            zoom: `${currentValue / 100}`,
-            transformOrigin: 'top left',
-            transition: 'zoom 0.2s cubic-bezier(0.22, 1, 0.36, 1)',
-          }}
-        >
+        <div className="sn-vista">
           <h3>{previewTitle}</h3>
           <p>
             {previewText} {previewLinkText && <a href="#preview" onClick={(e) => e.preventDefault()}>{previewLinkText}</a>}

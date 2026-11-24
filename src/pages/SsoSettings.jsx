@@ -3,6 +3,7 @@ import toast from 'react-hot-toast';
 import { ShieldCheck, Plus, Trash2, FlaskConical, Copy, X, Loader2, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import PageHeader from '../components/common/PageHeader';
+import AppSelect from '../components/AppSelect';
 
 const inputCls = 'text-xs rounded-lg border border-slate-300 dark:border-white/15 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 px-2.5 py-1.5 w-full focus:outline-none focus:ring-2 focus:ring-brand-400';
 const TYPE_LABEL = { oidc: 'OpenID Connect', saml: 'SAML 2.0', ldap: 'LDAP / Active Directory' };
@@ -76,7 +77,7 @@ function AddModal({ type, api, onClose, onSaved }) {
           <label>E-mail domain(s) this applies to<input className={inputCls} value={common.domains} onChange={e => setCommon({ ...common, domains: e.target.value })} placeholder="company.com, company.co.in" /></label>
           <div className="grid grid-cols-2 gap-3">
             <label className="flex items-center gap-2 mt-5"><input type="checkbox" checked={common.jit} onChange={e => setCommon({ ...common, jit: e.target.checked })} /> Create accounts automatically on first sign-in</label>
-            <label>Default role for new accounts<select className={inputCls} value={common.defaultRole} onChange={e => setCommon({ ...common, defaultRole: e.target.value })}><option value="user">Team member</option><option value="dept_admin">Department admin</option></select></label>
+            <label>Default role for new accounts<AppSelect className={inputCls} value={common.defaultRole} onChange={e => setCommon({ ...common, defaultRole: e.target.value })}><option value="user">Team member</option><option value="dept_admin">Department admin</option></AppSelect></label>
           </div>
           {common.defaultRole === 'dept_admin' && <label>Default department ID<input className={inputCls} type="number" value={common.defaultDepartmentId} onChange={e => setCommon({ ...common, defaultDepartmentId: e.target.value })} /></label>}
 

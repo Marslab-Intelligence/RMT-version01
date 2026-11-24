@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useCeo } from '../../context/CeoContext';
 import { formatCurrency } from '../../utils/formatters';
@@ -16,6 +16,10 @@ import {
 } from 'lucide-react';
 
 import ExecutivePageHeader from '../../components/ceo/ExecutivePageHeader';
+import ViewState from '../../components/common/ViewState';
+
+// the same renewals table every other role works in; for the CEO it is read-only (no edit, delete, add or import)
+const RenewalsList = lazy(() => import('../RenewalsList'));
 
 export default function CeoRenewals() {
   const { token } = useAuth();
@@ -176,6 +180,11 @@ export default function CeoRenewals() {
           </div>
         </div>
       </div>
+
+      {/* Every renewal, in the same table and with the same fields as everyone else */}
+      <Suspense fallback={<ViewState kind="loading" title="Loading renewals…" description="" />}>
+        <RenewalsList />
+      </Suspense>
     </div>
   );
 }

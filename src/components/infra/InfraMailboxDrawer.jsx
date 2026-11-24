@@ -967,54 +967,60 @@ export default function InfraMailboxDrawer({
         {/* Real Email Composer Window (Modal / Overlay) */}
         {isComposing && (
           <div className="absolute inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
-            <div className="bg-white dark:bg-surface-850 rounded-2xl border border-surface-200 dark:border-surface-700 shadow-2xl w-full max-w-lg flex flex-col overflow-hidden animate-in zoom-in-95">
+            <div className="bg-white dark:bg-surface-850 rounded-2xl border border-surface-200 dark:border-surface-700 shadow-2xl w-full max-w-xl flex flex-col overflow-hidden animate-in zoom-in-95 duration-200">
               {/* Composer Header */}
-              <div className="p-3.5 bg-gradient-to-r from-brand-600 to-purple-700 text-white flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Edit3 className="w-4 h-4" />
-                  <span className="text-xs font-bold">New Email Message</span>
+              <div className="px-4 py-3.5 bg-brand-600 text-white flex items-center justify-between shrink-0">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-7 h-7 rounded-lg bg-white/15 flex items-center justify-center shrink-0">
+                    <Edit3 className="w-3.5 h-3.5" />
+                  </span>
+                  <div>
+                    <span className="text-[13px] font-bold leading-none block">New Email Message</span>
+                    <span className="text-[10px] text-white/70 leading-none block mt-0.5">Sent from Client Mailbox</span>
+                  </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setIsComposing(false)}
-                  className="p-1 rounded-lg hover:bg-white/10 text-white/80 hover:text-white cursor-pointer"
+                  aria-label="Close composer"
+                  className="p-1.5 rounded-lg hover:bg-white/15 text-white/80 hover:text-white transition-colors cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
               {/* Quick Template Chips */}
-              <div className="px-4 pt-3 pb-1 bg-surface-50 dark:bg-surface-900/60 border-b border-surface-100 dark:border-surface-750 flex items-center gap-1.5 overflow-x-auto text-[10px]">
-                <span className="text-surface-400 font-bold shrink-0">Templates:</span>
+              <div className="px-4 py-2.5 bg-surface-50 dark:bg-surface-900/60 border-b border-surface-100 dark:border-surface-750 flex items-center gap-1.5 overflow-x-auto shrink-0">
+                <span className="text-[10px] uppercase tracking-wide text-surface-400 font-bold shrink-0 mr-0.5">Templates</span>
                 <button
                   type="button"
                   onClick={() => applyTemplate('renewal_reminder')}
-                  className="px-2 py-0.5 rounded-lg bg-surface-200/70 dark:bg-surface-800 hover:bg-brand-500 hover:text-white text-surface-700 dark:text-surface-300 font-semibold shrink-0 cursor-pointer"
+                  className="px-2.5 py-1 rounded-full border border-surface-200 dark:border-surface-700 bg-white dark:bg-surface-800 hover:border-brand-400 hover:bg-brand-50 dark:hover:bg-brand-950/40 hover:text-brand-600 dark:hover:text-brand-300 text-surface-600 dark:text-surface-300 text-[11px] font-semibold shrink-0 transition-colors cursor-pointer"
                 >
                   Renewal Reminder
                 </button>
                 <button
                   type="button"
                   onClick={() => applyTemplate('sla_notice')}
-                  className="px-2 py-0.5 rounded-lg bg-surface-200/70 dark:bg-surface-800 hover:bg-brand-500 hover:text-white text-surface-700 dark:text-surface-300 font-semibold shrink-0 cursor-pointer"
+                  className="px-2.5 py-1 rounded-full border border-surface-200 dark:border-surface-700 bg-white dark:bg-surface-800 hover:border-brand-400 hover:bg-brand-50 dark:hover:bg-brand-950/40 hover:text-brand-600 dark:hover:text-brand-300 text-surface-600 dark:text-surface-300 text-[11px] font-semibold shrink-0 transition-colors cursor-pointer"
                 >
                   SLA Notice
                 </button>
                 <button
                   type="button"
                   onClick={() => applyTemplate('quotation_ready')}
-                  className="px-2 py-0.5 rounded-lg bg-surface-200/70 dark:bg-surface-800 hover:bg-brand-500 hover:text-white text-surface-700 dark:text-surface-300 font-semibold shrink-0 cursor-pointer"
+                  className="px-2.5 py-1 rounded-full border border-surface-200 dark:border-surface-700 bg-white dark:bg-surface-800 hover:border-brand-400 hover:bg-brand-50 dark:hover:bg-brand-950/40 hover:text-brand-600 dark:hover:text-brand-300 text-surface-600 dark:text-surface-300 text-[11px] font-semibold shrink-0 transition-colors cursor-pointer"
                 >
                   Quotation Estimate
                 </button>
               </div>
 
               {/* Composer Form */}
-              <form onSubmit={handleSendEmail} className="p-4 space-y-3 text-xs flex-1 flex flex-col">
+              <form onSubmit={handleSendEmail} className="p-4 sm:p-5 space-y-3.5 text-xs flex-1 flex flex-col min-h-0">
                 {/* Recipient To with Autocomplete */}
                 <div className="relative">
-                  <div className="flex items-center border-b border-surface-200 dark:border-surface-700 pb-1.5">
-                    <span className="w-12 text-surface-500 font-bold shrink-0">To:</span>
+                  <div className="flex items-center gap-2 border-b border-surface-200 dark:border-surface-700 pb-2 focus-within:border-brand-400 transition-colors">
+                    <span className="w-14 text-surface-400 dark:text-surface-500 font-semibold shrink-0 text-[11px] uppercase tracking-wide">To</span>
                     <input
                       type="email"
                       required
@@ -1053,8 +1059,8 @@ export default function InfraMailboxDrawer({
                 </div>
 
                 {/* Subject */}
-                <div className="flex items-center border-b border-surface-200 dark:border-surface-700 pb-1.5">
-                  <span className="w-12 text-surface-500 font-bold shrink-0">Subject:</span>
+                <div className="flex items-center gap-2 border-b border-surface-200 dark:border-surface-700 pb-2 focus-within:border-brand-400 transition-colors">
+                  <span className="w-14 text-surface-400 dark:text-surface-500 font-semibold shrink-0 text-[11px] uppercase tracking-wide">Subject</span>
                   <input
                     type="text"
                     required
@@ -1073,27 +1079,27 @@ export default function InfraMailboxDrawer({
                     value={composeBody}
                     onChange={(e) => setComposeBody(e.target.value)}
                     placeholder="Type your message here..."
-                    className="w-full h-full p-2 bg-surface-50 dark:bg-surface-900 rounded-xl border border-surface-200 dark:border-surface-700 text-surface-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-brand-500 text-xs leading-relaxed resize-none font-sans"
+                    className="w-full h-full p-3 bg-surface-50 dark:bg-surface-900 rounded-xl border border-surface-200 dark:border-surface-700 text-surface-900 dark:text-white placeholder-surface-400 dark:placeholder-surface-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-400 text-xs leading-relaxed resize-none font-sans transition-colors"
                   />
                 </div>
 
                 {/* Actions Footer */}
-                <div className="pt-2 flex items-center justify-between border-t border-surface-200 dark:border-surface-700">
+                <div className="pt-3 flex items-center justify-between border-t border-surface-200 dark:border-surface-700">
                   <a
                     href={`mailto:${composeTo}?subject=${encodeURIComponent(composeSubject)}&body=${encodeURIComponent(composeBody)}`}
                     target="_blank"
                     rel="noreferrer"
-                    className="text-[11px] font-semibold text-brand-600 dark:text-brand-400 hover:underline flex items-center gap-1"
+                    className="text-[11px] font-semibold text-brand-600 dark:text-brand-400 hover:underline flex items-center gap-1.5 shrink-0"
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
                     <span>Open in Outlook / Gmail</span>
                   </a>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
                       onClick={() => setIsComposing(false)}
-                      className="px-3 py-1.5 rounded-xl border border-surface-200 dark:border-surface-700 text-surface-600 dark:text-surface-400 font-semibold hover:bg-surface-100 cursor-pointer"
+                      className="px-3.5 py-1.5 rounded-xl border border-surface-200 dark:border-surface-700 text-surface-600 dark:text-surface-300 font-semibold hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors cursor-pointer"
                     >
                       Cancel
                     </button>

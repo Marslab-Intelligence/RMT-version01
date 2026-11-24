@@ -1,13 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useDomain } from '../../context/DomainContext';
+import AppSelect from '../AppSelect';
 
 const cls = 'input-field';
 
 export function FieldInput({ def, value, onChange }) {
   const v = value ?? '';
   if (def.type === 'textarea') return <textarea rows="2" className={cls} value={v} onChange={e => onChange(e.target.value)} />;
-  if (def.type === 'select') return <select className={cls} value={v} onChange={e => onChange(e.target.value)}><option value="">Select…</option>{(def.options || []).map(o => <option key={o} value={o}>{o}</option>)}</select>;
+  if (def.type === 'select') return <AppSelect className="w-full" value={v} onChange={e => onChange(e.target.value)}><option value="">Select…</option>{(def.options || []).map(o => <option key={o} value={o}>{o}</option>)}</AppSelect>;
   if (def.type === 'boolean') return <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={v === true || v === 'true'} onChange={e => onChange(e.target.checked)} /> Yes</label>;
   const type = { number: 'number', date: 'date', email: 'email', url: 'url' }[def.type] || 'text';
   return <input type={type} className={cls} value={v} onChange={e => onChange(e.target.value)} />;
@@ -31,12 +32,12 @@ export default function CustomDetails({ value, onChange, compact = false }) {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         {types.length > 0 && (
           <div><label className="label">{config.terminology.renewal} type</label>
-            <select className={cls} value={value.renewal_type_id || ''} onChange={e => { const t = types.find(x => String(x.id) === e.target.value); set({ renewal_type_id: e.target.value, ...(t && !value.pricing_model ? { pricing_model: t.pricing_model } : {}) }); }}>
+            <AppSelect className="w-full" value={value.renewal_type_id || ''} onChange={e => { const t = types.find(x => String(x.id) === e.target.value); set({ renewal_type_id: e.target.value, ...(t && !value.pricing_model ? { pricing_model: t.pricing_model } : {}) }); }}>
               <option value="">Select type…</option>{types.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-            </select></div>
+            </AppSelect></div>
         )}
         <div><label className="label">Pricing model</label>
-          <select className={cls} value={value.pricing_model || ''} onChange={e => set({ pricing_model: e.target.value })}><option value="">Select…</option>{Object.entries(config.pricingModels).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>
+          <AppSelect className="w-full" value={value.pricing_model || ''} onChange={e => set({ pricing_model: e.target.value })}><option value="">Select…</option>{Object.entries(config.pricingModels).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</AppSelect></div>
         <div><label className="label">Currency</label><input className={cls} maxLength={3} placeholder="INR" value={value.currency || ''} onChange={e => set({ currency: e.target.value.toUpperCase() })} /></div>
         <div className="grid grid-cols-2 gap-2"><div><label className="label">Tax %</label><input type="number" className={cls} value={value.tax_percent ?? ''} onChange={e => set({ tax_percent: e.target.value })} /></div><div><label className="label">Discount %</label><input type="number" className={cls} value={value.discount_percent ?? ''} onChange={e => set({ discount_percent: e.target.value })} /></div></div>
         {fields.map(f => (

@@ -6,6 +6,7 @@ import { Download, AlertTriangle } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import PageHeader from '../components/common/PageHeader';
+import GlassDatePicker from '../components/GlassDatePicker';
 
 const inputCls = 'text-xs rounded-lg border border-slate-300 dark:border-white/15 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-brand-400';
 const inr = (n) => (n === null || n === undefined ? '—' : `₹${Number(n).toLocaleString('en-IN')}`);
@@ -36,7 +37,13 @@ export default function FinanceIntel() {
   return (
     <div className="space-y-5">
       <PageHeader title="Financial Intelligence" subtitle="Profitability, payment health and mismatches between contracts, invoices and payments" actions={<button onClick={exportCsv} className="btn-secondary text-xs py-1.5 px-3 flex items-center gap-1"><Download className="w-3.5 h-3.5" /> Export CSV</button>} />
-      <div className="flex flex-wrap gap-2 items-center text-xs"><span className="text-slate-500">Renewal dates from</span><input type="date" className={inputCls} value={range.from} onChange={e => setRange({ ...range, from: e.target.value })} /><span className="text-slate-500">to</span><input type="date" className={inputCls} value={range.to} onChange={e => setRange({ ...range, to: e.target.value })} />{(range.from || range.to) && <button onClick={() => setRange({ from: '', to: '' })} className="text-brand-600">Clear</button>}</div>
+      <div className="flex flex-wrap gap-2 items-center text-xs">
+        <span className="text-slate-500">Renewal dates from</span>
+        <GlassDatePicker size="sm" outputFormat="YYYY-MM-DD" placeholder="DD/MM/YYYY" value={range.from} maxDate={range.to ? new Date(range.to) : null} onChange={(e, val) => setRange({ ...range, from: val !== undefined ? val : e.target.value })} />
+        <span className="text-slate-500">to</span>
+        <GlassDatePicker size="sm" outputFormat="YYYY-MM-DD" placeholder="DD/MM/YYYY" value={range.to} minDate={range.from ? new Date(range.from) : null} onChange={(e, val) => setRange({ ...range, to: val !== undefined ? val : e.target.value })} />
+        {(range.from || range.to) && <button onClick={() => setRange({ from: '', to: '' })} className="text-brand-600">Clear</button>}
+      </div>
       {sum && <div className="grid grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-3">
         <Tile label="Revenue (with cost known)" value={inr(sum.revenue)} sub={`${sum.marginUnknown} without cost data`} />
         <Tile label="Profit" value={inr(sum.profit)} tone={sum.profit < 0 ? 'text-rose-600' : 'text-emerald-600 dark:text-emerald-400'} />

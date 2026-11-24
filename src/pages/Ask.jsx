@@ -394,10 +394,11 @@ export default function Ask() {
       {/* Main 2-Column ChatGPT-Style Workspace */}
       <div className="flex-1 flex gap-3 min-h-0 relative">
         {/* Left Column: ChatGPT Conversational Thread */}
-        <div className="flex-1 flex flex-col min-w-0 bg-white dark:bg-surface-900 border border-slate-200 dark:border-surface-800 rounded-2xl shadow-xs overflow-hidden">
+        <div className="flex-1 flex flex-col min-w-0 h-[calc(100vh-163px)] min-h-[360px] bg-white dark:bg-surface-900 border border-slate-200 dark:border-surface-800 rounded-2xl shadow-xs overflow-hidden">
           
           {/* Thread Scrollable Area */}
-          <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 max-h-[calc(100vh-250px)]">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar px-4 sm:px-6 py-5">
+          <div className="mx-auto w-full max-w-3xl space-y-5">
             {msgs.length === 0 ? (
               <div className="py-8 sm:py-12 flex flex-col items-center justify-center text-center space-y-4 max-w-2xl mx-auto animate-in fade-in duration-300">
                 <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-brand-600 via-indigo-600 to-purple-500 text-white flex items-center justify-center shadow-lg shadow-brand-500/20">
@@ -447,7 +448,9 @@ export default function Ask() {
                     </div>
                   </div>
                 ) : (
-                  <div key={m.id || i} className="space-y-2 max-w-[95%] sm:max-w-[90%] animate-in fade-in duration-200">
+                  <div key={m.id || i} className="flex items-start gap-3 animate-in fade-in duration-200">
+                  <div className="w-7 h-7 mt-0.5 shrink-0 rounded-lg bg-gradient-to-br from-brand-500 to-indigo-600 text-white flex items-center justify-center shadow-xs" aria-hidden="true"><Sparkles className="w-3.5 h-3.5" /></div>
+                  <div className="space-y-2 min-w-0 max-w-[92%]">
                     <div className="rounded-2xl rounded-bl-xs bg-slate-50 dark:bg-surface-800/90 px-4 py-3.5 text-sm text-slate-800 dark:text-surface-100 border border-slate-200 dark:border-surface-700 leading-relaxed shadow-xs">
                       
                       {/* Formatted Markdown Assistant Answer */}
@@ -484,7 +487,7 @@ export default function Ask() {
 
                     {/* Interactive Autonomous Action Card */}
                     {m.actionCard && (
-                      <div className="mt-2.5">
+                      <div>
                         <ActionCard 
                           card={m.actionCard} 
                           onActionComplete={() => {
@@ -611,6 +614,7 @@ export default function Ask() {
                       </div>
                     )}
                   </div>
+                  </div>
                 )
               )
             )}
@@ -624,12 +628,13 @@ export default function Ask() {
 
             <div ref={end} />
           </div>
+          </div>
 
           {/* Bottom Chat Input Bar (ChatGPT style) */}
           <div className="p-3 sm:p-4 border-t border-slate-200 dark:border-surface-800 bg-white/80 dark:bg-surface-900/80 backdrop-blur-sm">
             <form 
               onSubmit={(e) => { e.preventDefault(); send(); }} 
-              className="flex items-center gap-2 bg-slate-50 dark:bg-surface-800/80 border border-slate-200 dark:border-surface-700 rounded-2xl p-1.5 px-3 focus-within:ring-2 focus-within:ring-brand-500/30 focus-within:border-brand-500 transition-all shadow-inner"
+              className="mx-auto max-w-3xl flex items-center gap-2 bg-slate-50 dark:bg-surface-800/80 border border-slate-200 dark:border-surface-700 rounded-2xl p-1.5 px-3 focus-within:ring-2 focus-within:ring-brand-500/30 focus-within:border-brand-500 transition-all shadow-inner"
             >
               <input
                 ref={inputRef}
@@ -648,7 +653,7 @@ export default function Ask() {
                 <Send className="w-4 h-4" />
               </button>
             </form>
-            <p className="text-[10px] text-center text-slate-400 dark:text-zinc-500 mt-2">
+            <p className="mx-auto max-w-3xl text-[10px] text-center text-slate-400 dark:text-zinc-500 mt-2">
               Remi can execute real-time quotation drafting, soft deletion, and database operations based on your role permissions.
             </p>
           </div>
@@ -656,10 +661,10 @@ export default function Ask() {
 
         {/* Right Side Panel: History and Activity Logs (ChatGPT Style) */}
         {showSidePanel && (
-          <aside className="w-80 xl:w-96 flex flex-col bg-white dark:bg-surface-900 border border-slate-200 dark:border-surface-800 rounded-2xl shadow-xs overflow-hidden shrink-0 animate-in slide-in-from-right-4 duration-200">
+          <aside className="w-80 xl:w-96 self-start sticky top-0 h-[calc(100vh-163px)] min-h-[360px] flex flex-col bg-white dark:bg-surface-900 border border-slate-200 dark:border-surface-800 rounded-2xl shadow-xs overflow-hidden shrink-0 animate-in slide-in-from-right-4 duration-200">
             
             {/* Tab Header */}
-            <div className="p-3 border-b border-slate-200 dark:border-surface-800 bg-slate-50/70 dark:bg-surface-800/40">
+            <div className="shrink-0 p-3 border-b border-slate-200 dark:border-surface-800 bg-slate-50/70 dark:bg-surface-800/40">
               <div className="flex rounded-xl bg-slate-200/70 dark:bg-surface-700/60 p-0.5 text-xs font-bold">
                 <button
                   type="button"
@@ -713,7 +718,7 @@ export default function Ask() {
 
             {/* Tab 1: Chat History (ChatGPT Sessions) */}
             {activeTab === 'history' && (
-              <div className="flex-1 overflow-y-auto p-3 space-y-2">
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar p-3 space-y-2">
                 <div className="flex items-center justify-between pb-1 px-1">
                   <span className="text-[11px] font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wider">
                     Past Conversations
@@ -789,7 +794,7 @@ export default function Ask() {
                   </button>
                 </div>
 
-                <div className="flex-1 overflow-y-auto p-3 space-y-2">
+                <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar p-3 space-y-2">
                   {filteredLogs.length === 0 ? (
                     <div className="text-center py-8 text-xs text-slate-400 dark:text-zinc-500">
                       <History className="w-8 h-8 mx-auto mb-2 text-slate-300 dark:text-surface-700" />

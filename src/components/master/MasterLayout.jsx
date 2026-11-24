@@ -30,9 +30,9 @@ export default function MasterLayout({ children, activeTab, setActiveTab }) {
   };
 
   return (
-    <div className="master-console-container min-h-screen bg-white text-zinc-900 dark:bg-[#09090b] dark:text-zinc-100 flex flex-col font-sans transition-colors duration-200">
+    <div className="master-console-container min-h-screen bg-white text-zinc-900 dark:bg-[var(--app-bg)] dark:text-zinc-100 flex flex-col font-sans transition-colors duration-200">
       {/* Top Platform Master Navigation */}
-      <header className="sticky top-0 z-40 bg-white/95 dark:bg-[#09090b]/95 backdrop-blur-xl border-b border-zinc-200/80 dark:border-zinc-800/80 px-4 sm:px-6 lg:px-8 py-2.5 flex items-center justify-between transition-colors duration-200 shadow-2xs">
+      <header className="sticky top-0 z-40 bg-white/95 dark:bg-[color-mix(in_srgb,var(--app-bg)_95%,transparent)] backdrop-blur-xl border-b border-zinc-200/80 dark:border-zinc-800/80 px-4 sm:px-6 lg:px-8 py-2.5 flex items-center justify-between transition-colors duration-200 shadow-2xs">
         {/* Brand & MarsLab Identity */}
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-2.5 sm:gap-3.5">

@@ -12,10 +12,10 @@
   --sm-tenue: #6b6f7d;                 /* subtle labels and placeholds */
   --sm-linea: #dcdde4;                 /* field borders */
   --sm-linea-2: #ebebef;
-  --sm-azul: #1f4dff;                  /* accent brand blue and halftone ink */
-  --sm-azul-t: #1a3fd6;                /* accent blue for text on light */
-  --sm-hielo: #cfd9ff;                 /* halftone canvas panel background */
-  --sm-hielo-2: #e6ecff;               /* lighter ice blue */
+  --sm-azul: #611c69;                  /* accent — app brand purple (--brand-600) and halftone ink */
+  --sm-azul-t: #4b154c;                /* accent for text on light (--brand-700) */
+  --sm-hielo: #e7d1e9;                 /* halftone canvas panel background (--brand-200) */
+  --sm-hielo-2: #f3e8f4;               /* lighter tint (--brand-100) */
   --sm-error: #c4261e;
   --sm-sombra: 17, 19, 26;
   --sm-blanco: #ffffff;
@@ -39,13 +39,13 @@
   --sm-tenue: #9094a6;
   --sm-linea: #2c3040;
   --sm-linea-2: #20232f;
-  --sm-azul: #5b7dff;
-  --sm-azul-t: #8aa1ff;
-  --sm-hielo: #131a38;
-  --sm-hielo-2: #1b2550;
+  --sm-azul: #a559a5;                  /* accent — app brand purple (--brand-500) in dark mode */
+  --sm-azul-t: #c07cc0;                /* accent for text on dark (--brand-400) */
+  --sm-hielo: #3d1240;
+  --sm-hielo-2: #2a0c2c;
   --sm-error: #ff7a70;
   --sm-sombra: 0, 0, 0;
-  --sm-sobre-azul: #0b1030;
+  --sm-sobre-azul: #2a0f2e;
 }
 
 /* Theme Adaptive: Automatic fallback to system preference if no explicit light mode set */
@@ -58,13 +58,13 @@
     --sm-tenue: #9094a6;
     --sm-linea: #2c3040;
     --sm-linea-2: #20232f;
-    --sm-azul: #5b7dff;
-    --sm-azul-t: #8aa1ff;
-    --sm-hielo: #131a38;
-    --sm-hielo-2: #1b2550;
+    --sm-azul: #a559a5;
+    --sm-azul-t: #c07cc0;
+    --sm-hielo: #3d1240;
+    --sm-hielo-2: #2a0c2c;
     --sm-error: #ff7a70;
     --sm-sombra: 0, 0, 0;
-    --sm-sobre-azul: #0b1030;
+    --sm-sobre-azul: #2a0f2e;
   }
 }
 
@@ -72,7 +72,7 @@
 .sm-escena {
   min-height: 100vh;
   display: grid;
-  grid-template-columns: minmax(0, 46fr) minmax(0, 54fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 0;
   padding: 16px;
   background: var(--sm-papel);

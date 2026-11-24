@@ -5,6 +5,7 @@ import { Check, ChevronRight, ArrowLeft, Loader2, Sparkles, CheckCircle2, Circle
 import { useAuth } from '../context/AuthContext';
 import { useDomain } from '../context/DomainContext';
 import PageHeader from '../components/common/PageHeader';
+import AppSelect from '../components/AppSelect';
 
 const inputCls = 'text-xs rounded-lg border border-slate-300 dark:border-white/15 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-brand-400';
 const GROUPS = [['customer', 'Customer & account details', 'Names, emails, phones, addresses'], ['contract', 'Contract details', 'Renewal dates, values, products, quantities'], ['commercial', 'Quotes & costs', 'Quotation numbers, purchase and sales costs'], ['finance', 'Invoices & payments', 'Invoice numbers, amounts, payment status'], ['workflow', 'Renewal workflow & follow-ups', 'Stages, follow-up history']];
@@ -55,7 +56,7 @@ export default function Onboarding() {
   const reached = st.step;
 
   return (
-    <div className="space-y-5 max-w-4xl">
+    <div className="space-y-5 w-full">
       <PageHeader title="Setup guide" subtitle="About 15 minutes. Your answers are saved — you can leave and come back." />
       {view <= 6 && (
         <ol className="flex flex-wrap gap-1.5">
@@ -68,8 +69,8 @@ export default function Onboarding() {
       {view === 1 && (
         <div className="space-y-3">
           <p className="text-xs text-slate-500">{st.steps[0].help}</p>
-          <div className="grid md:grid-cols-2 gap-3">{Object.entries(st.templates).map(([k, t]) => (
-            <button key={k} onClick={() => set({ industry: k })} className={`card p-4 text-left space-y-1 ${d.industry === k ? 'ring-2 ring-brand-400' : ''}`}>
+          <div className="grid sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4">{Object.entries(st.templates).map(([k, t]) => (
+            <button key={k} onClick={() => set({ industry: k })} className={`card p-5 text-left space-y-1.5 ${d.industry === k ? 'ring-2 ring-brand-400' : ''}`}>
               <p className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">{t.label}{d.industry === k && <Check className="w-4 h-4 text-brand-500" />}</p>
               <p className="text-xs text-slate-500">{t.description}</p>
               <p className="text-[11px] text-slate-400">You'll see: {t.terminology.client} · {t.terminology.renewal} · {t.terminology.service}</p>
@@ -96,7 +97,7 @@ export default function Onboarding() {
           <p className="text-xs text-slate-500">{st.steps[2].help} RMT will never overwrite data that another system owns, and will not let outside systems overwrite data that RMT owns.</p>
           <div className="card divide-y divide-slate-100 dark:divide-white/10">{GROUPS.map(([g, l, h]) => (
             <div key={g} className="p-3 flex flex-wrap items-center gap-3 text-xs"><div className="flex-1 min-w-[200px]"><p className="font-semibold text-slate-800 dark:text-slate-100">{l}</p><p className="text-slate-500">{h}</p></div>
-              <select className={inputCls} value={own(g).owner} onChange={e => set({ ownership: { ...d.ownership, [g]: { owner: e.target.value, twoWay: false } } })}>{OWNERS.map(([k, n]) => <option key={k} value={k}>{n} is the source of truth</option>)}</select>
+              <AppSelect className={inputCls} value={own(g).owner} onChange={e => set({ ownership: { ...d.ownership, [g]: { owner: e.target.value, twoWay: false } } })}>{OWNERS.map(([k, n]) => <option key={k} value={k}>{n} is the source of truth</option>)}</AppSelect>
               {own(g).owner !== 'rmt' && <label className="flex items-center gap-1.5"><input type="checkbox" checked={!!own(g).twoWay} onChange={e => set({ ownership: { ...d.ownership, [g]: { ...own(g), twoWay: e.target.checked } } })} /> RMT may also update it</label>}</div>))}</div>
           <div className="flex gap-2"><button onClick={() => setView(2)} className="btn-secondary text-xs py-2 px-4 flex items-center gap-1"><ArrowLeft className="w-3.5 h-3.5" />Back</button><button disabled={busy} onClick={() => save(3, { ownership: Object.fromEntries(GROUPS.map(([g]) => [g, own(g)])) })} className="btn-primary text-xs py-2 px-5">Continue</button></div>
         </div>
@@ -106,9 +107,9 @@ export default function Onboarding() {
         <div className="space-y-3">
           <p className="text-xs text-slate-500">{st.steps[3].help} Nothing is connected yet — this just records what you plan to use and shows you what to set up next.</p>
           <div className="card p-4 grid sm:grid-cols-3 gap-3 text-xs">
-            <label><span className="block font-semibold mb-1">Finance / accounting</span><select className={`${inputCls} w-full`} value={d.integrations.finance} onChange={e => set({ integrations: { ...d.integrations, finance: e.target.value } })}>{[['none', 'None'], ['zoho_books', 'Zoho Books'], ['quickbooks', 'QuickBooks'], ['xero', 'Xero'], ['erpnext', 'ERPNext'], ['custom_rest', 'Other (REST API)']].map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
-            <label><span className="block font-semibold mb-1">ERP</span><select className={`${inputCls} w-full`} value={d.integrations.erp} onChange={e => set({ integrations: { ...d.integrations, erp: e.target.value } })}>{[['none', 'None'], ['sap', 'SAP'], ['oracle', 'Oracle'], ['netsuite', 'NetSuite'], ['dynamics', 'Microsoft Dynamics'], ['other', 'Other']].map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
-            <label><span className="block font-semibold mb-1">CRM</span><select className={`${inputCls} w-full`} value={d.integrations.crm} onChange={e => set({ integrations: { ...d.integrations, crm: e.target.value } })}>{[['none', 'None'], ['salesforce', 'Salesforce'], ['hubspot', 'HubSpot'], ['zoho_crm', 'Zoho CRM'], ['dynamics', 'Microsoft Dynamics'], ['other', 'Other']].map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+            <label><span className="block font-semibold mb-1">Finance / accounting</span><AppSelect className={`${inputCls} w-full`} value={d.integrations.finance} onChange={e => set({ integrations: { ...d.integrations, finance: e.target.value } })}>{[['none', 'None'], ['zoho_books', 'Zoho Books'], ['quickbooks', 'QuickBooks'], ['xero', 'Xero'], ['erpnext', 'ERPNext'], ['custom_rest', 'Other (REST API)']].map(([k, l]) => <option key={k} value={k}>{l}</option>)}</AppSelect></label>
+            <label><span className="block font-semibold mb-1">ERP</span><AppSelect className={`${inputCls} w-full`} value={d.integrations.erp} onChange={e => set({ integrations: { ...d.integrations, erp: e.target.value } })}>{[['none', 'None'], ['sap', 'SAP'], ['oracle', 'Oracle'], ['netsuite', 'NetSuite'], ['dynamics', 'Microsoft Dynamics'], ['other', 'Other']].map(([k, l]) => <option key={k} value={k}>{l}</option>)}</AppSelect></label>
+            <label><span className="block font-semibold mb-1">CRM</span><AppSelect className={`${inputCls} w-full`} value={d.integrations.crm} onChange={e => set({ integrations: { ...d.integrations, crm: e.target.value } })}>{[['none', 'None'], ['salesforce', 'Salesforce'], ['hubspot', 'HubSpot'], ['zoho_crm', 'Zoho CRM'], ['dynamics', 'Microsoft Dynamics'], ['other', 'Other']].map(([k, l]) => <option key={k} value={k}>{l}</option>)}</AppSelect></label>
           </div>
           <div className="card p-4 text-xs space-y-1.5"><p className="font-semibold text-slate-700 dark:text-slate-200">Where should your team get reminders and alerts?</p><div className="flex flex-wrap gap-4">{[['email', 'Email'], ['teams', 'Microsoft Teams'], ['slack', 'Slack'], ['whatsapp', 'WhatsApp'], ['cliq', 'Zoho Cliq']].map(([k, l]) => <label key={k} className="flex items-center gap-1.5"><input type="checkbox" checked={d.integrations.channels.includes(k)} onChange={e => set({ integrations: { ...d.integrations, channels: e.target.checked ? [...d.integrations.channels, k] : d.integrations.channels.filter(x => x !== k) } })} />{l}</label>)}</div></div>
           <div className="flex gap-2"><button onClick={() => setView(3)} className="btn-secondary text-xs py-2 px-4 flex items-center gap-1"><ArrowLeft className="w-3.5 h-3.5" />Back</button><button disabled={busy} onClick={() => save(4, { integrations: d.integrations })} className="btn-primary text-xs py-2 px-5">Continue</button></div>

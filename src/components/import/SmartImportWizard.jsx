@@ -6,6 +6,8 @@ import { UploadCloud, FileSpreadsheet, X, Sparkles, ShieldCheck, Copy, AlertTria
 import { useAuth } from '../../context/AuthContext';
 import ScanAnimation from './ScanAnimation';
 import MissingDetailsPopup from './MissingDetailsPopup';
+import GlassDatePicker from '../GlassDatePicker';
+import AppSelect from '../AppSelect';
 import { runTask } from '../../lib/backgroundTasks';
 
 const flat = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '');
@@ -263,15 +265,15 @@ export default function SmartImportWizard({ onClose, onDone, minimized: propMini
     if (field === '__service_unresolved') {
       const key = flat(row.rawService);
       return (
-        <select className={`${inputCls} w-full`} value={options.serviceMap[key] || ''} onChange={e => refresh({ ...options, serviceMap: { ...options.serviceMap, [key]: e.target.value === '__new__' ? '__new__' : +e.target.value } })}>
+        <AppSelect className={`${inputCls} w-full`} value={options.serviceMap[key] || ''} onChange={e => refresh({ ...options, serviceMap: { ...options.serviceMap, [key]: e.target.value === '__new__' ? '__new__' : +e.target.value } })}>
           <option value="">“{row.rawService}” → choose…</option>
           <option value="__new__">➕ Create new service “{row.rawService}”</option>
           {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
+        </AppSelect>
       );
     }
-    if (field === 'renewal_date') return <input type="date" {...common} />;
-    if (field === 'service') return (<select className={`${inputCls} w-full`} value={cur} onChange={e => setOverride(row.row, 'service', e.target.value)}><option value="">Choose service…</option>{categories.map(c => <option key={c.id} value={c.name}>{c.name}</option>)}</select>);
+    if (field === 'renewal_date') return <GlassDatePicker className="w-full" outputFormat="YYYY-MM-DD" value={cur} onChange={(e, val) => setOverride(row.row, field, val !== undefined ? val : e.target.value)} />;
+    if (field === 'service') return (<AppSelect className={`${inputCls} w-full`} value={cur} onChange={e => setOverride(row.row, 'service', e.target.value)}><option value="">Choose service…</option>{categories.map(c => <option key={c.id} value={c.name}>{c.name}</option>)}</AppSelect>);
     return <input placeholder={labels[field] || field} {...common} />;
   };
 
@@ -413,9 +415,9 @@ export default function SmartImportWizard({ onClose, onDone, minimized: propMini
           {step === 2 && analysis && (
             <div className="space-y-4">
               <div className="flex flex-wrap gap-3 items-end">
-                {session.sheets.length > 1 && (<label className="text-xs"><span className="block font-semibold mb-1 text-slate-600 dark:text-slate-300">Sheet / table</span><select className={inputCls} value={analysis.sheetIndex} onChange={e => changeSheet(e.target.value)}>{session.sheets.map(s => <option key={s.index} value={s.index}>{s.name} ({s.rows} rows)</option>)}</select></label>)}
-                {session.role === 'super_admin' && (<label className="text-xs"><span className="block font-semibold mb-1 text-slate-600 dark:text-slate-300">Import into department</span><select className={inputCls} value={options.departmentId || ''} onChange={e => setOptions(o => ({ ...o, departmentId: e.target.value }))}><option value="">Choose…</option>{session.departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>)}
-                <label className="text-xs"><span className="block font-semibold mb-1 text-slate-600 dark:text-slate-300">Date order (e.g. 03/04/2026)</span><select className={inputCls} value={options.dayFirst === null ? 'auto' : String(options.dayFirst)} onChange={e => setOptions(o => ({ ...o, dayFirst: e.target.value === 'auto' ? null : e.target.value === 'true' }))}><option value="auto">Detect automatically</option><option value="true">Day / Month / Year</option><option value="false">Month / Day / Year</option></select></label>
+                {session.sheets.length > 1 && (<label className="text-xs"><span className="block font-semibold mb-1 text-slate-600 dark:text-slate-300">Sheet / table</span><AppSelect className={inputCls} value={analysis.sheetIndex} onChange={e => changeSheet(e.target.value)}>{session.sheets.map(s => <option key={s.index} value={s.index}>{s.name} ({s.rows} rows)</option>)}</AppSelect></label>)}
+                {session.role === 'super_admin' && (<label className="text-xs"><span className="block font-semibold mb-1 text-slate-600 dark:text-slate-300">Import into department</span><AppSelect className={inputCls} value={options.departmentId || ''} onChange={e => setOptions(o => ({ ...o, departmentId: e.target.value }))}><option value="">Choose…</option>{session.departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</AppSelect></label>)}
+                <label className="text-xs"><span className="block font-semibold mb-1 text-slate-600 dark:text-slate-300">Date order (e.g. 03/04/2026)</span><AppSelect className={inputCls} value={options.dayFirst === null ? 'auto' : String(options.dayFirst)} onChange={e => setOptions(o => ({ ...o, dayFirst: e.target.value === 'auto' ? null : e.target.value === 'true' }))}><option value="auto">Detect automatically</option><option value="true">Day / Month / Year</option><option value="false">Month / Day / Year</option></AppSelect></label>
                 <label className="text-xs flex items-start gap-2 max-w-sm cursor-pointer"><input type="checkbox" className="mt-0.5" checked={options.smartFill} onChange={e => setOptions(o => ({ ...o, smartFill: e.target.checked }))} /><span><b className="text-slate-700 dark:text-slate-200">Fill blank email / phone / owner</b> from the same client's other records. Off by default; duplicates are never filled.</span></label>
                 {analysis.bestEffort && <p className="text-[11px] text-amber-600 flex items-center gap-1"><AlertTriangle className="w-3.5 h-3.5" /> PDF text is read on a best-effort basis — please check the columns.</p>}
               </div>
@@ -430,10 +432,10 @@ export default function SmartImportWizard({ onClose, onDone, minimized: propMini
                           <td className="px-3 py-2 font-semibold text-slate-800 dark:text-slate-100">{c.header}</td>
                           <td className="px-3 py-2 text-slate-500 dark:text-slate-400 max-w-[260px] truncate">{c.sample.slice(0, 3).join(' · ')}</td>
                           <td className="px-3 py-2">
-                            <select className={`${inputCls} w-full ${f ? '' : 'text-slate-400'}`} value={f} onChange={e => { const v = e.target.value; setMapping(m => { const n = { ...m }; Object.keys(n).forEach(k => { if (v && n[k] === v) delete n[k]; }); if (v) n[c.index] = v; else delete n[c.index]; return n; }); }}>
+                            <AppSelect className={`${inputCls} w-full ${f ? '' : 'text-slate-400'}`} value={f} onChange={e => { const v = e.target.value; setMapping(m => { const n = { ...m }; Object.keys(n).forEach(k => { if (v && n[k] === v) delete n[k]; }); if (v) n[c.index] = v; else delete n[c.index]; return n; }); }}>
                               <option value="">— ignore this column —</option>
                               {session.fields.map(fl => <option key={fl.key} value={fl.key}>{fl.label}</option>)}
-                            </select>
+                            </AppSelect>
                           </td>
                           <td className="px-3 py-2">
                             {f && c.field === f ? (

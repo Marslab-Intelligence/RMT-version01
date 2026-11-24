@@ -57,7 +57,11 @@ export default function GlassSelect({
     return normalizedOptions.find((opt) => String(opt.value) === String(value));
   }, [normalizedOptions, value]);
 
-  const displayLabel = selectedOption ? selectedOption.label : placeholder;
+  const displayLabel = selectedOption
+    ? selectedOption.label
+    : (placeholder && placeholder !== 'Select option...' && placeholder !== 'Select...')
+    ? placeholder
+    : (normalizedOptions[0]?.label || placeholder || 'Select...');
 
   // Auto-searchable if more than 7 options
   const isSearchable = searchable !== undefined ? searchable : normalizedOptions.length > 7;
@@ -196,8 +200,23 @@ export default function GlassSelect({
     lg: 'py-2.5 px-4 text-sm rounded-xl gap-2',
   };
 
+  const hasFullWidth = /\bw-full\b/.test(className);
+  const containerLayout = className
+    .split(/\s+/)
+    .filter((c) => /^(w-|max-w-|min-w-|flex-1|grow|shrink)/.test(c))
+    .join(' ');
+
   return (
-    <div className={`relative ${className.includes('w-full') ? 'w-full block' : 'inline-block'}`} id={id}>
+    <div
+      className={`relative ${
+        hasFullWidth
+          ? 'w-full block'
+          : containerLayout
+          ? `${containerLayout} inline-block`
+          : 'inline-block'
+      }`}
+      id={id}
+    >
       {/* Hidden input for HTML form validation */}
       {name && (
         <input
@@ -216,13 +235,13 @@ export default function GlassSelect({
         onClick={handleToggle}
         onKeyDown={handleKeyDown}
         className={`dropdown-btn-glass !flex !flex-row items-center justify-between flex-nowrap whitespace-nowrap ${sizeStyles[size] || sizeStyles.md} ${
-          isOpen ? 'ring-2 ring-purple-500/60 border-purple-400/50 dark:border-purple-400/60 !bg-white/80 dark:!bg-purple-950/40' : ''
+          isOpen ? 'ring-2 ring-brand-500/60 border-brand-400/50 dark:border-brand-400/60 !bg-white/80 dark:!bg-surface-850' : ''
         } ${disabled ? 'opacity-50 cursor-not-allowed' : ''} ${className}`}
-        style={{ width: className.includes('w-full') ? '100%' : undefined }}
+        style={{ width: hasFullWidth || containerLayout ? '100%' : undefined }}
       >
         <div className="flex items-center gap-1.5 min-w-0 overflow-hidden text-left flex-1">
           {LeadingIcon && (
-            <LeadingIcon className="w-3.5 h-3.5 flex-shrink-0 text-slate-500 dark:text-purple-300" />
+            <LeadingIcon className="w-3.5 h-3.5 flex-shrink-0 text-slate-500 dark:text-brand-300" />
           )}
           <span className={`truncate font-semibold ${(!selectedOption || value === '') ? 'text-surface-400 dark:text-surface-500' : 'text-slate-800 dark:text-surface-100'}`}>
             {displayLabel}
@@ -232,7 +251,7 @@ export default function GlassSelect({
         <ChevronDown
           className={`flex-shrink-0 ml-auto transition-transform duration-200 ${
             size === 'xs' ? 'w-2.5 h-2.5' : 'w-3.5 h-3.5'
-          } ${isOpen ? 'rotate-180 text-purple-600 dark:text-purple-400' : 'rotate-0 text-slate-500 dark:text-slate-400'}`}
+          } ${isOpen ? 'rotate-180 text-brand-600 dark:text-brand-400' : 'rotate-0 text-slate-500 dark:text-slate-400'}`}
         />
       </button>
 
@@ -255,8 +274,8 @@ export default function GlassSelect({
           >
             {/* Search Input for Large Option Lists */}
             {isSearchable && (
-              <div className="relative p-1 mb-1 border-b border-black/5 dark:border-purple-500/20">
-                <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-purple-400" />
+              <div className="relative p-1 mb-1 border-b border-black/5 dark:border-white/10">
+                <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-brand-400" />
                 <input
                   ref={searchInputRef}
                   type="text"
@@ -267,7 +286,7 @@ export default function GlassSelect({
                     setHighlightIndex(0);
                   }}
                   onKeyDown={handleKeyDown}
-                  className="w-full pl-8 pr-7 py-1.5 text-xs rounded-xl bg-black/[0.04] dark:bg-purple-950/40 border border-black/5 dark:border-purple-500/20 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-1.5 focus:ring-purple-500 transition-all"
+                  className="w-full pl-8 pr-7 py-1.5 text-xs rounded-xl bg-black/[0.04] dark:bg-surface-850 border border-black/5 dark:border-white/10 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-1.5 focus:ring-brand-500 transition-all"
                 />
                 {searchTerm && (
                   <button
@@ -293,7 +312,7 @@ export default function GlassSelect({
                     return (
                       <div
                         key={`header-${idx}`}
-                        className="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-purple-400 dark:text-purple-400/80 select-none"
+                        className="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-brand-600 dark:text-brand-400 select-none"
                       >
                         {opt.label}
                       </div>
@@ -312,10 +331,10 @@ export default function GlassSelect({
                       onMouseEnter={() => setHighlightIndex(idx)}
                       className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all duration-150 cursor-pointer text-left ${
                         isSelected
-                          ? 'bg-purple-600/20 text-purple-700 dark:text-purple-300 shadow-xs border border-purple-500/40'
+                          ? 'bg-brand-500/15 text-brand-700 dark:text-brand-300 shadow-xs border border-brand-500/30 font-bold'
                           : isHighlighted
-                          ? 'bg-purple-500/10 dark:bg-purple-900/40 text-purple-900 dark:text-purple-100 border border-purple-500/20'
-                          : 'text-slate-700 dark:text-slate-200 hover:bg-purple-500/10 dark:hover:bg-purple-900/30 border border-transparent'
+                          ? 'bg-brand-500/10 dark:bg-surface-800 text-brand-900 dark:text-surface-100 border border-brand-500/20'
+                          : 'text-slate-700 dark:text-slate-200 hover:bg-brand-500/10 dark:hover:bg-surface-800 border border-transparent'
                       } ${opt.disabled ? 'opacity-40 cursor-not-allowed' : ''}`}
                     >
                       <div className="flex items-center gap-2 min-w-0">
@@ -324,7 +343,7 @@ export default function GlassSelect({
                       </div>
 
                       {isSelected ? (
-                        <Check className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 flex-shrink-0" />
+                        <Check className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400 flex-shrink-0" />
                       ) : opt.badge ? (
                         <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-black/5 dark:bg-white/10 text-slate-500 dark:text-slate-400 font-mono">
                           {opt.badge}

@@ -6,8 +6,9 @@ import toast from 'react-hot-toast';
 import { useAuth } from '../../context/AuthContext';
 import GlassDatePicker from '../../components/GlassDatePicker';
 import StatusBadge from '../../components/common/StatusBadge';
-import { buildDeptColors, STATUS_BADGE, formatDate, daysUntil, relativeDays } from '../../components/infra/infraColors';
+import { buildDeptColors, STATUS_BADGE, formatDate, daysUntil } from '../../components/infra/infraColors';
 import ViewState from '../../components/common/ViewState';
+import { getDaysLeftColor } from '../../utils/formatters';
 
 const STATUS_ORDER = { yet_to_renew: 0, renewed: 1, cancelled: 2 };
 const ROW_H = 44;
@@ -448,11 +449,16 @@ export default function InfraRenewals() {
         </td>
         <td className="px-2 py-1.5 whitespace-nowrap">
           <p className="text-black dark:text-white text-[11px]">{formatDate(r.renewal_date)}</p>
-          {r.status === 'yet_to_renew' && Number.isFinite(d) && <p className={`text-[9px] font-bold ${d < 0 ? 'text-rose-600' : d <= 14 ? 'text-amber-600 dark:text-amber-400' : 'text-surface-400'}`}>{relativeDays(d)}</p>}
+          {/* the same second line as the main renewals table */}
+          {Number.isFinite(d) && <p className={`text-[10px] mt-0.5 whitespace-nowrap ${getDaysLeftColor(d)}`}>{d < 0 ? 'Expired' : d === 0 ? 'Due Today' : `${d}d left`}</p>}
         </td>
         <td className="px-2 py-1.5 text-center tabular-nums text-black dark:text-white">{r.quantity ?? '-'}</td>
         <td className="px-2 py-1.5"><p className="text-black dark:text-white font-medium truncate" title={r.service}>{r.service}</p></td>
-        <td className="px-2 py-1.5"><p className="text-surface-700 dark:text-surface-300 truncate" title={r.vendor || '-'}>{r.vendor || '-'}</p></td>
+        <td className="px-2 py-1.5 overflow-hidden" title={r.vendor || '-'}>
+          {r.vendor
+            ? <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 truncate max-w-full">{r.vendor}</span>
+            : <span className="text-surface-400 dark:text-surface-600">-</span>}
+        </td>
         <td className="px-2 py-1.5"><StatusBadge status={badge.status} label={badge.label} size="xs" /></td>
       </tr>
     );

@@ -10,6 +10,8 @@ import {
 import toast from 'react-hot-toast';
 import ZohoQuotePaper from './ZohoQuotePaper';
 import ServiceCombobox from './ServiceCombobox';
+import GlassDatePicker from '../GlassDatePicker';
+import AppSelect from '../AppSelect';
 import { useAuth } from '../../context/AuthContext';
 
 function numberToIndianWords(num) {
@@ -935,16 +937,15 @@ export default function ZohoNewQuoteModal({
                       Dispatching Branch
                     </label>
                     <div className="relative">
-                      <MapPin className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                      <select
+                      <AppSelect
                         value={branch}
                         onChange={(e) => setBranch(e.target.value)}
-                        className="w-full pl-9 pr-3 py-2 border border-slate-300 dark:border-surface-700 rounded-xl bg-white dark:bg-surface-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-600 text-xs"
+                        className="w-full"
                       >
                         <option value="Head Office">Head Office (Chennai HQ)</option>
                         <option value="Chennai Hub">Chennai Tech Hub</option>
                         <option value="Bangalore Operations">Bangalore Operations</option>
-                      </select>
+                      </AppSelect>
                     </div>
                   </div>
                 </div>
@@ -1038,11 +1039,11 @@ export default function ZohoNewQuoteModal({
                     <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                       Quote Date <span className="text-brand-600 font-bold">*</span>
                     </label>
-                    <input
-                      type="date"
+                    <GlassDatePicker
+                      className="w-full"
+                      outputFormat="YYYY-MM-DD"
                       value={quoteDate}
-                      onChange={(e) => setQuoteDate(e.target.value)}
-                      className="w-full px-3 py-2 border border-slate-300 dark:border-surface-700 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-600 bg-white dark:bg-surface-800 dark:text-white font-mono"
+                      onChange={(e, val) => setQuoteDate(val !== undefined ? val : e.target.value)}
                     />
                   </div>
 
@@ -1069,11 +1070,11 @@ export default function ZohoNewQuoteModal({
                         ))}
                       </div>
                     </div>
-                    <input
-                      type="date"
+                    <GlassDatePicker
+                      className="w-full"
+                      outputFormat="YYYY-MM-DD"
                       value={expiryDate}
-                      onChange={(e) => setExpiryDate(e.target.value)}
-                      className="w-full px-3 py-2 border border-slate-300 dark:border-surface-700 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-600 bg-white dark:bg-surface-800 dark:text-white font-mono"
+                      onChange={(e, val) => setExpiryDate(val !== undefined ? val : e.target.value)}
                     />
                   </div>
 
@@ -1095,15 +1096,15 @@ export default function ZohoNewQuoteModal({
                       </button>
                     </div>
                     <div className="relative">
-                      <select
+                      <AppSelect
                         value={salesperson}
                         onChange={(e) => setSalesperson(e.target.value)}
-                        className="w-full px-3 py-2 border border-slate-300 dark:border-surface-700 rounded-xl bg-white dark:bg-surface-800 dark:text-white text-xs focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-600"
+                        className="w-full"
                       >
                         {salesUsers.map(name => (
                           <option key={name} value={name}>{name}</option>
                         ))}
-                      </select>
+                      </AppSelect>
                     </div>
                   </div>
                 </div>
@@ -1229,17 +1230,18 @@ export default function ZohoNewQuoteModal({
 
                           {/* Category */}
                           <td className="py-3 px-3 align-top pt-3">
-                            <select
+                            <AppSelect
                               value={row.category}
                               onChange={(e) => updateItem(idx, 'category', e.target.value)}
-                              className="w-full px-2.5 py-1.5 border border-slate-200 dark:border-surface-700 rounded-lg bg-white dark:bg-surface-800 dark:text-white text-xs focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-600 font-medium"
+                              className="w-full font-medium"
+                              size="xs"
                             >
                               <option value="Software">Software</option>
                               <option value="Cloud Service">Cloud Service</option>
                               <option value="Security">Security</option>
                               <option value="Hardware">Hardware</option>
                               <option value="Support">Support</option>
-                            </select>
+                            </AppSelect>
                           </td>
 
                           {/* Quantity */}
@@ -1277,29 +1279,30 @@ export default function ZohoNewQuoteModal({
                                 onChange={(e) => updateItem(idx, 'discount', e.target.value)}
                                 className="w-16 px-1.5 py-1.5 text-right font-mono text-xs focus:outline-none bg-white dark:bg-surface-800 dark:text-white"
                               />
-                              <select
-                                value={row.discountType}
-                                onChange={(e) => updateItem(idx, 'discountType', e.target.value)}
-                                className="px-1 py-1.5 bg-slate-100 dark:bg-surface-700 text-xs text-slate-700 dark:text-surface-300 font-bold border-l border-slate-200 dark:border-surface-600 focus:outline-none"
+                              <button
+                                type="button"
+                                onClick={() => updateItem(idx, 'discountType', row.discountType === '%' ? 'flat' : '%')}
+                                className="px-2 py-1 text-xs font-bold bg-slate-100 hover:bg-slate-200 dark:bg-surface-700 dark:hover:bg-surface-600 text-slate-700 dark:text-surface-300 border-l border-slate-200 dark:border-surface-600 transition-colors"
+                                title="Toggle discount type (% or ₹)"
                               >
-                                <option value="%">%</option>
-                                <option value="₹">₹</option>
-                              </select>
+                                {row.discountType === '%' ? '%' : '₹'}
+                              </button>
                             </div>
                           </td>
 
                           {/* Tax */}
                           <td className="py-3 px-3 align-top pt-3">
-                            <select
+                            <AppSelect
                               value={row.taxPercent}
                               onChange={(e) => updateItem(idx, 'taxPercent', parseFloat(e.target.value) || 0)}
-                              className="w-full px-2 py-1.5 border border-slate-200 dark:border-surface-700 rounded-lg bg-white dark:bg-surface-800 dark:text-white text-xs focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-600"
+                              className="w-full"
+                              size="xs"
                             >
                               <option value={18}>18% [GST 18%]</option>
                               <option value={12}>12% [GST 12%]</option>
                               <option value={5}>5% [GST 5%]</option>
                               <option value={0}>0% [Exempt / SEZ]</option>
-                            </select>
+                            </AppSelect>
                           </td>
 
                           {/* Amount */}
@@ -1490,16 +1493,17 @@ export default function ZohoNewQuoteModal({
                   </div>
 
                   <div className="flex items-center justify-between gap-3">
-                    <select
+                    <AppSelect
                       value={tdsTaxRate}
                       onChange={(e) => setTdsTaxRate(parseFloat(e.target.value) || 0)}
-                      className="flex-1 px-2.5 py-1.5 border border-slate-200 dark:border-surface-700 rounded-lg bg-white dark:bg-surface-850 dark:text-white text-xs"
+                      className="flex-1"
+                      size="sm"
                     >
                       <option value={0}>No Withholding (0%)</option>
                       <option value={2}>Sec 194C - 2% (Tech Services)</option>
                       <option value={5}>Sec 194I - 5% (Rent)</option>
                       <option value={10}>Sec 194J - 10% (Professional)</option>
-                    </select>
+                    </AppSelect>
                     <span className="font-mono font-bold text-slate-700 dark:text-surface-300 text-xs">
                       {tdsTcsType === 'tds' ? '-' : '+'} ₹{calculations.tdsAmount.toFixed(2)}
                     </span>

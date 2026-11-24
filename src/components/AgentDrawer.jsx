@@ -617,6 +617,8 @@ export default function AgentDrawer() {
         </button>
       )}
 
+      {open && <div className={`ask-scrim ${closing ? 'is-closing' : ''}`} onClick={hide} aria-hidden="true" />}
+
       {open && (
         <section ref={winRef} className={`ask-window ${closing ? 'is-closing' : ''}`} role="dialog" aria-label="Remi renewal agent">
           <header className="ask-head">
@@ -636,34 +638,35 @@ export default function AgentDrawer() {
             </div>
           )}
 
-          {!dismissProactive && proactiveAlerts.length > 0 && (
-            <div className="mx-3 mt-2 mb-1 p-2.5 rounded-xl bg-purple-950/40 border border-purple-500/30 flex items-center justify-between text-xs text-purple-200 shadow-sm animate-fade-in">
-              <div className="flex items-center gap-2 min-w-0 pr-2">
-                <Sparkles className="w-4 h-4 text-purple-400 shrink-0" />
-                <span className="text-[11px] leading-snug truncate">
-                  <b>{proactiveAlerts[0].clientName}</b> ({proactiveAlerts[0].uniqueId}) due in{' '}
-                  <span className="text-amber-300 font-bold">{proactiveAlerts[0].daysLeft}d</span> without quote.
-                </span>
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => send(`build quote for ${proactiveAlerts[0].uniqueId}`)}
-                  className="px-2 py-1 rounded-md bg-purple-600 hover:bg-purple-500 text-white font-medium text-[10px] transition cursor-pointer"
-                >
-                  Auto-Draft
+          {!dismissProactive && proactiveAlerts.length > 0 && (() => {
+            const a = proactiveAlerts[0];
+            const d = Number(a.daysLeft);
+            const tone = d < 0 ? 'is-over' : d <= 7 ? 'is-soon' : '';
+            const due = d < 0 ? `Overdue ${Math.abs(d)}d` : d === 0 ? 'Due today' : d === 1 ? 'Due tomorrow' : `Due in ${d}d`;
+            const more = proactiveAlerts.length - 1;
+            return (
+              <div className={`ask-nudge ${tone}`} role="status">
+                <span className="ask-nudge-icon" aria-hidden="true"><Sparkles /></span>
+                <div className="ask-nudge-text">
+                  <p className="ask-nudge-title" title={`${a.clientName} (${a.uniqueId})`}>
+                    {a.clientName}<span className="ask-nudge-id">{a.uniqueId}</span>
+                  </p>
+                  <p className="ask-nudge-meta">
+                    <span className="ask-nudge-due">{due}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>No quote yet</span>
+                    {more > 0 && <><span aria-hidden="true">·</span><span>+{more} more</span></>}
+                  </p>
+                </div>
+                <button type="button" className="ask-nudge-go" onClick={() => send(`build quote for ${a.uniqueId}`)}>
+                  Draft quote
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setDismissProactive(true)}
-                  className="px-1.5 py-1 text-zinc-400 hover:text-white text-[10px] cursor-pointer"
-                  title="Dismiss alert"
-                >
-                  ✕
+                <button type="button" className="ask-nudge-x" onClick={() => setDismissProactive(true)} aria-label="Dismiss alert" title="Dismiss">
+                  <X />
                 </button>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           <div className="ask-body">
             <div ref={threadRef} className="ask-thread" onPointerOver={onThreadOver} onPointerOut={onThreadOut} onKeyDown={onThreadKey}

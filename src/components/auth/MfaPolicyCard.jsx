@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
 import { ShieldCheck, Loader2 } from 'lucide-react';
 import AppSelect from '../AppSelect';
+import GlassDatePicker from '../GlassDatePicker';
 
 const ROLE_LABELS = { super_admin: 'Super Admin', dept_admin: 'Dept Admin', ceo: 'CEO', user: 'Team User', infra_manager: 'Infra Manager' };
 
@@ -63,7 +64,7 @@ export default function MfaPolicyCard({ token }) {
         <div>
           <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">Grace period ends (optional)</label>
           <div className="flex gap-2">
-            <input type="date" value={graceDate} onChange={(e) => setPolicy((p) => ({ ...p, graceUntil: e.target.value ? new Date(e.target.value + 'T23:59:59').toISOString() : null }))} className="input-field text-xs flex-1" />
+            <GlassDatePicker className="flex-1" size="sm" outputFormat="YYYY-MM-DD" value={graceDate} onChange={(e, val) => { const v = val !== undefined ? val : e.target.value; setPolicy((p) => ({ ...p, graceUntil: v ? new Date(v + 'T23:59:59').toISOString() : null })); }} />
             {graceDate && <button type="button" onClick={() => setPolicy((p) => ({ ...p, graceUntil: null }))} className="text-xs text-slate-500 hover:underline cursor-pointer">Clear</button>}
           </div>
           <p className="text-[11px] text-slate-500 mt-1">Until this date, people who have not set it up yet can still sign in.</p>

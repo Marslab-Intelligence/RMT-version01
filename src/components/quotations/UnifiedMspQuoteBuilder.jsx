@@ -10,6 +10,7 @@ import {
 import toast from 'react-hot-toast';
 import AppSelect from '../AppSelect';
 import GlassSelect from '../GlassSelect';
+import GlassDatePicker from '../GlassDatePicker';
 import { formatCurrency, formatDate } from '../../utils/formatters';
 import ZohoQuotePaper from './ZohoQuotePaper';
 import ServiceCombobox from './ServiceCombobox';
@@ -1091,10 +1092,10 @@ export default function UnifiedMspQuoteBuilder({
           <div className="flex items-center gap-1.5 bg-surface-50 dark:bg-surface-900 px-2.5 py-1 rounded-xl border border-surface-200 dark:border-surface-700 text-xs">
             <Palette className="w-3.5 h-3.5 text-brand-600 dark:text-purple-400" />
             <span className="text-[11px] font-bold text-surface-600 dark:text-surface-400">Template:</span>
-            <select
+            <AppSelect
               value={selectedTemplateKey}
               onChange={(e) => setSelectedTemplateKey(e.target.value)}
-              className="bg-transparent text-xs font-bold text-surface-900 dark:text-white focus:outline-none cursor-pointer pr-1"
+              size="xs"
             >
               <option value="executive_msp">Executive MSP Modern (Default)</option>
               <option value="zoho_classic">Zoho Books Classic Estimate</option>
@@ -1104,7 +1105,7 @@ export default function UnifiedMspQuoteBuilder({
                   {t.name} (Custom Uploaded)
                 </option>
               ))}
-            </select>
+            </AppSelect>
             <button
               type="button"
               onClick={() => setShowTemplateModal(true)}
@@ -1373,11 +1374,11 @@ export default function UnifiedMspQuoteBuilder({
                 <label className="block text-[11px] font-bold text-surface-700 dark:text-surface-300 mb-1">
                   Quote Date *
                 </label>
-                <input
-                  type="date"
+                <GlassDatePicker
+                  className="w-full"
+                  outputFormat="YYYY-MM-DD"
                   value={quoteDate}
-                  onChange={(e) => setQuoteDate(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-surface-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-brand-500"
+                  onChange={(e, val) => setQuoteDate(val !== undefined ? val : e.target.value)}
                 />
               </div>
 
@@ -1385,15 +1386,15 @@ export default function UnifiedMspQuoteBuilder({
                 <label className="block text-[11px] font-bold text-surface-700 dark:text-surface-300 mb-1">
                   Branch / Source of Supply
                 </label>
-                <select
+                <AppSelect
                   value={branch}
                   onChange={(e) => setBranch(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-surface-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-brand-500 cursor-pointer"
+                  className="w-full"
                 >
                   {INDIAN_BRANCHES.map(b => (
                     <option key={b.value} value={b.value}>{b.label}</option>
                   ))}
-                </select>
+                </AppSelect>
               </div>
             </div>
 
@@ -1403,10 +1404,10 @@ export default function UnifiedMspQuoteBuilder({
                 <label className="block text-[11px] font-bold text-surface-700 dark:text-surface-300 mb-1">
                   Assigned Salesperson
                 </label>
-                <select
+                <AppSelect
                   value={salesperson}
                   onChange={(e) => setSalesperson(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-surface-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-brand-500 cursor-pointer"
+                  className="w-full"
                 >
                   <option value={user?.fullName || user?.username || 'Current User'}>
                     {user?.fullName || user?.username || 'Current User'} (Me)
@@ -1414,7 +1415,7 @@ export default function UnifiedMspQuoteBuilder({
                   {teamMembersList.filter(m => m.name !== user?.fullName).map(m => (
                     <option key={m.id || m.name} value={m.name}>{m.name}</option>
                   ))}
-                </select>
+                </AppSelect>
               </div>
 
               <div>
@@ -1450,31 +1451,31 @@ export default function UnifiedMspQuoteBuilder({
                 <label className="block text-[11px] font-bold text-surface-700 dark:text-surface-300 mb-1">
                   Payment Terms
                 </label>
-                <select
+                <AppSelect
                   value={paymentTerms}
                   onChange={(e) => setPaymentTerms(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-surface-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-brand-500 cursor-pointer"
+                  className="w-full"
                 >
                   <option value="100% Advance against Proforma Invoice / PO">100% Advance against PI/PO</option>
                   <option value="Net 15 Days from Invoice Date">Net 15 Days</option>
                   <option value="Net 30 Days from Invoice Date">Net 30 Days</option>
                   <option value="50% Advance, 50% Post-Provisioning">50% Advance / 50% Post</option>
-                </select>
+                </AppSelect>
               </div>
 
               <div>
                 <label className="block text-[11px] font-bold text-surface-700 dark:text-surface-300 mb-1">
                   Provisioning SLA
                 </label>
-                <select
+                <AppSelect
                   value={deliveryTimeline}
                   onChange={(e) => setDeliveryTimeline(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-surface-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-brand-500 cursor-pointer"
+                  className="w-full"
                 >
                   <option value="Within 24 to 48 Hours upon PO Receipt">Within 24-48 Hours</option>
                   <option value="Immediate Electronic License Provisioning (Same Day)">Immediate Electronic (Same Day)</option>
                   <option value="3 to 5 Business Days for Deployment & Setup">3-5 Business Days</option>
-                </select>
+                </AppSelect>
               </div>
 
               <div>
@@ -1494,16 +1495,16 @@ export default function UnifiedMspQuoteBuilder({
                 <label className="block text-[11px] font-bold text-surface-700 dark:text-surface-300 mb-1">
                   Applicable GST Rate &amp; Treatment
                 </label>
-                <select
+                <AppSelect
                   value={taxPercent}
                   onChange={(e) => setTaxPercent(parseFloat(e.target.value))}
-                  className="w-full px-3 py-2 text-xs rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-surface-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-brand-500 cursor-pointer font-bold"
+                  className="w-full font-bold"
                 >
                   <option value={18}>18% ({isInterState ? 'IGST 18%' : 'CGST 9% + SGST 9%'})</option>
                   <option value={12}>12% ({isInterState ? 'IGST 12%' : 'CGST 6% + SGST 6%'})</option>
                   <option value={5}>5% ({isInterState ? 'IGST 5%' : 'CGST 2.5% + SGST 2.5%'})</option>
                   <option value={0}>0% (SEZ / Zero-Rated Supply)</option>
-                </select>
+                </AppSelect>
               </div>
             </div>
 
@@ -1669,15 +1670,16 @@ export default function UnifiedMspQuoteBuilder({
                         />
                       </td>
                       <td className="py-3 px-3">
-                        <select
+                        <AppSelect
                           value={item.category}
                           onChange={(e) => handleItemChange(item.id, 'category', e.target.value)}
-                          className="w-full px-2 py-1.5 text-xs rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-surface-800 dark:text-surface-200 focus:outline-none cursor-pointer"
+                          className="w-full"
+                          size="xs"
                         >
                           {ITEM_CATEGORIES.map(c => (
                             <option key={c} value={c}>{c}</option>
                           ))}
-                        </select>
+                        </AppSelect>
                       </td>
                       <td className="py-3 px-3">
                         <input
@@ -1727,16 +1729,16 @@ export default function UnifiedMspQuoteBuilder({
                         </div>
                       </td>
                       <td className="py-3 px-3 text-center">
-                        <select
+                        <AppSelect
                           value={item.taxPercent}
                           onChange={(e) => handleItemChange(item.id, 'taxPercent', parseFloat(e.target.value))}
-                          className="px-1.5 py-1 text-[11px] font-bold rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-surface-900 dark:text-white cursor-pointer"
+                          size="xs"
                         >
                           <option value={18}>18%</option>
                           <option value={12}>12%</option>
                           <option value={5}>5%</option>
                           <option value={0}>0%</option>
-                        </select>
+                        </AppSelect>
                       </td>
                       <td className="py-3 px-3 text-right font-mono font-bold text-surface-900 dark:text-white text-sm">
                         {formatCurrency(item.totalPrice)}
@@ -1921,10 +1923,10 @@ export default function UnifiedMspQuoteBuilder({
                     </label>
                   </div>
                   {tdsTcsType !== 'none' && (
-                    <select
+                    <AppSelect
                       value={tdsTcsRate}
                       onChange={(e) => setTdsTcsRate(parseFloat(e.target.value))}
-                      className="px-2 py-1 text-xs rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700"
+                      size="xs"
                     >
                       {tdsTcsType === 'tds' ? (
                         <>
@@ -1938,7 +1940,7 @@ export default function UnifiedMspQuoteBuilder({
                           <option value={1}>1%</option>
                         </>
                       )}
-                    </select>
+                    </AppSelect>
                   )}
                 </div>
 
@@ -2473,15 +2475,15 @@ export default function UnifiedMspQuoteBuilder({
                     </div>
                     <div>
                       <label className="block font-bold text-surface-700 dark:text-surface-300 mb-1">Enterprise Type</label>
-                      <select
+                      <AppSelect
                         value={branding.msme_type || 'Micro'}
                         onChange={(e) => setBranding(prev => ({ ...prev, msme_type: e.target.value }))}
-                        className="w-full px-3 py-2 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-xs"
+                        className="w-full"
                       >
                         <option value="Micro">Micro Enterprise</option>
                         <option value="Small">Small Enterprise</option>
                         <option value="Medium">Medium Enterprise</option>
-                      </select>
+                      </AppSelect>
                     </div>
                   </div>
                 )}
@@ -2562,15 +2564,15 @@ export default function UnifiedMspQuoteBuilder({
                 <label className="block font-bold text-surface-700 dark:text-surface-300 mb-1">
                   Placement Area
                 </label>
-                <select
+                <AppSelect
                   value={newCustomField.placement}
                   onChange={(e) => setNewCustomField(prev => ({ ...prev, placement: e.target.value }))}
-                  className="w-full px-3 py-2 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700"
+                  className="w-full"
                 >
                   <option value="header">Header &amp; Client Coordinates</option>
                   <option value="scope">Scope &amp; Line Items Section</option>
                   <option value="terms">Terms &amp; Settlement Area</option>
-                </select>
+                </AppSelect>
               </div>
             </div>
 
