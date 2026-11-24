@@ -17,31 +17,34 @@ import { LayoutGrid, Sparkles, Layers, Sliders } from 'lucide-react';
 export default function Dashboard() {
   const { user, token, getValidToken, loading: authLoading } = useAuth();
   const [customConfig, setCustomConfig] = useState(null);
-  const [loadingConfig, setLoadingConfig] = useState(true);
-  const [viewMode, setViewMode] = useState('standard'); // 'standard' (Role Standard View) | 'custom'
+  const [loadingConfig, setLoadingConfig] = useState(false);
+  const [viewMode, setViewMode] = useState(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      return params.get('view') === 'custom' ? 'custom' : 'standard';
+    } catch {
+      return 'standard';
+    }
+  });
 
   useEffect(() => {
     let isMounted = true;
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 4000);
+
     const loadConfig = async () => {
-      if (!token) {
-        if (isMounted) setLoadingConfig(false);
-        return;
-      }
+      if (!token) return;
       try {
+        setLoadingConfig(true);
         const activeToken = (getValidToken ? await getValidToken() : null) || token;
         const r = await fetch('/api/dashboard/custom-config', {
           headers: { Authorization: `Bearer ${activeToken}` },
+          signal: controller.signal,
         });
         if (r.ok) {
           const data = await r.json();
           if (isMounted && data?.config) {
             setCustomConfig(data.config);
-            // Role Standard View is always the default view.
-            // Only switch to custom view if explicitly requested in URL query (e.g. ?view=custom)
-            const params = new URLSearchParams(window.location.search);
-            if (params.get('view') === 'custom') {
-              setViewMode('custom');
-            }
           }
         }
       } catch {
@@ -55,10 +58,12 @@ export default function Dashboard() {
 
     return () => {
       isMounted = false;
+      clearTimeout(timeoutId);
+      controller.abort();
     };
-  }, [token, getValidToken]);
+  }, [token]);
 
-  if (authLoading || loadingConfig) {
+  if (authLoading) {
     return (
       <div className="min-h-[60vh] w-full flex items-center justify-center">
         <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-brand-500" />
@@ -130,10 +135,16 @@ export default function Dashboard() {
 
       {/* ── ACTIVE VIEW RENDER ─────────────────────────────────────────────── */}
       {viewMode === 'custom' ? (
-        <CustomDashboardView
-          customConfig={customConfig}
-          onSwitchToStandard={() => setViewMode('standard')}
-        />
+        loadingConfig && !customConfig ? (
+          <div className="min-h-[50vh] w-full flex items-center justify-center">
+            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-500" />
+          </div>
+        ) : (
+          <CustomDashboardView
+            customConfig={customConfig}
+            onSwitchToStandard={() => setViewMode('standard')}
+          />
+        )
       ) : user.role === 'super_admin' ? (
         <SuperAdminDashboard />
       ) : user.role === 'dept_admin' ? (

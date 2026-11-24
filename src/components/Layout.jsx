@@ -38,12 +38,9 @@ import {
   Building2,
   MessageSquare,
   Radar,
-  Settings2,
-  ListChecks,
   Plug,
   Coins,
-  MessagesSquare,
-  ShieldCheck
+  MessagesSquare
 } from 'lucide-react';
 
 const getRoleLabel = (role) => {
@@ -546,7 +543,7 @@ export default function Layout({ children }) {
             { name: 'Quotations', path: '/quotations', icon: FileSpreadsheet },
             { name: 'Vendor Pricing', path: '/pricing', icon: Tag },
             { name: 'Renewal Intelligence', path: '/intelligence', icon: Radar },
-            { name: 'Ask RMT', path: '/ask', icon: MessagesSquare },
+            { name: 'Remi', path: '/ask', icon: MessagesSquare },
           ],
         },
         {
@@ -555,9 +552,6 @@ export default function Layout({ children }) {
             { name: 'Subscriptions & Billing', path: '/billing', icon: CreditCard },
             { name: 'Users & Access', path: '/admin/users', icon: Users },
             { name: 'Departments', path: '/admin/departments', icon: Building2 },
-            { name: 'Setup Guide', path: '/onboarding', icon: ListChecks },
-            { name: 'Business Setup', path: '/setup', icon: Settings2 },
-            { name: 'Enterprise Sign-in', path: '/sso', icon: ShieldCheck },
             { name: 'Audit & Compliance', path: '/activity-logs', icon: History },
             { name: 'Recovery Center', path: '/trash', icon: Trash2 },
           ],
@@ -594,7 +588,7 @@ export default function Layout({ children }) {
             { name: 'Quotations', path: '/quotations', icon: FileSpreadsheet },
             { name: 'Vendor Pricing', path: '/pricing', icon: Tag },
             { name: 'Renewal Intelligence', path: '/intelligence', icon: Radar },
-            { name: 'Ask RMT', path: '/ask', icon: MessagesSquare },
+            { name: 'Remi', path: '/ask', icon: MessagesSquare },
           ],
         },
         {
@@ -629,7 +623,7 @@ export default function Layout({ children }) {
           { name: 'Quotations', path: '/quotations', icon: FileSpreadsheet },
           { name: 'Vendor Pricing', path: '/pricing', icon: Tag },
           { name: 'Renewal Intelligence', path: '/intelligence', icon: Radar },
-          { name: 'Ask RMT', path: '/ask', icon: MessagesSquare },
+          { name: 'Remi', path: '/ask', icon: MessagesSquare },
         ],
       },
       {
@@ -779,7 +773,7 @@ export default function Layout({ children }) {
           id="expiry-widget"
           style={{
             position: 'fixed',
-            bottom: '24px',
+            bottom: '96px',
             right: '24px',
             zIndex: 200,
             display: 'flex',

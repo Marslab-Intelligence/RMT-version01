@@ -5,7 +5,7 @@
  * move a piece instead of replacing it when the role changes. Figures in panels are illustrative shapes, not data.
  */
 export const NAV = {
-  home: 'Dashboard', renewals: 'Renewals', clients: 'Clients', quotations: 'Quotations', intel: 'Renewal Intelligence', ask: 'Ask RMT',
+  home: 'Dashboard', renewals: 'Renewals', clients: 'Clients', quotations: 'Quotations', intel: 'Renewal Intelligence', ask: 'Remi',
   users: 'Users & Access', billing: 'Billing', audit: 'Audit & Compliance', analytics: 'Analytics', team: 'Team Management',
   insights: 'Department Insights', finance: 'Financial Intelligence', email: 'Email Center', visits: 'Field Visits', alerts: 'Notifications',
   brief: 'Executive Brief', quarter: 'Quarter Review', performance: 'Company Performance', departments: 'Departments',

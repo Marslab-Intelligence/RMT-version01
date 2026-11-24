@@ -7,6 +7,7 @@ import GlassSelect from './GlassSelect';
 import { useDomain } from '../context/DomainContext';
 import CustomDetails, { saveDomainDetails, useDomainDetails } from './domain/CustomDetails';
 import GlassDatePicker from './GlassDatePicker';
+import ClientAutocomplete from './ClientAutocomplete';
 
 const SUB_SERVICES = {};
 
@@ -118,6 +119,43 @@ export default function RenewalForm({
     entity: editData?.entity || '',
     reason: ''
   });
+
+  const [selectedClientProfile, setSelectedClientProfile] = useState(null);
+
+  const handleSelectClient = (client) => {
+    setSelectedClientProfile(client);
+    if (!client) return;
+
+    if (client.is_manual) {
+      setFormData(prev => ({ ...prev, client_name: client.client_name }));
+      return;
+    }
+
+    setFormData(prev => ({
+      ...prev,
+      client_name: client.client_name || prev.client_name,
+      client_email: client.client_email || prev.client_email,
+      sales_email: client.sales_email || prev.sales_email,
+      contact_number: client.contact_number || prev.contact_number,
+      contact_person: client.contact_person || prev.contact_person,
+      client_address: client.client_address || prev.client_address,
+      owner: client.owner || prev.owner,
+      plan_period: client.plan_period || prev.plan_period || 'yearly_plan',
+      // Auto-suggest department and service category if not yet selected
+      department_id: (!prev.department_id && client.department_id) ? String(client.department_id) : prev.department_id,
+      category_id: (!prev.category_id && client.category_id) ? String(client.category_id) : prev.category_id,
+      service: (!prev.service && client.service) ? client.service : prev.service,
+    }));
+
+    if (client.service && !selectedMainService) {
+      setSelectedMainService(client.service);
+    }
+
+    toast.success(`Loaded details for ${client.client_name}`, {
+      icon: '✨',
+      duration: 3000,
+    });
+  };
 
   // Fetch departments list
   useEffect(() => {
@@ -518,9 +556,22 @@ export default function RenewalForm({
                 />
               </div>
 
-              <div>
-                <label className="label">{terms.client} Name <span className="text-red-500">*</span></label>
-                <input type="text" name="client_name" required value={formData.client_name} onChange={handleChange} className="input-field" />
+              <div className="md:col-span-2">
+                <label className="label flex items-center justify-between">
+                  <span>{terms.client} Name <span className="text-red-500">*</span></span>
+                  <span className="text-[11px] font-normal text-slate-400">
+                    Search existing to auto-fill or enter manually
+                  </span>
+                </label>
+                <ClientAutocomplete
+                  value={formData.client_name}
+                  onChange={(val) => setFormData(prev => ({ ...prev, client_name: val }))}
+                  onSelectClient={handleSelectClient}
+                  selectedClient={selectedClientProfile}
+                  onClearSelectedClient={() => setSelectedClientProfile(null)}
+                  currentService={formData.service || selectedMainService}
+                  required
+                />
               </div>
 
               <div>

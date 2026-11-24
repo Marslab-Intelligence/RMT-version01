@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Eye, EyeOff, Lock, Mail, Shield, AlertTriangle, CheckCircle2, ArrowLeft, Smartphone, Sun, Moon } from 'lucide-react';
+import React, { useEffect, useState, useRef, useMemo, useCallback } from 'react';
+import { useNavigate, useSearchParams, useLocation } from 'react-router-dom';
+import { Eye, EyeOff, Lock, Mail, User, Shield, AlertTriangle, CheckCircle2, ArrowLeft, Smartphone, Sun, Moon } from 'lucide-react';
 import toast from 'react-hot-toast';
 import SupportRequestModal from '../components/auth/SupportRequestModal';
 import { useAuth } from '../context/AuthContext';
@@ -12,11 +12,14 @@ import '../components/signup/signup.css';
 import '../components/signup/authSwitch.css';
 import AcidSquares from './AcidSquares';
 
-export default function Login({ initialMode = 'signin' }) {
+export default function Login({ initialMode = 'signin', isDemo = false }) {
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
   const navigate = useNavigate();
   const { login } = useAuth();
   const { isDarkMode, toggleTheme } = useTheme();
+
+  const isDemoMode = isDemo || location.pathname.includes('/demo') || searchParams.get('demo') === '1';
 
   // Mode: 'signin' | 'signup'
   const [mode, setMode] = useState(() => {
@@ -63,6 +66,53 @@ export default function Login({ initialMode = 'signin' }) {
   const [ssoProviders, setSsoProviders] = useState([]);
   const [ssoRedeeming, setSsoRedeeming] = useState(false);
   const [ldapProvider, setLdapProvider] = useState(null);
+
+  // Sign-up form state
+  const [signupName, setSignupName] = useState('');
+  const [signupEmail, setSignupEmail] = useState('');
+  const [signupPassword, setSignupPassword] = useState('');
+  const [signupTerms, setSignupTerms] = useState(false);
+  const [signupShowPassword, setSignupShowPassword] = useState(false);
+  const [signupTouched, setSignupTouched] = useState({ name: false, email: false, password: false, terms: false });
+  const [shakingField, setShakingField] = useState(null);
+  const [signupSuccess, setSignupSuccess] = useState(false);
+  const [submittingSignup, setSubmittingSignup] = useState(false);
+
+  const nameInputRef = useRef(null);
+  const signupEmailInputRef = useRef(null);
+  const signupPasswordInputRef = useRef(null);
+  const termsInputRef = useRef(null);
+
+  // Sign-up validations
+  const validSignupName = useMemo(() => signupName.trim().length >= 3, [signupName]);
+  const validSignupEmail = useMemo(() => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(signupEmail.trim()), [signupEmail]);
+  const validSignupPassword = useMemo(() => signupPassword.length >= 8 && /[0-9]/.test(signupPassword) && /[A-Za-z]/.test(signupPassword), [signupPassword]);
+  const validSignupTerms = Boolean(signupTerms);
+
+  const completedSteps = useMemo(() => {
+    let count = 0;
+    if (validSignupName) count++;
+    if (validSignupEmail) count++;
+    if (validSignupPassword) count++;
+    if (validSignupTerms) count++;
+    return count;
+  }, [validSignupName, validSignupEmail, validSignupPassword, validSignupTerms]);
+
+  // Password strength (0 - 4)
+  const passwordStrength = useMemo(() => {
+    if (!signupPassword) return 0;
+    let score = 0;
+    if (signupPassword.length >= 8) score++;
+    if (/[0-9]/.test(signupPassword) && /[A-Za-z]/.test(signupPassword)) score++;
+    if ((/[A-Z]/.test(signupPassword) && /[a-z]/.test(signupPassword)) || /[^A-Za-z0-9]/.test(signupPassword)) score++;
+    if (signupPassword.length >= 12) score++;
+    return score;
+  }, [signupPassword]);
+
+  const passwordStrengthLabel = useMemo(() => {
+    if (!signupPassword) return '';
+    return ['Weak', 'Fair', 'Good', 'Strong', 'Very strong'][passwordStrength] || '';
+  }, [signupPassword, passwordStrength]);
 
   // URL query error handling
   useEffect(() => {
@@ -257,6 +307,72 @@ export default function Login({ initialMode = 'signin' }) {
     } finally {
       setSubmittingFirstLogin(false);
     }
+  };
+
+  const shakeSignupField = useCallback((fieldKey) => {
+    setShakingField(fieldKey);
+    setTimeout(() => setShakingField(null), 520);
+  }, []);
+
+  const handleSignupSubmit = async (e) => {
+    e.preventDefault();
+    if (submittingSignup || signupSuccess) return;
+
+    const missing = [];
+    if (!validSignupName) missing.push('name');
+    if (!validSignupEmail) missing.push('email');
+    if (!validSignupPassword) missing.push('password');
+    if (!validSignupTerms) missing.push('terms');
+
+    if (missing.length > 0) {
+      const first = missing[0];
+      setSignupTouched({ name: true, email: true, password: true, terms: true });
+      shakeSignupField(first);
+      if (first === 'name') nameInputRef.current?.focus();
+      else if (first === 'email') signupEmailInputRef.current?.focus();
+      else if (first === 'password') signupPasswordInputRef.current?.focus();
+      else if (first === 'terms') termsInputRef.current?.focus();
+      return;
+    }
+
+    setSubmittingSignup(true);
+    try {
+      const res = await fetch('/api/auth/signup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: signupName.trim(),
+          email: signupEmail.trim().toLowerCase(),
+          password: signupPassword,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to create account.');
+      }
+
+      setTimeout(() => {
+        setSubmittingSignup(false);
+        setSignupSuccess(true);
+        toast.success('Account created successfully!');
+      }, 550);
+    } catch (err) {
+      setSubmittingSignup(false);
+      toast.error(err.message || 'Signup failed.');
+      setSignupTouched((prev) => ({ ...prev, email: true }));
+      shakeSignupField('email');
+      signupEmailInputRef.current?.focus();
+    }
+  };
+
+  const handleSignupReset = () => {
+    setSignupName('');
+    setSignupEmail('');
+    setSignupPassword('');
+    setSignupTerms(false);
+    setSignupTouched({ name: false, email: false, password: false, terms: false });
+    setSignupSuccess(false);
+    setSubmittingSignup(false);
   };
 
   const isLockedError = errorMessage && errorMessage.toLowerCase().includes('locked');
@@ -489,7 +605,8 @@ export default function Login({ initialMode = 'signin' }) {
         />
       </div>
       <div className="as-brand">
-        <img src="/marslab_logo.svg" alt="MarsLab Logo" className="as-brand-logo" />
+        <img src="/Marslab_RLogo_Alpha_BG.svg" alt="MarsLab Logo" />
+        <b>MarsLab RMT</b>
       </div>
       <div className="as-top-nav">{ThemeToggle}</div>
 
@@ -600,6 +717,56 @@ export default function Login({ initialMode = 'signin' }) {
                     <Smartphone className="w-4 h-4 text-brand-500" /> Sign in with authenticator code
                   </button>
 
+                  {isDemoMode && demo.accounts?.length > 0 && (
+                    <div className="sm-demo-box mt-5 p-3.5 rounded-xl border border-brand-500/30 bg-slate-900/40 dark:bg-zinc-950/40" style={{ width: '100%' }}>
+                      <div className="flex items-center justify-between mb-2">
+                        <span className="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                          Demo Profiles
+                        </span>
+                        <span className="text-[10px] text-amber-500 font-medium px-2 py-0.5 rounded bg-amber-400/10 border border-amber-400/20">
+                          {demo.workspace}
+                        </span>
+                      </div>
+                      <div className="space-y-1.5">
+                        {demo.accounts.map((a) => (
+                          <div
+                            key={a.email}
+                            className="flex items-center justify-between gap-2 p-2 rounded-lg border border-slate-200 dark:border-zinc-800/80 bg-white dark:bg-zinc-900/60 hover:border-brand-500/50 hover:bg-brand-500/5 transition-all duration-150 group"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEmail(a.email);
+                                setPassword(a.password);
+                                setErrorMessage('');
+                              }}
+                              className="text-left min-w-0 flex-1 cursor-pointer"
+                              title="Fill login form with this profile"
+                            >
+                              <div className="text-xs font-bold text-slate-800 dark:text-zinc-100 group-hover:text-brand-600 dark:group-hover:text-brand-400 transition-colors">
+                                {a.name || a.roleName || (a.role ? a.role.replace('_', ' ').toUpperCase() : 'User')}
+                              </div>
+                              <div className="text-[10px] text-slate-500 dark:text-zinc-400 truncate">{a.email}</div>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={submitting}
+                              onClick={() => {
+                                setEmail(a.email);
+                                setPassword(a.password);
+                                executeLogin(a.email, a.password);
+                              }}
+                              className="text-[11px] font-bold px-2.5 py-1 rounded-md bg-brand-600/20 hover:bg-brand-600 text-brand-600 dark:text-brand-300 hover:text-white border border-brand-500/40 hover:border-brand-500 transition-all disabled:opacity-50 cursor-pointer shadow-sm"
+                            >
+                              Sign in →
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   <div className="mt-2 text-center space-y-1" style={{ width: '100%' }}>
                     <a
                       href="/user-manual/"
@@ -621,91 +788,136 @@ export default function Login({ initialMode = 'signin' }) {
               )}
             </form>
 
-            {/* ── Demo Accounts (replaces self-service signup) ── */}
-            <div className="as-form is-signup">
-              <h2 className="as-title">Demo Accounts</h2>
-              <p className="as-sub">
-                Pick a role to explore RMT instantly{demo.workspace ? ` — ${demo.workspace}` : ''}.
-              </p>
-
-              {demo.accounts?.length > 0 ? (
-                <div className="sm-demo-box" style={{ width: '100%', maxHeight: 320, overflowY: 'auto' }}>
-                  <div className="space-y-1">
-                    {demo.accounts.map((a) => (
-                      <div
-                        key={a.email}
-                        className="sm-demo-item"
-                        onClick={() => {
-                          setEmail(a.email);
-                          setPassword(a.password);
-                          setErrorMessage('');
-                          setMode('signin');
-                        }}
-                      >
-                        <div>
-                          <div className="font-semibold text-slate-800 dark:text-slate-100">{a.roleName || a.role}</div>
-                          <div className="text-[10px] text-slate-500">{a.email}</div>
-                        </div>
-                        <span className="text-[10px] font-semibold text-brand-600 dark:text-brand-400">Select →</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
+            {/* ── Create account ── */}
+            <form className="as-form is-signup" onSubmit={handleSignupSubmit} noValidate>
+              {signupSuccess ? (
+                <>
+                  <span className="sm-visto" aria-hidden="true">
+                    <svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="21" /><path d="M14.5 25l6.5 6.5L33.5 18" /></svg>
+                  </span>
+                  <h2 className="as-title" tabIndex={-1}>Account created</h2>
+                  <p className="as-sub">
+                    We sent a confirmation email to <b>{signupEmail}</b> to verify your workspace access.
+                  </p>
+                  <button
+                    type="button"
+                    className="as-btn"
+                    onClick={() => {
+                      setEmail(signupEmail);
+                      setMode('signin');
+                      setSignupSuccess(false);
+                    }}
+                  >
+                    Sign In Now
+                  </button>
+                  <button type="button" className="as-link mt-2" onClick={handleSignupReset}>
+                    Start over
+                  </button>
+                </>
               ) : (
-                <p className="as-sub">No demo accounts are configured for this workspace.</p>
-              )}
+                <>
+                  <h2 className="as-title">Create account</h2>
+                  <p className="as-sub">Set up your workspace in a minute.</p>
 
-              <button
-                type="button"
-                className="as-link mt-2"
-                onClick={() => { setMode('signin'); setErrorMessage(''); }}
-              >
-                Back to sign in
-              </button>
-            </div>
+                  <div className={`as-field ${shakingField === 'name' ? 'is-shake' : ''}`}>
+                    <User />
+                    <input
+                      ref={nameInputRef}
+                      type="text"
+                      placeholder="Organization name"
+                      autoComplete="organization"
+                      value={signupName}
+                      onChange={(e) => setSignupName(e.target.value)}
+                      onBlur={() => setSignupTouched((p) => ({ ...p, name: true }))}
+                    />
+                  </div>
+                  {signupTouched.name && !validSignupName && (
+                    <p className="as-error">Please enter at least 3 characters.</p>
+                  )}
+
+                  <div className={`as-field ${shakingField === 'email' ? 'is-shake' : ''}`}>
+                    <Mail />
+                    <input
+                      ref={signupEmailInputRef}
+                      type="email"
+                      placeholder="Work email"
+                      autoComplete="email"
+                      value={signupEmail}
+                      onChange={(e) => setSignupEmail(e.target.value)}
+                      onBlur={() => setSignupTouched((p) => ({ ...p, email: true }))}
+                    />
+                  </div>
+                  {signupTouched.email && !validSignupEmail && (
+                    <p className="as-error">Please enter a valid work email.</p>
+                  )}
+
+                  <div className={`as-field ${shakingField === 'password' ? 'is-shake' : ''}`}>
+                    <Lock />
+                    <input
+                      ref={signupPasswordInputRef}
+                      type={signupShowPassword ? 'text' : 'password'}
+                      placeholder="Password"
+                      autoComplete="new-password"
+                      value={signupPassword}
+                      onChange={(e) => setSignupPassword(e.target.value)}
+                      onBlur={() => setSignupTouched((p) => ({ ...p, password: true }))}
+                    />
+                    <button
+                      type="button"
+                      className="as-field-toggle"
+                      aria-label={signupShowPassword ? 'Hide password' : 'Show password'}
+                      onClick={() => setSignupShowPassword((p) => !p)}
+                    >
+                      {signupShowPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                  {signupPassword && (
+                    <div className="sm-fuerza" style={{ width: '100%' }}>
+                      <i className={passwordStrength >= 1 ? 'is-on' : ''} />
+                      <i className={passwordStrength >= 2 ? 'is-on' : ''} />
+                      <i className={passwordStrength >= 3 ? 'is-on' : ''} />
+                      <i className={passwordStrength >= 4 ? 'is-on' : ''} />
+                      <span>{passwordStrengthLabel}</span>
+                    </div>
+                  )}
+                  {signupTouched.password && !validSignupPassword && (
+                    <p className="as-error">Use 8+ characters with numbers and letters.</p>
+                  )}
+
+                  <label className={`as-terms ${shakingField === 'terms' ? 'is-shake' : ''}`}>
+                    <input
+                      ref={termsInputRef}
+                      type="checkbox"
+                      checked={signupTerms}
+                      onChange={(e) => {
+                        setSignupTerms(e.target.checked);
+                        setSignupTouched((p) => ({ ...p, terms: true }));
+                      }}
+                    />
+                    <span>I agree to the terms of service and privacy policy.</span>
+                  </label>
+
+                  <button type="submit" disabled={submittingSignup} className="as-btn">
+                    {submittingSignup ? 'Creating account…' : 'Create account'}
+                  </button>
+                </>
+              )}
+            </form>
           </div>
         </div>
 
         <div className="as-panels">
           <div className="as-panel is-left">
             <div className="as-panel-content">
-              {demo.accounts?.length > 0 ? (
-                <>
-                  <h3>Demo Accounts</h3>
-                  <p>Pick a role to explore RMT instantly{demo.workspace ? ` — ${demo.workspace}` : ''}.</p>
-                  <div className="as-demo-box">
-                    {demo.accounts.map((a) => (
-                      <div
-                        key={a.email}
-                        className="as-demo-item"
-                        onClick={() => {
-                          setEmail(a.email);
-                          setPassword(a.password);
-                          setErrorMessage('');
-                        }}
-                      >
-                        <div className="as-demo-item-main">
-                          <div className="as-demo-role">{a.roleName || a.role}</div>
-                          <div className="as-demo-email">{a.email}</div>
-                        </div>
-                        <span className="as-demo-select">Select →</span>
-                      </div>
-                    ))}
-                  </div>
-                </>
-              ) : (
-                <>
-                  <h3>New here?</h3>
-                  <p>Create your workspace account and start automating renewals in minutes.</p>
-                  <button
-                    type="button"
-                    className="as-btn-ghost"
-                    onClick={() => { setMode('signup'); setErrorMessage(''); }}
-                  >
-                    Sign up
-                  </button>
-                </>
-              )}
+              <h3>New here?</h3>
+              <p>Create your workspace account and start automating renewals in minutes.</p>
+              <button
+                type="button"
+                className="as-btn-ghost"
+                onClick={() => { setMode('signup'); setErrorMessage(''); }}
+              >
+                Sign up
+              </button>
             </div>
           </div>
           <div className="as-panel is-right">

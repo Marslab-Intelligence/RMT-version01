@@ -392,7 +392,7 @@ export async function createDemoWorkspace(label, admin = null, ctx = {}) {
     // Client contact details (what the Infra Manager sees when opening a client)
     const CONTACTS = ['Anita Rao', 'Vikram Shah', 'Meera Iyer', 'Rohan Das', 'Priya Nair', 'Arjun Mehta', 'Kavya Reddy', 'Sanjay Kulkarni'];
     const STREETS = ['12 Residency Road, Bengaluru 560025', '48 Marine Drive, Mumbai 400020', '7 Anna Salai, Chennai 600002', '221 Park Street, Kolkata 700016', '5 Banjara Hills, Hyderabad 500034', '90 Connaught Place, New Delhi 110001'];
-    const { rows: seeded } = await client.query(`SELECT id, client_name FROM marslab_schema.renewals WHERE tenant_id = $1`, [tenant.id]);
+    const { rows: seeded } = await client.query(`SELECT id, client_name, client_email, contact_number, owner FROM marslab_schema.renewals WHERE tenant_id = $1`, [tenant.id]);
     const clientIdx = new Map();
     for (const r of seeded) {
       if (!clientIdx.has(r.client_name)) clientIdx.set(r.client_name, clientIdx.size);
@@ -400,6 +400,32 @@ export async function createDemoWorkspace(label, admin = null, ctx = {}) {
       await client.query(
         `UPDATE marslab_schema.renewals SET contact_person = $1, client_address = $2 WHERE id = $3`,
         [CONTACTS[k % CONTACTS.length], STREETS[k % STREETS.length], r.id]);
+    }
+
+    // ── 6c. Seed clients table and link all renewals to clients ───────────────
+    for (const [cName, idx] of clientIdx.entries()) {
+      const norm = cName.toLowerCase().trim();
+      const slug = norm.replace(/[^a-z0-9]+/g, '');
+      const email = `accounts@${slug}.demo.rmt.local`;
+      const phone = `+91 98${randomBetween(10000000, 99999999)}`;
+      const address = STREETS[idx % STREETS.length];
+      const contact = CONTACTS[idx % CONTACTS.length];
+
+      const { rows: [insertedClient] } = await client.query(
+        `INSERT INTO marslab_schema.clients 
+           (tenant_id, name, normalized_name, email, phone, address, account_owner, external_ids, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, 'Demo User', '{}'::jsonb, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+         ON CONFLICT (tenant_id, normalized_name) DO UPDATE SET updated_at = CURRENT_TIMESTAMP
+         RETURNING id`,
+        [tenant.id, cName, norm, email, phone, address]
+      );
+
+      if (insertedClient?.id) {
+        await client.query(
+          `UPDATE marslab_schema.renewals SET client_id = $1 WHERE tenant_id = $2 AND client_name = $3`,
+          [insertedClient.id, tenant.id, cName]
+        );
+      }
     }
 
     // Activity log so the timeline / dashboard feeds aren't empty
@@ -613,16 +639,6 @@ router.use(authenticateMasterAdmin);
 // ── POST /api/platform/demo/create ───────────────────────────────────────────
 router.post('/create', async (req, res) => {
   try {
-    if (!IS_DEMO_INSTANCE) {
-      const r = await demoEnvFetch('/api/platform/demo/reset', { method: 'POST', body: JSON.stringify({ label: req.body?.label }) });
-      if (r.ok) {
-        await logPlatformAudit(req.masterAdmin.id, req.masterAdmin.email, 'demo.reset', {
-          targetType: 'demo', targetId: 'demo-environment', ip: req.ip, userAgent: req.headers['user-agent'],
-        });
-        return res.status(201).json({ message: 'Demo environment refreshed.', demo: { companyName: r.data.workspace, expiresAt: r.data.expiresAt } });
-      }
-      console.warn('[demo/create] Isolated demo fetch failed, falling back to local creation:', r.data?.error);
-    }
     const out = await createDemoWorkspace(req.body?.label, req.masterAdmin, { ip: req.ip, userAgent: req.headers['user-agent'] });
     return res.status(201).json({
       message: 'Demo workspace created.',
@@ -638,10 +654,6 @@ router.post('/create', async (req, res) => {
 // ── GET /api/platform/demo ────────────────────────────────────────────────────
 router.get('/', async (req, res) => {
   try {
-    if (!IS_DEMO_INSTANCE) {
-      const r = await demoEnvFetch('/api/auth/demo-accounts').catch(() => null);
-      return res.json(r?.ok ? envToRows(r.data) : []);
-    }
     const { rows } = await db.query(
       `SELECT dw.id, dw.label, dw.created_at, dw.expires_at, dw.deleted_at, dw.credentials,
               t.slug, t.company_name,
@@ -654,7 +666,12 @@ router.get('/', async (req, res) => {
        ORDER BY dw.created_at DESC
        LIMIT 50`
     );
-    return res.json(rows);
+    const demoUrl = (process.env.FRONTEND_URL || 'http://localhost:3001').replace(/\/$/, '');
+    return res.json(rows.map(r => ({
+      ...r,
+      url: `${demoUrl}/login/demo`,
+      slug: `${demoUrl.replace(/^https?:\/\//, '')}/login/demo`
+    })));
   } catch (err) {
     console.error('[demo GET]', err);
     return res.status(500).json({ error: 'Failed to list demo workspaces.' });
@@ -664,11 +681,6 @@ router.get('/', async (req, res) => {
 // ── DELETE /api/platform/demo/:demoId ─────────────────────────────────────────
 router.delete('/:demoId', async (req, res) => {
   const { demoId } = req.params;
-  if (!IS_DEMO_INSTANCE) {
-    const r = await demoEnvFetch('/api/platform/demo/reset', { method: 'POST', body: '{}' }).catch(() => null);
-    return r?.ok ? res.json({ message: 'Demo environment reset with fresh data.' }) : res.status(502).json({ error: 'Demo environment is not reachable.' });
-  }
-
   try {
     const { rows } = await db.query(
       `SELECT tenant_id FROM platform.demo_workspaces WHERE id = $1 AND deleted_at IS NULL`,

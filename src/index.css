@@ -1919,10 +1919,10 @@ html.dark .master-console-container header {
 /* the dock: a small free-floating globe of dots with the MarsLab mark at its centre; "Ask RMT" slides out on hover.
    Light theme: brand-purple dots. Dark theme: light dots. */
 .ask-dock { --globe-dot: 97, 28, 105; --ask-dock-bg: #ffffff; --ask-dock-ring: rgba(97, 28, 105, .14);
-  position: fixed; right: 24px; bottom: 24px; z-index: 40; display: flex; align-items: center; padding: 0; border: 0; background: none; cursor: pointer;
+  position: fixed; right: 24px; bottom: 24px; z-index: 9991; pointer-events: auto; display: flex; align-items: center; padding: 0; border: 0; background: none; cursor: pointer;
   animation: ask-pop .5s var(--ask-grow, cubic-bezier(.34, 1.56, .64, 1)) both; }
 .dark .ask-dock { --globe-dot: 255, 246, 255; --ask-dock-bg: #1a0f24; --ask-dock-ring: rgba(236, 214, 240, .14); }
-.ask-dock-orb { position: relative; display: block; width: 64px; height: 64px; border-radius: 50%; transition: transform .45s cubic-bezier(.34, 1.56, .64, 1); }
+.ask-dock-orb { position: relative; display: block; width: 64px; height: 64px; border-radius: 50%; cursor: pointer; pointer-events: auto; transition: transform .45s cubic-bezier(.34, 1.56, .64, 1); }
 /* only the mark grows on hover: scaling the canvas would resample, and blur, the dots */
 .ask-dock:hover .ask-dock-logo { transform: translate(-50%, -50%) scale(1.14); }
 .ask-dock:active .ask-dock-orb { transform: scale(.95); }

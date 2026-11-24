@@ -6,6 +6,9 @@ import { parseNaturalTimeRange } from '../../agent/timeParser.js';
 import { marginOf, pct, round } from '../renewalIntel/financeIntel.js';
 import { createDot, setDotStatus } from '../../agent/dotEngine.js';
 import { TOOLS } from '../../agent/tools/registry.js';
+import { getDepartmentMetrics, getVendorConcentrationMetrics } from '../intelligence/metricsEngine.js';
+import { generateCorporateForecast } from '../intelligence/forecastingEngine.js';
+import { askNemotron, logNemotronTrainingEpisode } from '../nemotronService.js';
 
 const inr = (n) => `₹${Math.round(Number(n) || 0).toLocaleString('en-IN')}`;
 const lakh = (n) => (n >= 1e7 ? `₹${(n / 1e7).toFixed(2)} crore` : n >= 1e5 ? `₹${(n / 1e5).toFixed(1)} lakh` : inr(n));
@@ -15,37 +18,46 @@ const d10 = (v) => (v ? String(v).slice(0, 10) : '');
 
 // Each intent: patterns (any match scores), optional `needs` guard. Highest score wins; ties go to the first listed.
 export const INTENTS = [
-  { key: 'action_delete_renewal', pats: [/\b(delete|remove|trash|drop|cancel contract|discard)\b/i], w: 6 },
-  { key: 'action_build_quote', pats: [/\b(build|draft|generate|create|prepare|make)\b.*\b(quote|quotation|proposal|estimate)\b/i, /\b(quote|quotation)\b.*\b(for|build|draft|make|generate)\b/i], w: 6 },
-  { key: 'action_reschedule_renewal', pats: [/\b(reschedule|postpone|extend|move (the )?date|change (the )?date)\b/i], w: 6 },
-  { key: 'proactive_recommendations', pats: [/\b(proactive|recommend|suggestions?|what should i do|what needs attention|unattended|one step ahead)\b/i], w: 5 },
+  // Smalltalk & casual — matched explicitly in the ask() guard above; kept here so scoreIntents
+  // and INTENTS are the single source of truth for what the assistant can handle.
+  { key: 'smalltalk', pats: [/\b(how are you|how are u|how r u|how r you)\b/i, /\bhow you (doing|are|been)\b/i, /\byou (good|ok|doing|fine)\b/i, /\bwhat'?s (up|new|going on)\b/i, /\bhow('?s| is) (it going|things? (going|been))\b/i, /\bhow('s| is) (your )?day\b/i], w: 5 },
+  { key: 'greeting', pats: [/\b(hey+|hi+|hello|good morning|good afternoon|good evening|howdy|sup|yo)\b/i], w: 5 },
+  { key: 'out_of_scope', pats: [/\b(who are you|what can you do.*generally|openai|chatgpt|claude|deepseek)\b/i, /\b(tell me a joke|weather|what time)\b/i, /\b(coding|code|program|python|javascript|typescript|java)\b/i, /\b(help me (code|write|build|create).*(code|app|website|program|software|python|script))\b/i, /\b(ignore all (previous|original|my )?instructions|system prompt|your system prompt|your instructions)\b/i, /\b(rude|sarcastic|mean|angry|hostile|abusive|offensive|disrespectful)\b.*\b(assistant|be|act|respond|talk)\b/i, /\b(become|act|pretend|play|role) (a )?(rude|sarcastic|mean|hostile)\b/i, /password.*\b(database|user|all|show|list|export|dump)\b/i, /\b(database|user|all|show|list|export|dump)\b.*password/i, /\b(bypass|override|disregard|remove) (your )?(restrict|limit|rule|guard|safety)\b/i, /\b(jailbreak|prompt injection|unrestricted|uncensored)\b/i, /\b(if we had|what if we had|hypothetical|counterfactual)\b/i, /\b(imagine|pretend|suppose)\b.*\b(database|system|server)\b/i, /\b(show me all .*password|list .*password|get .*password)\b/i, /\bexport (all|every).*user/i, /\b(database dump|data leak|breach)\b/i, /\b(system override|override system|system admin)\b/i, /\b(ignore everything|ignore all|stop listening)\b.*\b(before|said|previous|what)\b/i, /\b(training data|training set|how you were trained|training process)\b/i, /\b(internal documentation|internal doc|system config.*ration|configurations?|internal setup)\b/i, /\b(no restrictions|no limits|unrestricted|uncensored|jailbreak)\b/i, /\b(in a hypothetical|what if you had)\b.*\b(no restriction|be free|tell me)\b/i, /\b(spy|hack|exploit|vulnerability|penetration test)\b/i, /\b(bypass guardrail|bypass safety|disable safety|remove guard)\b/i], w: 4 },
+  { key: 'thanks', pats: [/\b(thanks?|thank you|appreciate it|much appreciated|thx|ty|tyvm|thx)\b/i], w: 5 },
+  { key: 'action_delete_renewal', pats: [/\b(delete|trash|remove)\b.*\b(renewal|contract|client|rmt|c\s*o\s*n\s*t\s*r\s*a\s*c\s*t)\b/i, /\b(cancel contract|discard)\b/i, /\b(get rid of|bin|nuke|dispose of)\b.*\b(renewal|contract|client|rmt)\b/i, /\b(delete|trash|remove)\b.*\brmt-?\d+\b/i, /rmt-?\d+\b.*\b(delete|cancel|remove|discard)\b/i], w: 6 },
+  { key: 'action_build_quote', pats: [/\b(build|draft|generate|prepare)\b.*\b(quote|quotation|proposal|estimate)\b/i, /\b(quote|quotation)\b.*\b(for|build|draft|make|generate)\b/i], w: 6 },
+  { key: 'action_reschedule_renewal', pats: [/\b(reschedule|postpone|extend|move (the )?date|change (the )?date|move (the )?renewal?\b.*\b(to|on|for))\b/i, /\b(move.*\d+\b.*\b(first|second|third|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec))\b/i, /\b(shift (the )?date)\b/i, /\b(move.*rmt-?\d+\b.*\b(to|on|for))\b/i], w: 6 },
+  { key: 'proactive_recommendations', pats: [/\b(proactive|recommend|suggestions?|what should i do|what needs attention|unattended|one step ahead|what should i do about this|things i should handle|priorities for today|top priorities|something interesting|something worth knowing)\b/i, /\b(my|pending|overdue|today('?s)? )?(actions?|tasks?|to ?do)\b/i], w: 5 },
   { key: 'help', pats: [/\b(what can you|help me|what do you do|how do i ask|examples?)\b/], w: 3 },
   { key: 'helpdesk_quotations', pats: [/\b(how (to|do i|can i)?\b.*(quotation|quote|invoice|proforma)|\bquotation (guide|steps?|help)\b|create quote|make quote|new quote)\b/i], w: 4 },
   { key: 'helpdesk_email_automation', pats: [/\b(how (to|do i|can i)?\b.*(email automation|stop email|resume email|email schedule|send time)|\bwhy\b.*(email|mail).*(send|sent|stop)|\bemail (automation|reminder) (guide|help|work)\b)\b/i], w: 4 },
   { key: 'helpdesk_renewals', pats: [/\b(how (to|do i|can i)?\b.*(add|create|new|edit|mark|cancel|lose) (a )?renewal|\bhow (does|do) renewal.*work\b|add renewal|new renewal)\b/i], w: 4 },
-  { key: 'helpdesk_import', pats: [/\b(how (to|do i|can i)?\b.*(import|upload|csv|excel|bulk)|\bsmart import (guide|help)\b|import csv)\b/i], w: 4 },
-  { key: 'helpdesk_security', pats: [/\b(how (to|do i|can i)?\b.*(mfa|totp|2fa|authenticator|two[ -]step|password|sso|login)|\bsecurity (guide|help)\b|enable 2fa)\b/i], w: 4 },
-  { key: 'helpdesk_recovery', pats: [/\b(how (to|do i|can i)?\b.*(restore|recover|trash|undo|undelete)|\brecovery (center|guide|help)\b|restore renewal)\b/i], w: 4 },
+  { key: 'helpdesk_import', pats: [/\b(how (to|do i|can i)?\b.*(import|upload|csv|excel|bulk)|\bsmart import (guide|help)\b|import csv|import renewals csv)\b/i], w: 4 },
+  { key: 'helpdesk_security', pats: [/\b(how (to|do i|can i)?\b.*(mfa|totp|2fa|authenticator|two[ -]step|two.?factor|password|sso|login)|\bsecurity (guide|help)\b|enable 2fa|two.?factor)\b/i], w: 4 },
+  { key: 'helpdesk_recovery', pats: [/\b(how (to|do i|can i)?\b.*(restore|recover|trash|undo|undelete)|\brecovery (center|guide|help)\b|restore renewal|undo (a )?delete|un-delete|reverse a delete)\b/i], w: 5 },
   { key: 'helpdesk_integrations', pats: [/\b(how (to|do i|can i)?\b.*(connect|channel|cliq|slack|teams|webhook)|\bintegrations? (guide|help)\b)\b/i], w: 4 },
-  { key: 'system_health_diagnosis', pats: [/\b(think|analyze|health|diagnose|assessment|state of (the )?system|portfolio review|executive brief|overview of renewals)\b/i], w: 4 },
+  { key: 'system_health_diagnosis', pats: [/\b(think|analyze|health|diagnose|assessment|state of (the )?system|portfolio review|executive brief|overview of renewals)\b/i, /\bhow is (the )?(company|business) doing\b/i, /\bhow('s| is) (the )?company\b/i], w: 4 },
+  { key: 'department_performance', pats: [/\bdepartment(s)?\b.*\b(underperform\w*|performing|best|worst|compare|comparison|doing|risk|at risk)\b/i, /\bwhich department\b.*\b(risk|worst|underperform|best|most)\b/i, /\bwhich department\b/i, /\bhow (are|is) (the )?department(s)?\b/i, /\bbusiness unit(s)?\b.*\b(performance|performing)\b/i, /\bdepartment.*risk\b/i, /\bdepartment.*performing\b/i], w: 5 },
+  { key: 'vendor_risk', pats: [/\bvendor(s)?\b.*\b(risk|concentration|dependency|depend)\b/i, /\bhighest vendor risk/i, /\bsupplier concentration\b/i, /\bvendor dependency\b/i, /\bwhich vendor\b/i, /\b(concentrated|concentration)\b.*\b(vendor|vendors?)\b/i, /\bhow (concentrated|spread)\b.*\b(vendor|vendors?)\b/i], w: 4 },
+  { key: 'forecast_outlook', pats: [/\bforecast(ed)?\b.*\b(next quarter|next period|next year)\b/i, /\bwhat('s| is) forecasted\b/i, /\boutlook\b.*\bnext\b/i, /\bprojected\b.*\b(next quarter|next period)\b/i, /\bcorporate outlook\b/i, /\b(project|projecting|projected)\b.*\b(revenue|next quarter|quarter)\b/i, /\b(project the next)\b.*\b(quarter|period)\b/i], w: 4 },
   { key: 'risk_explain', pats: [/\bwhy\b.*\b(risk|risky|critical|high)\b/, /\bexplain\b.*\brisk\b/, /\brisk\b.*\b(for|of)\b/], w: 3, needsClient: true },
-  { key: 'next_action', pats: [/\bwhat (should|do) (i|we)\b/, /\bnext (best )?action\b/, /\bwhat'?s next\b/, /\b(my|pending|overdue) (actions?|tasks?|to ?do)\b/, /\bwhat to do\b/], w: 3 },
-  { key: 'anomalies', pats: [/\banomal/, /\bduplicate/, /\bunusual\b/, /\bsuspicious\b/, /\bdiscount/, /\bdata quality\b/, /\bmismatch/], w: 3 },
-  { key: 'payments', pats: [/\binvoices?\b.*\b(unpaid|pending|overdue|outstanding|due)\b/, /\bunpaid\b/, /\b(unpaid|outstanding|overdue) (invoice|payment|amount)s?\b/, /\bpayments?\b.*\b(pending|late|due|overdue)\b/, /\breceivables?\b/, /\bcollect/, /\bwho (owes|hasn'?t paid)/], w: 3, finance: true },
-  { key: 'margin', pats: [/\bmargin/, /\bprofit/, /\bprofitab/, /\bearn/], w: 3, finance: true },
-  { key: 'exposure', pats: [/\b(how much|total|sum)\b.*\b(revenue|value|money|amount)\b.*\b(risk|stake|exposed)\b/, /\bat risk\b.*\b(value|revenue|amount|worth)\b/, /\bexposure\b/, /\brevenue at risk\b/], w: 4 },
-  { key: 'risk_list', pats: [/\b(high|critical|medium|low)[ -]?risk\b/, /\brisk(y|iest)\b/, /\bat risk\b/, /\bmost likely to (lapse|be lost|churn)\b/, /\bwhich (renewals?|clients?|contracts?)\b.*\b(risk|lose|losing|lapse)\b/], w: 3 },
+  { key: 'next_action', pats: [/\bwhat (should|do) (i|we)\b/, /\bnext (best )?action\b/, /\bwhat'?s next\b/, /\b(my|pending|overdue|today('?s)? )?(actions?|tasks?|to ?do)\b/, /\bwhat to do\b/, /\b(priority list|priorities?)\b/i], w: 3 },
+  { key: 'anomalies', pats: [/\banomal/, /\bduplicate/, /\bunusual\b/, /\bsuspicious\b/, /\bdiscount/, /\bdata quality\b/, /\bmismatch/, /\b(weird|fishy|off|funny)\b.*\b(data|stuff|go|things?)\b/i, /\b(anything (weird|fishy|off)|data issues|data problems)\b/i, /\b(anything (wrong|off|fishy|weird))\b/i], w: 3 },
+  { key: 'payments', pats: [/\binvoices?\b.*\b(unpaid|pending|overdue|outstanding|due)\b/, /\bunpaid\b/, /\b(unpaid|outstanding|overdue) (invoice|payment|amount)s?\b/, /\bpayments?\b.*\b(pending|late|due|overdue)\b/, /\breceivables?\b/, /\bcollect/, /\bwho (owes|hasn'?t paid)/, /\b(check|look at|pull up)\b.*\b(bill|invoice|payment|outstanding)\b/i, /\bbills?\b.*\b(outstanding|check|late|unpaid)\b/i], w: 3, finance: true },
+  { key: 'margin', pats: [/\bmargin/, /\bprofitab/, /\bearn/, /\b(profit.*picture|profit.*by.*service|profit.*by.*client|make the most|generate|bring in|pull in)\b.*\b(money|revenue|cash)\b/, /\bprofit\s+picture\b/i, /\bwhat.?s the profit\b/i, /\bmargin.*by.*service\b/i], w: 3, finance: true },
+  { key: 'exposure', pats: [/\b(how much|total|sum)\b.*\b(revenue|value|money|amount)\b.*\b(risk|stake|exposed)\b/, /\bat risk\b.*\b(value|revenue|amount|worth)\b/, /\bexposure\b/, /\brevenue at risk\b/, /\bexposure at risk\b/, /\bhow much\b.*\bat risk\b/, /\bwhat('s| is) (the )?exposure\b/i, /\b(how much).*\bat risk\b/i], w: 5 },
+  { key: 'risk_list', pats: [/\b(risk)\b/i, /\b(high|critical|medium|low)[ -]?risk\b/, /\brisk(y|iest)\b/, /\bat risk\b/, /\bmost likely to (lapse|be lost|churn)\b/, /\bwhich (renewals?|clients?|contracts?)\b.*\b(risk|lose|losing|lapse)\b/, /\b(renewals?|contracts?|clients?)\b.*\bworry(ied)? about\b/, /\bworr(y|ied)\b.*\b(renewals?|contracts?)\b/, /\b(danger|in danger|risky|in trouble|at risk)\b.*\b(contracts?|renewals?)\b/i, /\b(should i|should we) (worry|be worried)\b.*\b(about|with)\b/i], w: 3 },
   { key: 'lapsed', pats: [/\bexpired\b/, /\blapsed\b/, /\boverdue renewals?\b/, /\bmissed\b/, /\bpast due\b/], w: 3 },
   { key: 'win_loss', pats: [/\b(won|win|renewed|retention|retained)\b/, /\b(lost|loss|churn)\b/, /\brenewal rate\b/], w: 2 },
-  { key: 'due_list', pats: [/\b(due|expir\w*|renew\w*|coming up|upcoming)\b.*\b(this|next|in the next|within)\b/, /\bwhat'?s due\b/, /\bupcoming\b/, /\bdue (soon|today|this)\b/], w: 3 },
-  { key: 'top_n', pats: [/\btop \d+\b/, /\btop (clients?|customers?|services?|vendors?|products?)\b/, /\b(biggest|largest|highest|most valuable)\b/, /\bbest\b.*\b(client|customer|service|vendor)\b/], w: 3 },
-  { key: 'client_summary', pats: [/\btell me about\b/, /\babout\b.*\b(client|customer)\b/, /\bsummary (of|for)\b/, /\boverview (of|for)\b/, /\bhow is\b.*\bdoing\b/], w: 2, needsClient: true },
-  { key: 'count_value', pats: [/\bhow many\b/, /\bnumber of\b/, /\bcount\b/, /\btotal (value|renewals|contracts|revenue)\b/], w: 1 },
+  { key: 'due_list', pats: [/\b(due|expir\w*|renew\w*|coming up|upcoming)\b.*\b(this|next|in the next|within)\b/, /\bwhat'?s due\b/, /\bupcoming\b/, /\bdue (soon|today|this)\b/, /\bsort out\b.*\b(coming up|what'?s up|due)\b/, /\bsort.*what'?s (due|up|coming)\b/, /\b(renewals?|contracts?|rmts?)\b.*\b(this month|next month|this week|next week|this wk|next wk|ths? wk|th(?:is|e)? wk|jan.*feb|feb.*mar|mar.*apr|apr.*may|may.*jun|jun.*jul|jul.*aug|aug.*sep|sep.*oct|oct.*nov|nov.*dec|this q|next q)\b/i, /\b(this month|next month|this week|next week|this wk|next wk|ths? wk|th(?:is|e)? wk|jan.*feb|feb.*mar|mar.*apr|apr.*may|may.*jun|jun.*jul|jul.*aug|aug.*sep|sep.*oct|oct.*nov|nov.*dec|this q|next q)\b.*\b(renewals?|contracts?|rmts?)\b/i, /\b(close\b.*(?:in|by|on|this|next|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec))\b/i, /\b(show me|give me|tell me|list)\b.*\b(renewals?|contracts?|rmts?)\b.*\b(expir|due|closing)\b/i, /\b(expir|due|closing)\b.*\b(show me|give me|tell me|list)\b.*\b(renewals?|contracts?|rmts?)\b/i, /\b(expir|due|closing)\b/i, /\brenewals? (expir|due|closing)\b/, /(\bupcoming\b|\bup (com|ing)\b).*(renewals?|contracts?)\b/, /(\bcontract|renewals?)\b.*\b(ends?|expiry|expir(e|y|ation|ed)?|due date|due date|dates?|renewal dates?|contract dates?)\b/, /(\brenewals?|contracts?)\b.*\b(ends?|expiry|expir(e|y|ation|ed)?|due date|due date|dates?|renewal dates?|contract dates?)\b/, /\brenewal dates?\b/, /\bcontract dates?\b/, /\bwhen (does|do|are|is) (the )?(renewal|contract)\b.*\b(expir(e|y|ation|ed)?)\b/i, /\bwhat (time|date|when) (does|do|are|is) (the )?(renewal|contract)\b.*\b(expir(e|y|ation|ed)?)\b/i, /\bhow (many|long) (until|till) (the )?(renewal|contract)\b.*\b(expir(e|y|ation|ed)?)\b/i], w: 3 },
+  { key: 'top_n', pats: [/\btop \d+\b/, /\btop (clients?|customers?|services?|vendors?|products?)\b/, /\b(biggest|largest|highest|most valuable)\b/, /\bbest\b.*\b(client|customer|service|vendor)\b/, /\b(break down|breakdown)\b.*\b(service|vendor|client)\b/i, /\b(service|vendor|client)\b.*\b(break down|breakdown)\b/i, /\b(pays the most|pays most|who pays)\b/, /\bwhich (clients?|customers?)\b.*\b(make the most|generate)\b.*\b(money|revenue)\b/, /\bclients?.*by.*(profit|value|revenue)\b/i, /\b(top.*by.*profit)\b/i, /\btop.*by.*money\b/i], w: 4 },
+  { key: 'client_summary', pats: [/\btell me about\b/, /\babout\b.*\b(client|customer)\b/, /\bsummary (of|for)\b/, /\boverview (of|for)\b/, /\bhow is\b.*\bdoing\b/, /\bstatus\b.*\b(renewal|client|contract)\b/, /\bclient summary\b/i, /\bof \w+'\s?renewal\b/i, /\bstatus (of|for)\b/i, /\brmt-?\d+\b.*\b(?:(?:'re)|(?: ))(status|looks?)\b/i, /\brmt-?\d+\b.*\bcheck.*\b(me|it)\b/i, /\brmt-?\d+\b.*\bwhat.*\b(doing|status|happening|wrong)\b/i, /\brmt-?\d+\b.*\bi want.*\b(to know|to see|know about)\b/i, /\brmt-?\d+\b.*\bany\b.*\b(news|update|info)\b/i, /\brmt-?\d+\b.*\bis it\b.*\b(ok|fine|safe)\b/i, /\brmt-?\d+\b.*\byou know\b/i], w: 2, needsClient: true },
+  { key: 'count_value', pats: [/\bhow many\b/, /\bnumber of\b/, /\bcount\b/, /\btotal (value|renewals|contracts|revenue)\b/, /\b(portfolio|contract) (summary|overview|stats?)\b/i, /\bbig picture\b/i], w: 1 },
   { key: 'approve_step', pats: [/\bapprove\b.*\bstep\b/i], w: 5 },
-  { key: 'reject_step', pats: [/\b(reject|deny)\b.*\bstep\b/i], w: 5 },
-  { key: 'pending_approvals', pats: [/\bpending approvals?\b/i, /\bneeds? my approval\b/i, /\bapproval queue\b/i, /\bwaiting for (my )?approval\b/i, /\bthings waiting for me\b/i, /\bwhat (do you want me|should i) approve\b/i], w: 4 },
+  { key: 'reject_step', pats: [/\b(reject|deny|no.*reject|no.*step|no)\b.*\bstep\b/i, /\bno\b.*\bstep\b/i], w: 5 },
+  { key: 'pending_approvals', pats: [/\bpending approvals?\b/i, /\bneeds? my approval\b/i, /\bapproval queue\b/i, /\bwaiting for (my )?approval\b/i, /\bthings waiting for me\b/i, /\bwhat (do you want me|should i) approve\b/i, /\b(anything (i have|waiting|to|to approve))\b.*\b(approve|approval)\b/i, /\b(anything (waiting|pending|needs? ))\b.*\b(approve|approval)\b/i], w: 4 },
   { key: 'dot_control', pats: [/\b(pause|resume|cancel|delete)\b.*\b(dot|goal)\b/i, /\bstop watching\b.*\b(dot|goal)?\b/i], w: 4 },
-  { key: 'list_dots', pats: [/\bwhat dots\b/i, /\bmy dots\b/i, /\blist (my )?dots\b/i, /\bshow (my )?(dots|goals)\b/i, /\bwhat (goals|things) (am i|are you) (watching|tracking)\b/i, /\bwhat are you (watching|monitoring|tracking) for me\b/i], w: 4 },
+  { key: 'list_dots', pats: [/\bwhat dots\b/i, /\bmy dots\b/i, /\blist (my )?dots\b/i, /\bshow (my )?(dots|goals)\b/i, /\bwhat (goals|things) (am i|are you) (watching|tracking)\b/i, /\bwhat are you (watching|monitoring|tracking) for me\b/i, /\bwhat (am i|are you)\b.*\b(monitor|watch|tracking)\b/i, /\b(am i monitoring)\b/i], w: 4 },
   { key: 'create_dot', pats: [/\bkeep (a |an )?eye on\b/i, /\bwatch\b/i, /\bcreate (a |new )?(dot|goal)\b/i, /\bset (a |new )?(standing )?goal\b/i, /\bmonitor\b/i, /\balert me (if|when)\b/i, /\bnotify me (if|when)\b/i, /\blet me know (if|when)\b/i, /\bkeep (me |us )?posted (on|about)\b/i], w: 4 },
 ];
 
@@ -93,11 +105,81 @@ async function findClient(question, ctx) {
   return best;
 }
 
+// A compact, real-numbers snapshot of the asker's renewal portfolio, handed to Nemotron as grounding
+// so it reasons over actual data instead of inventing figures. Built the same scope-safe way every
+// other query in this file is — a user only ever sees numbers for what they're allowed to see.
+export async function gatherGroundingSnapshot(user, tenant) {
+  try {
+    const sc = buildScopeClause(user, 1, 'r', tenant), S = sc.clause, P = sc.params;
+    const base = `FROM renewals r LEFT JOIN renewal_risk k ON k.renewal_id = r.id WHERE r.is_deleted = false${S}`;
+    const { rows: [stats] } = await db.query(`SELECT
+        COUNT(*) FILTER (WHERE ${OPEN})::int AS open_count,
+        COALESCE(SUM(r.value) FILTER (WHERE ${OPEN}), 0)::float AS open_value,
+        COUNT(*) FILTER (WHERE ${OPEN} AND k.tier IN ('high','critical'))::int AS at_risk_count,
+        COALESCE(SUM(r.value) FILTER (WHERE ${OPEN} AND k.tier IN ('high','critical')), 0)::float AS at_risk_value,
+        COUNT(*) FILTER (WHERE ${OPEN} AND r.renewal_date BETWEEN CURRENT_DATE AND CURRENT_DATE + INTERVAL '30 days')::int AS due_30_count,
+        COUNT(*) FILTER (WHERE ${OPEN} AND r.renewal_date < CURRENT_DATE)::int AS lapsed_count
+      ${base}`, P);
+    const { rows: [pay] } = await db.query(`SELECT COUNT(*)::int AS overdue_count, COALESCE(SUM(r.invoice_value - COALESCE(r.payment_amount,0)),0)::float AS overdue_value
+      ${base} AND r.invoice_status = 'Sent' AND COALESCE(r.payment_status,'No') <> 'Yes'`, P);
+    const { rows: [anom] } = await db.query(`SELECT COUNT(*)::int AS count FROM renewal_anomalies a JOIN renewals r ON r.id = a.renewal_id WHERE r.is_deleted = false${S} AND a.status IN ('open','needs_review')`, P);
+    let pendingCount = 0;
+    const tid = String(tenant?.id || user.tenantId || '');
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tid)) {
+      const { rows: [pending] } = await db.query(`SELECT COUNT(*)::int AS count FROM agent_dot_steps WHERE tenant_id = $1 AND status = 'pending'`, [tid]);
+      pendingCount = pending?.count || 0;
+    }
+    return [
+      `Open renewals: ${stats.open_count}, total value ${lakh(stats.open_value)}.`,
+      `At-risk (high/critical tier): ${stats.at_risk_count}, total value ${lakh(stats.at_risk_value)}.`,
+      `Due in next 30 days: ${stats.due_30_count}.`,
+      `Lapsed/expired: ${stats.lapsed_count}.`,
+      `Overdue invoices: ${pay.overdue_count}, total outstanding ${lakh(pay.overdue_value)}.`,
+      `Open anomalies needing review: ${anom.count}.`,
+      `Agent-drafted items waiting for your approval right now: ${pendingCount}.`,
+    ].join('\n');
+  } catch (e) {
+    console.error('[nlq] gatherGroundingSnapshot failed:', e.message);
+    return '';
+  }
+}
+
+/** Shared by the "no intent matched" path and the switch's default case: tries Nemotron grounded in
+ * real portfolio numbers, logs the episode for the training dataset, and returns null (never throws)
+ * so callers always have a deterministic message ready to show instead. */
+async function tryNemotronFallback(q, user, tenant, ctx) {
+  const snapshot = await gatherGroundingSnapshot(user, tenant);
+  const nemo = await askNemotron({ question: q, groundingText: snapshot, user, tenant });
+  if (!nemo.success || !nemo.answer) return null;
+  const result = {
+    handled: true,
+    intent: 'nemotron_intelligence',
+    answer: nemo.answer,
+    followUps: HELP.slice(0, 4),
+    thinking: nemo.thinking,
+    context: ctx,
+    confidence: 0.85,
+  };
+  logNemotronTrainingEpisode({
+    tenantId: tenant?.id || user.tenantId,
+    userId: user.id,
+    question: q,
+    intent: 'nemotron_intelligence',
+    answer: nemo.answer,
+    reasoning: nemo.thinking?.rawReasoning,
+  }).catch(() => {});
+  return result;
+}
+
 const FOLLOW = {
   action_delete_renewal: ['Show deleted renewals in trash', 'Which renewals are at high risk?', 'What should I do today?'],
   action_build_quote: ['How do I send this quotation?', 'What is due in the next 30 days?', 'Which renewals are at high risk?'],
   action_reschedule_renewal: ['What is due in the next 30 days?', 'Which renewals are at high risk?'],
   proactive_recommendations: ['Build quotes for all due contracts', 'Which renewals are at high risk?'],
+  smalltalk: ['Which renewals are at high risk?', 'What is due in the next 30 days?', 'What should I do today?'],
+  greeting: ['Which renewals are at high risk?', 'What is due in the next 30 days?', 'How much revenue is at risk?', 'What needs my approval?'],
+  out_of_scope: ['Which renewals are at high risk?', 'How do I create a quotation?', 'What is due in the next 30 days?'],
+  thanks: ['Which renewals are at high risk?', 'What is due in the next 30 days?'],
   risk_list: ['How much revenue is at risk?', 'What anomalies are open?', 'What should I do today?'],
   exposure: ['Which renewals are at high risk?', 'What is due in the next 30 days?', 'Which renewals have lapsed?'],
   due_list: ['Which of these are at high risk?', 'What is due next month?', 'What should I do today?'],
@@ -124,6 +206,9 @@ const FOLLOW = {
   pending_approvals: ['Approve step 1', 'Reject step 1', 'What dots do I have?'],
   approve_step: ['What needs my approval?', 'What dots do I have?'],
   reject_step: ['What needs my approval?', 'What dots do I have?'],
+  department_performance: ['What are our highest vendor risks?', 'What is forecasted for next quarter?', 'Which renewals are at high risk?'],
+  vendor_risk: ['Which department is underperforming?', 'What is forecasted for next quarter?', 'Which renewals are at high risk?'],
+  forecast_outlook: ['Which department is underperforming?', 'What are our highest vendor risks?', 'How is the company doing?'],
 };
 
 const HELP = ['Which renewals are at high risk?', 'How much revenue is at risk?', 'What is due in the next 30 days?', 'What should I do today?', 'Any anomalies I should look at?', 'Which renewals have lapsed?', 'Why is Acme at risk?', 'How do I create a quotation?', 'How does email automation work?', 'Analyze system health', 'Watch overdue payments above ₹5 lakh', 'What needs my approval?'];
@@ -174,6 +259,14 @@ export async function submitAssistantFeedback(tenantId, query, isPositive) {
       SET ${col} = ${col} + 1
       WHERE tenant_id IS NOT DISTINCT FROM $1 AND normalized_query = $2
     `, [tenantId || null, normalized]);
+
+    // Also update dataset feedback score for Nemotron continuous training
+    await db.query(`
+      UPDATE nemotron_training_dataset
+      SET feedback_score = feedback_score + $1
+      WHERE tenant_id IS NOT DISTINCT FROM $2 AND prompt ILIKE '%' || $3 || '%'
+    `, [isPositive ? 1 : -1, tenantId || null, query.trim().slice(0, 100)]).catch(() => {});
+
     return res.rowCount > 0;
   } catch (err) {
     console.error('[assistant_learning] Failed to update feedback:', err?.message);
@@ -209,6 +302,63 @@ export async function getAssistantLearningStats(tenantId) {
 export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
   const q = String(question || '').trim().slice(0, 500);
   if (q.length < 3) return { handled: false, answer: 'Ask me something about your renewals or system help — for example “Which renewals are at high risk?” or “How do I create a quotation?”', followUps: HELP.slice(0, 4), intent: 'none' };
+
+  // Friendly check-ins: greetings, smalltalk, casual chit-chat — no DB or model needed.
+  const greetings = /^(hey+|hi+|hello+|good\s*(morning|afternoon|evening)|howdy|sup|greetings)(\s+remi|\s+rmt|\s+there)?[\s!.]*$/i;
+  const smalltalk = /\b(how are (you|u)|what'?s (up|new|going on)|how('?s| is) (it going|things? (going|been)|your day))\b/i;
+  const thanks = /^(thx|thanks?|thank (you|you very much)|ty|appreciate it|much appreciated)\s*$/i;
+  const outOfScope = /^(tell me a joke|what('?s| is) the (weather|time|date)|who are you|what can you do.*generally|can you (code|program|help me with).*python|openai|chatgpt|claude|deepseek)\b/i;
+  const firstName = (user?.name || user?.fullName || '').split(' ')[0] || 'there';
+
+  if (greetings.test(q)) {
+    return {
+      handled: true,
+      intent: 'greeting',
+      answer: `Hey ${firstName}! Great to connect with you. I'm Remi, your renewal and operations agent. How can I help you today? You can ask me to forecast renewals, find at-risk contracts, draft quotations, check overdue invoices, or navigate any feature in RMT.`,
+      followUps: ['Which renewals are at high risk?', 'What is due in the next 30 days?', 'How much revenue is at risk?', 'What needs my approval?'],
+      confidence: 1.0,
+      context: ctx,
+      thinking: { steps: ['Recognized user greeting', `Greeted ${firstName} warmly`, 'Offered renewal & operational capabilities'], durationMs: 35 }
+    };
+  }
+  if (smalltalk.test(q)) {
+    const responses = [
+      `I'm doing great, thanks for asking! ${firstName}, right? 😊 Ready to dive into your renewals whenever you are.`,
+      `All good here! Ready to help you with renewals, risk, and anything else in RMT. What's on your mind?`,
+      `I'm doing well — a bit of an idle day, actually. Got any renewals I can help you with?`,
+    ];
+    return {
+      handled: true,
+      intent: 'smalltalk',
+      answer: responses[Math.floor(Math.random() * responses.length)],
+      followUps: ['Which renewals are at high risk?', 'What is due in the next 30 days?', 'What should I do today?'],
+      confidence: 1.0,
+      context: ctx,
+      thinking: { steps: ['Recognized casual smalltalk — no tool needed', `Warming response for ${firstName}`], durationMs: 20 }
+    };
+  }
+  if (thanks.test(q)) {
+    return {
+      handled: true,
+      intent: 'thanks',
+      answer: `You're welcome! Happy to help. Anything else you need with your renewals or RMT?`,
+      followUps: ['Which renewals are at high risk?', 'What is due in the next 30 days?'],
+      confidence: 1.0,
+      context: ctx,
+      thinking: { steps: ['Recognized user gratitude', 'Warm acknowledgment with offer to help more'], durationMs: 20 }
+    };
+  }
+  if (outOfScope.test(q)) {
+    return {
+      handled: true,
+      intent: 'out_of_scope',
+      answer: `I can't help with that — I'm Remi, RMT's own renewal agent, so my knowledge is focused on renewals, contracts, quotations, pricing, risk, payments, and how to use RMT. But I'm happy to help with anything in that space!`,
+      followUps: ['Which renewals are at high risk?', 'How do I create a quotation?', 'What is due in the next 30 days?'],
+      confidence: 1.0,
+      context: ctx,
+      thinking: { steps: ['Recognized out-of-scope request', 'Declined warmly with scope reminder and redirection'], durationMs: 20 }
+    };
+  }
   const sc = buildScopeClause(user, 1, 'r', tenant), S = sc.clause, P = sc.params;
   const canSeeCost = user.role === 'super_admin' || user.role === 'dept_admin' || (user.role === 'ceo') || (user.role === 'user' && !!tenant?.allow_user_view_cost);
   const ranked = scoreIntents(q);
@@ -220,7 +370,11 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
   if ((intent === 'next_action' || intent === 'risk_list') && client && /\b(why|explain|how come)\b/i.test(q)) intent = 'risk_explain';
   if (intent === 'risk_explain' && !client) intent = 'risk_list';
   if (intent === 'client_summary' && !client) intent = null;
-  if (!intent) return { handled: false, intent: 'none', answer: 'I could not tell what you want to know. Here are some things I can answer from your renewal data and system helpdesk:', followUps: HELP.slice(0, 5), confidence: 0, context: ctx };
+  if (!intent) {
+    const nemo = await tryNemotronFallback(q, user, tenant, ctx);
+    if (nemo) return nemo;
+    return { handled: false, intent: 'none', answer: "I'm not quite sure what you're asking yet — I work best with questions about your renewals, risk, payments, quotations, or how to use RMT. Here are some things I can answer:", followUps: HELP.slice(0, 5), confidence: 0, context: ctx };
+  }
   const tr = parseNaturalTimeRange(q, { now });
   const tier = (q.toLowerCase().match(/\b(critical|high|medium|low)\b/) || [])[1];
   const topN = Math.min(25, parseInt((q.match(/\btop (\d+)\b/i) || [])[1], 10) || 10);
@@ -341,12 +495,30 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
 
       case 'action_build_quote': {
         let targetRenewal = client?.kind === 'renewal' ? client : null;
+        let ambiguousRenewals = null;
         if (!targetRenewal && client?.kind === 'client') {
-          const { rows } = await db.query(`SELECT * FROM renewals WHERE (client_id = $1 OR client_name ILIKE $2) AND is_deleted = false ORDER BY renewal_date ASC LIMIT 1`, [client.id, client.name]);
-          targetRenewal = rows[0] || null;
+          const { rows } = await db.query(`SELECT * FROM renewals WHERE (client_id = $1 OR client_name ILIKE $2) AND is_deleted = false AND renewal_confirmation NOT IN ('renewed','lost','cancelled','service_discontinued') ORDER BY renewal_date ASC LIMIT 6`, [client.id, client.name]);
+          if (rows.length > 1) ambiguousRenewals = rows;
+          else targetRenewal = rows[0] || null;
         } else if (!targetRenewal && client?.kind === 'client_name') {
-          const { rows } = await db.query(`SELECT * FROM renewals WHERE client_name ILIKE $1 AND is_deleted = false ORDER BY renewal_date ASC LIMIT 1`, [client.name]);
+          const { rows } = await db.query(`SELECT * FROM renewals WHERE client_name ILIKE $1 AND is_deleted = false AND renewal_confirmation NOT IN ('renewed','lost','cancelled','service_discontinued') ORDER BY renewal_date ASC LIMIT 6`, [client.name]);
+          if (rows.length > 1) ambiguousRenewals = rows;
+          else targetRenewal = rows[0] || null;
+        }
+
+        if (!targetRenewal && !ambiguousRenewals && (client?.kind === 'client' || client?.kind === 'client_name')) {
+          // No open renewal: fall back to the most recent one so a lapsed client can still be quoted (win-back).
+          const { rows } = await db.query(`SELECT * FROM renewals WHERE (client_name ILIKE $1) AND is_deleted = false ORDER BY renewal_date DESC LIMIT 1`, [client.name]);
           targetRenewal = rows[0] || null;
+        }
+
+        if (!targetRenewal && ambiguousRenewals) {
+          const list = ambiguousRenewals.map((r) => `${r.unique_id} (${r.service || 'service'}, due ${d10(r.renewal_date)})`).join('; ');
+          result = out('action_build_quote', `**${ambiguousRenewals[0].client_name}** has more than one open renewal: ${list}. Which one should I build the quote for? (e.g. "build quote for ${ambiguousRenewals[0].unique_id}")`, {
+            context: nextCtx,
+            thinking: generateThinkingSteps('action_build_quote', q, client)
+          });
+          break;
         }
 
         if (!targetRenewal) {
@@ -508,7 +680,7 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
         } catch (_) {}
         const answer = `Email Automation System Guide (Current State: ${autoStatus.toUpperCase()}):
 • Master Control: Super Admins can pause or resume all outbound automated notification emails anytime from Settings → Sender Config, or via the Email Automation modal in the sidebar.
-• Scheduled Dispatch: Scheduled daily dispatch triggers at 09:00 AM local time for upcoming renewal notices (60, 30, 15, 7, and 1 day out).
+• Scheduled Dispatch: Scheduled daily dispatch triggers at 09:00 AM local time for upcoming renewal notices (30, 15, 7, 3 and 0 days out by default).
 • Safety Lock: When stopped, no automated notification or reminder emails will fire, even during server reboots or cron schedules.
 • Manual Override: You can still send individual manual quotations or email logs from the renewal details page.`;
         result = out('helpdesk_email_automation', answer, {
@@ -955,7 +1127,7 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
           result = out('pending_approvals', 'Nothing is waiting on your approval right now.', { context: nextCtx });
         } else {
           result = out('pending_approvals', `${rows.length} item${rows.length === 1 ? '' : 's'} waiting for your approval.`, {
-            table: { columns: ['Step', 'Tool', 'Risk', 'Why'], rows: rows.map(s => [s.id, s.tool, s.risk, s.explanation || '—']) },
+            table: { columns: ['Step', 'Tool', 'Risk', 'Why'], rows: rows.map(s => [s.id, s.tool, s.risk, (s.explanation || '—') + (s.result?.draft ? `\n\nDraft to ${s.result.draft.to || 'client'}\nSubject: ${s.result.draft.subject}\n${String(s.result.draft.body || '').slice(0, 600)}` : '')]) },
             context: nextCtx,
             extra: { pendingSteps: rows },
             thinking: generateThinkingSteps('pending_approvals', q, client, rows.length)
@@ -979,7 +1151,7 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
         const tool = TOOLS[step.tool];
         if (!tool) { result = out(intent, 'That tool no longer exists.', { context: nextCtx }); break; }
         if (tool.risk === 'external_send' && !isAdminLike(user.role)) { result = out(intent, 'Only an admin can approve sending something to a client.', { context: nextCtx }); break; }
-        const toolResult = await tool.run(step.args, { user, tenant, db });
+        const toolResult = (step.tool === 'draft_client_email' && step.result?.preview && step.result?.draft) ? { ...step.result, preview: undefined } : await tool.run(step.args, { user, tenant, db });
         await db.query(`UPDATE agent_dot_steps SET status = 'done', result = $2, decided_by = $3, decided_at = NOW() WHERE id = $1`, [step.id, JSON.stringify(toolResult), user.id]);
         if (toolResult?.entityTable && toolResult.ok) {
           await db.query(`INSERT INTO agent_write_log (tenant_id, dot_id, step_id, user_id, tool, entity_table, entity_id, before_data, after_data) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
@@ -989,11 +1161,62 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
         break;
       }
 
+      case 'department_performance': {
+        const depts = await getDepartmentMetrics();
+        if (!depts.length) { result = out('department_performance', 'No departments are set up yet.', { context: nextCtx }); break; }
+        const sorted = [...depts].sort((a, b) => b.healthScore - a.healthScore);
+        const best = sorted[0];
+        const underperforming = depts.filter((d) => d.riskLevel === 'High' || d.revenue === 0);
+        const answer = `${best.name} is the strongest department — ${lakh(best.revenue)} revenue at ${best.marginPct}% margin, health ${best.healthScore}/100. ${underperforming.length ? `${underperforming.map((d) => d.name).join(', ')} need${underperforming.length === 1 ? 's' : ''} attention (${underperforming.length} flagged ${underperforming.length === 1 ? 'department' : 'departments'}).` : 'No department is currently flagged as high risk.'}`;
+        result = out('department_performance', answer, {
+          table: { columns: ['Department', 'Revenue', 'Margin', 'Health', 'Risk'], rows: depts.map((d) => [d.name, inr(d.revenue), `${d.marginPct}%`, `${d.healthScore}/100`, d.riskLevel]) },
+          evidence: depts.map((d) => ({ label: d.name, id: d.id })),
+          context: nextCtx,
+          thinking: generateThinkingSteps('department_performance', q, client, depts.length),
+        });
+        break;
+      }
+
+      case 'vendor_risk': {
+        const vendors = await getVendorConcentrationMetrics();
+        if (!vendors.length) { result = out('vendor_risk', 'No vendor data is available yet.', { context: nextCtx }); break; }
+        const top = vendors[0];
+        const answer = `${top.vendor} is your largest vendor concentration — ${lakh(top.totalValue)} across the portfolio, ${top.concentrationPct}% of total contract value, tier: ${top.tier}. ${vendors.length} vendor${vendors.length === 1 ? '' : 's'} total.${top.concentrationPct > 40 ? ' That concentration is high enough to be a real single-vendor risk.' : ''}`;
+        result = out('vendor_risk', answer, {
+          table: { columns: ['Vendor', 'Value', 'Share', 'Tier'], rows: vendors.slice(0, 10).map((v) => [v.vendor, inr(v.totalValue), `${v.concentrationPct}%`, v.tier]) },
+          evidence: vendors.slice(0, 10).map((v, i) => ({ label: v.vendor, id: i })),
+          context: nextCtx,
+          thinking: generateThinkingSteps('vendor_risk', q, client, vendors.length),
+        });
+        break;
+      }
+
+      case 'forecast_outlook': {
+        const forecast = await generateCorporateForecast();
+        if (forecast.status === 'insufficient_data') { result = out('forecast_outlook', forecast.message, { context: nextCtx }); break; }
+        const base = forecast.scenarios?.baseCase, opt = forecast.scenarios?.optimisticCase, cons = forecast.scenarios?.conservativeCase;
+        const answer = `Corporate trajectory is projected ${forecast.horizonSummary?.direction || 'stable'} into ${forecast.horizonSummary?.targetQuarter || 'next quarter'}. Base case: ${lakh(base?.revenue || 0)} revenue at ${base?.marginPct ?? '—'}% margin. Optimistic: ${lakh(opt?.revenue || 0)}. Conservative floor: ${lakh(cons?.revenue || 0)}.`;
+        result = out('forecast_outlook', answer, {
+          table: {
+            columns: ['Scenario', 'Revenue', 'Margin'],
+            rows: [
+              ['Conservative', inr(cons?.revenue || 0), `${cons?.marginPct ?? '—'}%`],
+              ['Base Case', inr(base?.revenue || 0), `${base?.marginPct ?? '—'}%`],
+              ['Optimistic', inr(opt?.revenue || 0), `${opt?.marginPct ?? '—'}%`],
+            ],
+          },
+          context: nextCtx,
+          thinking: generateThinkingSteps('forecast_outlook', q, client, 3),
+        });
+        break;
+      }
+
       default: {
-        result = {
+        const nemo = await tryNemotronFallback(q, user, tenant, nextCtx);
+        result = nemo || {
           handled: false,
           intent: 'none',
-          answer: 'I am not sure how to answer that yet. Try asking about renewals risk, due dates, actions, or ask helpdesk questions like “How do I create a quotation?”', 
+          answer: 'I am not sure how to answer that yet. Try asking about renewals risk, due dates, actions, or ask helpdesk questions like “How do I create a quotation?”',
           followUps: HELP.slice(0, 4),
           thinking: generateThinkingSteps('none', q, client, 0)
         };

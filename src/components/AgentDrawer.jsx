@@ -22,10 +22,12 @@ import DotGlobe from './assistant/DotGlobe';
  */
 
 const QUICK_PROMPTS = [
-  'How do I create a quotation?',
-  'How does email automation work and how do I stop it?',
-  'Think and analyze system health',
+  'Watch overdue payments above ₹5 lakh',
+  'What dots do I have?',
+  'What needs my approval?',
   'Which renewals are at high risk?',
+  'Think and analyze system health',
+  'How do I create a quotation?',
   'What is due in the next 30 days?',
 ];
 
@@ -184,9 +186,9 @@ function Row({ m, first, last, layer, onLanded, onToggleSteps, onEvidence, rate 
   const hasCard = !mine && (m.steps?.length || m.table?.rows?.length || m.evidence?.length || m.actionCard);
   return (
     <div ref={ref} className={`ask-row ${first ? 'is-first' : ''} ${last ? 'is-last' : ''} ${m.fresh && !mine ? 'is-fresh' : ''} ${m.reaction ? 'is-rated' : ''}`} data-from={mine ? 'you' : 'bot'} data-flip={m.id}>
-      {!mine && <p className="ask-name" aria-hidden="true">Ask RMT</p>}
+      {!mine && <p className="ask-name" aria-hidden="true">Remi</p>}
       {!mine && <span className="ask-av" aria-hidden="true"><SupportIcon /></span>}
-      <div className="ask-msg" tabIndex={-1} data-msg={m.id} data-rate={rate ? '' : undefined} aria-label={`${mine ? 'You' : 'Ask RMT'}: ${m.text}`}>
+      <div className="ask-msg" tabIndex={-1} data-msg={m.id} data-rate={rate ? '' : undefined} aria-label={`${mine ? 'You' : 'Remi'}: ${m.text}`}>
         <div className="ask-block ask-bubble" style={{ '--b': 0 }}><span className="ask-text"><FormattedText text={m.text} /></span>
           {m.reaction && <span className="ask-pill" aria-hidden="true">{m.reaction === 'up' ? <ThumbsUp /> : <ThumbsDown />}</span>}
         </div>
@@ -233,8 +235,8 @@ export default function AgentDrawer() {
   const navigate = useNavigate();
   const firstName = (user?.name || user?.fullName || '').split(' ')[0] || 'there';
   const welcome = useCallback(() => ([
-    { id: 'welcome-1', role: 'assistant', time: now(), text: `Hello ${firstName}! I’m Ask RMT, your assistant and help desk.` },
-    { id: 'welcome-2', role: 'assistant', time: now(), text: 'I analyse your renewal contracts, forecast portfolio health, and walk you through any RMT feature: quotations, email automation, security, CSV imports. How can I help today?' },
+    { id: 'welcome-1', role: 'assistant', time: now(), text: `Hello ${firstName}! I’m Remi, your renewal agent.` },
+    { id: 'welcome-2', role: 'assistant', time: now(), text: 'I analyse your renewal contracts, forecast portfolio health, and guide you through renewals, quotations, risk, and pricing. How can I help today?' },
   ]), [firstName]);
 
   const [open, setOpen] = useState(false);
@@ -246,6 +248,7 @@ export default function AgentDrawer() {
   const [busy, setBusy] = useState(false);
   const [context, setContext] = useState({});
   const [learningStats, setLearningStats] = useState(null);
+  const [briefingDone, setBriefingDone] = useState(false);
   const [newBelow, setNewBelow] = useState(false);
   const [bar, setBar] = useState(null);           // the rating bar: { id, x, y, above }
   const [announce, setAnnounce] = useState('');
@@ -304,6 +307,34 @@ export default function AgentDrawer() {
     }
   }, [open, fetchLearningStats, fetchProactiveAlerts]);
 
+  useEffect(() => {
+    if (!open || briefingDone) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const t = (await getValidToken?.()) || token;
+        const res = await fetch('/api/assistant/briefing', { headers: { Authorization: `Bearer ${t}` } });
+        const data = await res.json();
+        if (cancelled) return;
+        setBriefingDone(true);
+        if (data?.text) {
+          setMessages(prev => [
+            ...prev,
+            {
+              id: 'briefing-1',
+              role: 'assistant',
+              time: now(),
+              text: `💡 **Remi · noticed this on its own:**\n${data.text}`,
+            }
+          ]);
+        }
+      } catch {
+        if (!cancelled) setBriefingDone(true);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [open, briefingDone, token, getValidToken]);
+
   /* ── the thread never jumps (FLIP) ── */
   const nearEnd = () => { const t = threadRef.current; return !t || t.scrollHeight - t.scrollTop - t.clientHeight < 56; };
   const capture = (forceEnd) => {
@@ -331,13 +362,36 @@ export default function AgentDrawer() {
   });
 
   /* ── open / close ── */
-  const show = () => { setClosing(false); setOpen(true); requestAnimationFrame(() => { const t = threadRef.current; if (t) t.scrollTop = t.scrollHeight; fieldRef.current?.focus({ preventScroll: true }); }); };
+  const show = useCallback(() => {
+    setClosing(false);
+    setOpen(true);
+    requestAnimationFrame(() => {
+      const t = threadRef.current;
+      if (t) t.scrollTop = t.scrollHeight;
+      fieldRef.current?.focus({ preventScroll: true });
+    });
+  }, []);
+
   const hide = useCallback(() => {
     setBar(null);
     if (reduced()) { setOpen(false); return; }
     setClosing(true);
     setTimeout(() => { setOpen(false); setClosing(false); }, 220);
   }, []);
+
+  useEffect(() => {
+    const handleOpen = () => show();
+    const handleToggle = () => setOpen(prev => !prev);
+    window.addEventListener('open-ask-rmt', handleOpen);
+    window.addEventListener('toggle-ask-rmt', handleToggle);
+    window.openAskRMT = show;
+    return () => {
+      window.removeEventListener('open-ask-rmt', handleOpen);
+      window.removeEventListener('toggle-ask-rmt', handleToggle);
+      delete window.openAskRMT;
+    };
+  }, [show]);
+
   useEffect(() => {
     if (!open) return undefined;
     const onKey = (e) => {
@@ -421,7 +475,7 @@ export default function AgentDrawer() {
     setChips(answer.followUps || []);
     setBusy(false);
     if (below) setNewBelow(true);
-    say(`Ask RMT: ${answer.text}`);
+    say(`Remi: ${answer.text}`);
   };
   const landed = useCallback((id) => setMessages(prev => prev.map(x => (x.id === id && x.status === 'sending' ? { ...x, status: 'sent' } : x))), []);
 
@@ -472,7 +526,7 @@ export default function AgentDrawer() {
     setBar(null);
     if (!m?.query || m.reaction) return;
     setMessages(prev => prev.map(x => (x.id === id ? { ...x, reaction: up ? 'up' : 'down' } : x)));
-    say(up ? 'Marked helpful. Ask RMT learns from this.' : 'Marked not helpful. Ask RMT learns from this.');
+    say(up ? 'Marked helpful. Remi learns from this.' : 'Marked not helpful. Remi learns from this.');
     try {
       const t = (await getValidToken?.()) || token;
       await fetch('/api/assistant/feedback', {
@@ -544,8 +598,17 @@ export default function AgentDrawer() {
     <>
       {/* Floating launcher */}
       {!open && (
-        <button type="button" onClick={show} className="ask-dock" aria-label="Open Ask RMT">
-          <span className="ask-dock-label" aria-hidden="true">Ask RMT</span>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            show();
+          }}
+          className="ask-dock"
+          aria-label="Open Remi"
+        >
+          <span className="ask-dock-label" aria-hidden="true">Remi</span>
           <span className="ask-dock-orb">
             <DotGlobe points={340} radius={.3} />
             <img className="ask-dock-logo ask-logo-light" src="/Marslab_RLogo_Alpha_BG.svg" alt="" /><img className="ask-dock-logo ask-logo-dark" src="/Marslab_RLogo_White.svg" alt="" />
@@ -557,23 +620,17 @@ export default function AgentDrawer() {
       {open && <div className={`ask-scrim ${closing ? 'is-closing' : ''}`} onClick={hide} aria-hidden="true" />}
 
       {open && (
-        <section ref={winRef} className={`ask-window ${closing ? 'is-closing' : ''}`} role="dialog" aria-label="Ask RMT assistant">
+        <section ref={winRef} className={`ask-window ${closing ? 'is-closing' : ''}`} role="dialog" aria-label="Remi renewal agent">
           <header className="ask-head">
             <span className="ask-avatar" aria-hidden="true"><DotGlobe points={240} orbit={false} radius={.44} /><img className="ask-dock-logo ask-logo-light" src="/Marslab_RLogo_Alpha_BG.svg" alt="" /><img className="ask-dock-logo ask-logo-dark" src="/Marslab_RLogo_White.svg" alt="" /><i className="ask-online" /></span>
             <div className="ask-who">
-              <h2>Ask RMT</h2>
-              <p className="ask-sub"><Drum text={thinking ? 'Thinking…' : 'Online · Self-learning assistant'} /></p>
+              <h2>Remi</h2>
+              {thinking && <p className="ask-sub"><Drum text="Thinking…" /></p>}
             </div>
             <button type="button" className="ask-icon-btn" onClick={restart} aria-label="New conversation" title="New conversation"><SquarePen /></button>
             <button type="button" className="ask-icon-btn ask-full" onClick={() => { hide(); navigate('/ask'); }} title="Open full page">Full page<ArrowRight /></button>
-            <button type="button" className="ask-icon-btn" onClick={hide} aria-label="Close Ask RMT"><X /></button>
+            <button type="button" className="ask-icon-btn" onClick={hide} aria-label="Close Remi"><X /></button>
           </header>
-          {learningStats?.summary && (
-            <div className="ask-learning">
-              <Database /><span>Learned <b>{learningStats.summary.total_queries_learned || 0}</b> question patterns</span>
-              <span className="ask-learning-up"><ThumbsUp />{learningStats.summary.total_thumbs_up || 0}</span>
-            </div>
-          )}
 
           {!dismissProactive && proactiveAlerts.length > 0 && (() => {
             const a = proactiveAlerts[0];
@@ -608,11 +665,6 @@ export default function AgentDrawer() {
           <div className="ask-body">
             <div ref={threadRef} className="ask-thread" onPointerOver={onThreadOver} onPointerOut={onThreadOut} onKeyDown={onThreadKey}
               onScroll={() => { if (nearEnd()) setNewBelow(false); if (bar && !winRef.current?.querySelector('.ask-rate:focus-within')) setBar(null); }}>
-              <div className="ask-intro" data-flip="intro">
-                <span className="ask-seal" aria-hidden="true"><BrainCircuit /></span>
-                <h3>What can I help with?</h3>
-                <p>Ask about your renewals, risks and deadlines, or how to do anything in RMT.</p>
-              </div>
               <div className="ask-log" role="log" aria-label="Conversation" aria-busy={thinking}>
                 <div className="ask-day" role="separator" data-flip="day"><span>Today</span></div>
                 {messages.map((m, i) => (
@@ -678,8 +730,8 @@ export default function AgentDrawer() {
                   // Enter sends; Shift+Enter breaks the line (and nothing while composing an accent or ideogram)
                   if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); send(); }
                 }}
-                placeholder="Ask anything…"
-                aria-label="Message to Ask RMT"
+                placeholder="Ask Remi anything…"
+                aria-label="Message to Remi"
                 enterKeyHint="send"
                 maxLength={500}
               />

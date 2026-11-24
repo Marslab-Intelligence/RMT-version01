@@ -8,6 +8,7 @@ import db from '../../db.js';
 import { buildScopeClause, isRecordVisibleToUser, isAdminLike } from '../../utils/scope.js';
 import { marginOf } from '../../services/renewalIntel/financeIntel.js';
 import { sanitizeContext } from '../cognitive/injectionGuard.js';
+import { draftScenarioEmail } from '../../services/nemotronService.js';
 
 export class ToolInputError extends Error {}
 export class ToolScopeError extends Error {}
@@ -39,6 +40,42 @@ async function loadRenewal(tool, { id }, { user, tenant }) {
 }
 
 const money = (n) => `₹${Math.round(Number(n) || 0).toLocaleString('en-IN')}`;
+
+/** Scenario a renewal is actually in right now, inferred from its own fields — not a tone picker.
+ * Shared by the tool itself (when no scenario is given) and the Dots heartbeat (so the pending-queue
+ * explanation can say what situation the draft is for before anyone opens it). */
+export function detectEmailScenario(r) {
+  if (r.invoice_status === 'Sent' && r.payment_status !== 'Yes') return 'payment_overdue';
+  if (r.renewal_confirmation === 'renewed') return 'thank_you_renewed';
+  if (r.renewal_date) {
+    const daysLeft = Math.ceil((new Date(r.renewal_date) - new Date()) / (1000 * 60 * 60 * 24));
+    if (daysLeft < 0) return 'lapsed_winback';
+    if (daysLeft <= 7) return 'about_to_expire';
+  }
+  return 'standard_checkin';
+}
+export const EMAIL_SCENARIOS = ['standard_checkin', 'payment_overdue', 'about_to_expire', 'lapsed_winback', 'thank_you_renewed'];
+
+export async function buildEmailDraft(r, { tone = 'neutral', scenario } = {}) {
+  scenario = scenario || detectEmailScenario(r);
+  const renewalDateStr = r.renewal_date ? new Date(r.renewal_date).toLocaleDateString('en-IN') : 'soon';
+  const outstanding = Number(r.invoice_value || 0) - Number(r.payment_amount || 0);
+  const FALLBACK_LINES = {
+    payment_overdue: outstanding > 0 ? `We show an outstanding balance of ₹${Math.round(outstanding).toLocaleString('en-IN')} on this account. Could you help us get that settled, and let us know your renewal plans at the same time?` : 'We show an outstanding balance on this account — could you help us get that settled?',
+    about_to_expire: `The ${renewalDateStr} renewal date is coming up fast and we haven't heard back yet — could we get a quick decision or a call before then?`,
+    lapsed_winback: `We noticed the ${r.service} renewal passed its date without being renewed. No worries — happy to help pick it back up whenever works for you.`,
+    thank_you_renewed: `Thanks for confirming the ${r.service} renewal! Let us know if you have any questions about next steps.`,
+    standard_checkin: `Wanted to check in about the ${r.service} renewal due ${renewalDateStr}. ${tone === 'urgent' ? 'This is time-sensitive, so a quick response would help a lot.' : 'Happy to help with anything you need to move this forward.'}`,
+  };
+  const fallbackSubject = `${scenario === 'thank_you_renewed' ? 'Thank you' : 'Following up'} — ${r.service} renewal (${r.unique_id})`;
+  const fallbackBody = `Hi,\n\n${FALLBACK_LINES[scenario] || FALLBACK_LINES.standard_checkin}\n\nThanks.`;
+  // Real generated draft when the model server is reachable; template fallback otherwise — never
+  // sent either way, always goes through the normal approval UI before dispatch.
+  const generated = await draftScenarioEmail({ renewal: r, tone, scenario }).catch(() => null);
+  const subject = generated?.subject || fallbackSubject;
+  const body = generated?.body || fallbackBody;
+  return { draft: { to: r.client_email, subject, body }, scenario, generatedByAI: !!generated, citation: [{ table: 'renewals', id: r.id }] };
+}
 
 export const TOOLS = {
   // ── read tools ──────────────────────────────────────────────────────────────────────────────────────
@@ -170,17 +207,18 @@ export const TOOLS = {
 
   // ── external tools (always require per-use approval, never auto-sent) ─────────────────────────────────
   draft_client_email: {
-    risk: 'external_send', description: 'Draft (not send) a follow-up email to a renewal\'s client.',
-    args: { renewalId: { type: 'int', required: true }, tone: { type: 'enum', values: ['neutral', 'urgent', 'friendly'], default: 'neutral' } },
+    risk: 'external_send', description: 'Draft (not send) a scenario-appropriate follow-up email to a renewal\'s client.',
+    args: {
+      renewalId: { type: 'int', required: true },
+      tone: { type: 'enum', values: ['neutral', 'urgent', 'friendly'], default: 'neutral' },
+      scenario: { type: 'enum', values: EMAIL_SCENARIOS },
+    },
     scopeArg: { field: 'renewalId', table: 'renewals' },
     preconditions: (s) => s.renewalLoaded === true, effects: (s) => ({ ...s, draftReady: true }),
     async run(rawArgs, ctx) {
-      const { renewalId, tone } = validate(this.args, rawArgs);
+      const { renewalId, tone, scenario: scenarioArg } = validate(this.args, rawArgs);
       const r = await loadRenewal('draft_client_email', { id: renewalId }, ctx);
-      const subject = `Following up — ${r.service} renewal (${r.unique_id})`;
-      const body = `Hi,\n\nWanted to check in about the ${r.service} renewal due ${new Date(r.renewal_date).toLocaleDateString('en-IN')}. ${tone === 'urgent' ? 'This is time-sensitive, so a quick response would help a lot.' : 'Happy to help with anything you need to move this forward.'}\n\nThanks.`;
-      // never sent here — always goes through the normal approval UI before dispatch
-      return { draft: { to: r.client_email, subject, body }, citation: [{ table: 'renewals', id: r.id }] };
+      return buildEmailDraft(r, { tone, scenario: scenarioArg });
     },
   },
 };

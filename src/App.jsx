@@ -143,6 +143,7 @@ function App() {
       <Suspense fallback={<PageLoader />}>
         <Routes>
           <Route path="/login" element={<Login />} />
+          <Route path="/login/demo" element={<Login isDemo={true} />} />
           <Route path="/signup" element={<Signup />} />
           <Route path="/register" element={<Navigate to="/signup" replace />} />
           <Route path="/set-password" element={<SetPassword />} />

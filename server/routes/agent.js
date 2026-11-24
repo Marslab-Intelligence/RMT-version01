@@ -9,6 +9,7 @@ import { computeRiskScore } from '../agent/riskScorer.js';
 import { getAgentBudgetStatus } from '../agent/agentClient.js';
 import { buildScopeClause, isRecordVisibleToUser } from '../utils/scope.js';
 import { sendEmail } from '../services/emailService.js';
+import { checkNemotronHealth } from '../services/nemotronService.js';
 
 const router = express.Router();
 
@@ -17,6 +18,18 @@ const router = express.Router();
 // rather than the user finding out via a confusing failed request.
 router.get('/usage', authenticateToken, (req, res) => {
   res.json(getAgentBudgetStatus());
+});
+
+// AI model health check — tells the UI whether the LLM is reachable so the
+// agent can show "Online" vs. "Model unavailable" instead of spinning forever.
+router.get('/health', authenticateToken, async (req, res) => {
+  try {
+    const modelOk = await checkNemotronHealth();
+    res.json({ model: modelOk ? 'online' : 'offline', status: modelOk ? 'healthy' : 'unreachable' });
+  } catch (err) {
+    console.error('[agent health]', err.message);
+    res.json({ model: 'offline', status: 'error', error: err.message });
+  }
 });
 
 // Enqueue agent job (Chat / Analytics / Report)

@@ -136,10 +136,7 @@ export function issueSession(user) {
 
 // POST /api/auth/login { email, username, password, mfaCode }
 // Public list of the live demo sandbox's logins, so the login page can offer one-click demo access.
-// ONLY served by the separate demo instance (DEMO_INSTANCE=true, own port + database). The production
-// app always answers with an empty list, so onboarded clients never see demo credentials.
 router.get('/demo-accounts', async (_req, res) => {
-  if (process.env.DEMO_INSTANCE !== 'true') return res.json({ accounts: [] });
   try {
     const { rows } = await db.query(
       `SELECT dw.credentials, dw.expires_at, dw.created_at, t.company_name
@@ -474,7 +471,8 @@ router.post('/login', async (req, res) => {
     // No access token is issued until the second factor is satisfied. Users who must enrol get an
     // enrolment challenge; enrolled users get a code challenge unless this device is remembered.
     let mfaInfo = { enrolled: false, required: false, graceUntil: null };
-    if (!mfaDisabledGlobally()) {
+    const isDemoUser = Boolean(user.email?.endsWith('@demo.rmt.local'));
+    if (!mfaDisabledGlobally() && !isDemoUser) {
       const policy = await getMfaPolicy(user.tenant_id);
       const status = await getMfaStatus('user', user.id);
       const required = isMfaRequiredFor(policy, user.role);

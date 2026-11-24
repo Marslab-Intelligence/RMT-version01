@@ -5,7 +5,7 @@
 import db from '../db.js';
 import { runWithTenantContext } from '../context/tenantContext.js';
 import { plan, GOALS } from './cognitive/planner.js';
-import { TOOLS } from './tools/registry.js';
+import { TOOLS, detectEmailScenario, buildEmailDraft } from './tools/registry.js';
 
 const HEARTBEAT_MINUTES = 15;
 
@@ -25,6 +25,17 @@ export function parseGoalText(text) {
     if (/^l|lakh/i.test(moneyMatch[2] || '')) v *= 1e5; else if (/^cr|crore/i.test(moneyMatch[2] || '')) v *= 1e7;
     scope.watch = scope.watch ? 'both' : 'overdue_payments'; standards.minOverdueValue = v;
   }
+  // A separate boolean, not another scope.watch value — so it can combine with either of the above
+  // (e.g. "watch overdue payments above ₹5L and draft follow-up emails for anything needing outreach")
+  // without touching the existing watch-string matching at all.
+  if (/\b(draft|write|prepare|send)\b.*\b(email|outreach|follow[- ]?up)\b/i.test(t) || /\boutreach\b/i.test(t)) {
+    scope.outreach = true;
+    const daysMatch = t.match(/\bwithin\s+(\d{1,3})\s*days?\b/i);
+    if (daysMatch) standards.outreachWindowDays = Number(daysMatch[1]);
+  }
+  // draft_client_email is external_send — always proposed for approval regardless of authority_level
+  // (tickDot enforces this directly below), so "automatically" here only ever affects read/reversible
+  // tools like add_note, never whether an email draft needs a human to approve it.
   const authority = /\b(without asking|automatically|don'?t ask)\b/i.test(t) ? 'act_internal' : 'propose';
   return { monitoring_scope: scope, standards, authority_level: authority, understood: Object.keys(scope).length > 0 };
 }
@@ -51,8 +62,8 @@ async function queueStep(dot, toolName, args, explanation) {
   const tool = TOOLS[toolName];
   // JSONB equality (not a text-cast string compare), so Postgres's own key normalisation on both sides
   // of the comparison can never make two logically-identical args objects look different.
-  const dup = await db.query(`SELECT 1 FROM agent_dot_steps WHERE dot_id = $1 AND tool = $2 AND status = 'pending' AND args = $3::jsonb`, [dot.id, toolName, JSON.stringify(args)]);
-  if (dup.rowCount) return null; // never queue the same proposed step twice
+  const dup = await db.query(`SELECT 1 FROM agent_dot_steps WHERE dot_id = $1 AND tool = $2 AND (status = 'pending' OR (status IN ('done','approved','rejected') AND requested_at > NOW() - INTERVAL '7 days')) AND args = $3::jsonb`, [dot.id, toolName, JSON.stringify(args)]);
+  if (dup.rowCount) return null; // never queue the same proposed step twice (or re-propose one that was just approved or rejected, which would otherwise repeat every heartbeat)
   const { rows: [count] } = await db.query('SELECT COALESCE(MAX(step_index),0)::int + 1 AS n FROM agent_dot_steps WHERE dot_id = $1', [dot.id]);
   const { rows: [step] } = await db.query(`INSERT INTO agent_dot_steps (tenant_id, dot_id, step_index, tool, args, risk, explanation) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
     [dot.tenant_id, dot.id, count.n, toolName, JSON.stringify(args), tool.risk, explanation]);
@@ -69,7 +80,7 @@ async function tickDot(dot) {
     const res = await TOOLS.list_overdue_payments.run({ minValue: dot.standards.minOverdueValue || 0 }, { user: { id: dot.created_by, role: 'super_admin', tenantId: dot.tenant_id }, tenant: null });
     for (const r of res.rows.slice(0, 10)) {
       const step = await queueStep(dot, 'add_note', { renewalId: r.id, note: `Dot "${dot.title}": overdue payment of ${r.outstanding} crossed the watch threshold.` },
-        `Overdue payment ${r.outstanding} on ${r.client_name} is above the ₹${dot.standards.minOverdueValue.toLocaleString('en-IN')} threshold you set.`);
+        `Overdue payment ${r.outstanding} on ${r.client_name} is above the ₹${Number(dot.standards.minOverdueValue || 0).toLocaleString('en-IN')} threshold you set.`);
       if (step) notices.push(step);
     }
   }
@@ -80,6 +91,40 @@ async function tickDot(dot) {
     if (rate < (dot.standards.minPct || 0)) {
       const step = await queueStep(dot, 'search_renewals', { tier: 'high' }, `Renewal rate is ${rate.toFixed(1)}%, below your ${dot.standards.minPct}% target. Here are the at-risk renewals most likely to be why.`);
       if (step) notices.push(step);
+    }
+  }
+  if (scope.outreach) {
+    const windowDays = dot.standards.outreachWindowDays || 14;
+    // Renewals that genuinely need a human touchpoint right now: an overdue invoice, a renewal date
+    // closing in fast with nothing confirmed, or one that just lapsed in the last 30 days — the same
+    // three "real" scenarios detectEmailScenario() recognizes (standard/thank-you aren't urgent
+    // enough to proactively draft for; those stay available on-demand via chat).
+    const { rows } = await db.query(`
+      SELECT r.* FROM renewals r
+      WHERE r.is_deleted = false
+        AND r.renewal_confirmation NOT IN ('renewed','lost','cancelled','service_discontinued')
+        AND (
+          (r.invoice_status = 'Sent' AND COALESCE(r.payment_status,'No') <> 'Yes')
+          OR r.renewal_date BETWEEN CURRENT_DATE AND CURRENT_DATE + ($1 || ' days')::interval
+          OR (r.renewal_date < CURRENT_DATE AND r.renewal_date >= CURRENT_DATE - INTERVAL '30 days')
+        )
+      ORDER BY r.renewal_date ASC NULLS LAST
+      LIMIT 8
+    `, [windowDays]);
+    for (const r of rows) {
+      const scenario = detectEmailScenario(r);
+      const step = await queueStep(dot, 'draft_client_email', { renewalId: r.id, scenario },
+        `"${dot.title}": ${r.client_name}'s renewal (${r.unique_id}) needs outreach — ${scenario.replace(/_/g, ' ')}. Drafted for your review; nothing is sent until you approve it.`);
+      if (step) {
+        // Generate the draft now so the pending card shows the real email, not just a description.
+        // Stored in `result` (null while pending); the approve route reuses it so what was reviewed is what is saved.
+        try {
+          const preview = await Promise.race([buildEmailDraft(r, { scenario }), new Promise((_, rej) => setTimeout(() => rej(new Error('draft timeout')), 25000))]);
+          await db.query('UPDATE agent_dot_steps SET result = $2 WHERE id = $1', [step.id, JSON.stringify({ ...preview, preview: true })]);
+          step.result = { ...preview, preview: true };
+        } catch (e) { console.error(`[dots] draft preview for step ${step.id} failed: ${e.message}`); }
+        notices.push(step);
+      }
     }
   }
   await db.query('UPDATE agent_dots SET last_heartbeat_at = NOW(), next_wake_at = NOW() + ($2 || \' minutes\')::interval WHERE id = $1', [dot.id, HEARTBEAT_MINUTES]);
