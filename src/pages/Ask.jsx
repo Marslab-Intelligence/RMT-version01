@@ -26,8 +26,6 @@ import {
   Search,
   RotateCcw,
   ChevronRight,
-  PanelRightClose,
-  PanelRightOpen,
   RefreshCw,
   Zap,
   ExternalLink
@@ -138,14 +136,6 @@ export default function Ask() {
   const [ctx, setCtx] = useState({});
   const [expandedThinking, setExpandedThinking] = useState({});
   const [feedbackState, setFeedbackState] = useState({});
-  const [learningStats, setLearningStats] = useState(null);
-
-  // Right Panel: Tabs, Toggle, Search, and Action Logs
-  const [showSidePanel, setShowSidePanel] = useState(true);
-  const [activeTab, setActiveTab] = useState('logs'); // 'history' | 'logs'
-  const [historySearch, setHistorySearch] = useState('');
-  const [actionLogs, setActionLogs] = useState([]);
-  const [loadingLogs, setLoadingLogs] = useState(false);
 
   const end = useRef(null);
   const inputRef = useRef(null);
@@ -190,46 +180,9 @@ export default function Ask() {
     } catch (_) {}
   }, [msgs, activeSessionId, ctx]);
 
-  // Fetch learning stats
-  const fetchLearningStats = useCallback(async () => {
-    try {
-      const t = (await getValidToken?.()) || token;
-      const res = await fetch('/api/assistant/learning', {
-        headers: { Authorization: `Bearer ${t}` }
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setLearningStats(data);
-      }
-    } catch (_) {}
-  }, [token, getValidToken]);
-
-  // Fetch Action Logs ("what you have done")
-  const fetchActionLogs = useCallback(async () => {
-    setLoadingLogs(true);
-    try {
-      const t = (await getValidToken?.()) || token;
-      const res = await fetch('/api/assistant/action-logs', {
-        headers: { Authorization: `Bearer ${t}` }
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setActionLogs(data);
-      }
-    } catch (_) {}
-    finally {
-      setLoadingLogs(false);
-    }
-  }, [token, getValidToken]);
-
   useEffect(() => {
     end.current?.scrollIntoView({ behavior: 'smooth' });
   }, [msgs, busy]);
-
-  useEffect(() => {
-    fetchLearningStats();
-    fetchActionLogs();
-  }, [fetchLearningStats, fetchActionLogs]);
 
   // Start a fresh ChatGPT-style conversation
   const handleNewChat = () => {
@@ -295,7 +248,7 @@ export default function Ask() {
       setBusy(false);
       setTimeout(() => inputRef.current?.focus(), 50);
     }
-  }, [q, busy, ctx, token, getValidToken, fetchLearningStats, fetchActionLogs]);
+  }, [q, busy, ctx, token, getValidToken]);
 
   const handleFeedback = async (msgId, query, isPositive) => {
     if (!query || feedbackState[msgId]) return;
@@ -307,7 +260,6 @@ export default function Ask() {
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${t}` },
         body: JSON.stringify({ question: query, isPositive })
       });
-      fetchLearningStats();
     } catch (_) {}
   };
 
@@ -316,16 +268,6 @@ export default function Ask() {
   };
 
   const canOpen = user?.role !== 'ceo';
-
-  // Filtered lists for right panel
-  const filteredSessions = sessions.filter(s => 
-    s.title?.toLowerCase().includes(historySearch.toLowerCase())
-  );
-
-  const filteredLogs = actionLogs.filter(log => {
-    const txt = `${log.action} ${log.details || ''} ${log.entity_id || ''}`.toLowerCase();
-    return txt.includes(historySearch.toLowerCase());
-  });
 
   return (
     <div className="w-full flex flex-col gap-3 min-h-[calc(100vh-135px)]">
@@ -343,28 +285,11 @@ export default function Ask() {
                 Active
               </span>
             </div>
-            <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-              Autonomous quotation drafting, contract deletion, risk telemetry, and self-learning procedures
-            </p>
           </div>
         </div>
 
-        {/* Global Stats & Controls */}
+        {/* Global Controls */}
         <div className="flex items-center gap-2">
-          {learningStats?.summary && (
-            <div className="hidden md:flex items-center gap-3 text-xs border border-slate-200 dark:border-surface-700 rounded-xl px-3 py-1.5 bg-slate-50 dark:bg-surface-800/60">
-              <span className="flex items-center gap-1.5 text-slate-600 dark:text-surface-300">
-                <BrainCircuit className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400" />
-                <strong>{learningStats.summary.total_queries_learned || 0}</strong> questions indexed
-              </span>
-              <span className="text-slate-300 dark:text-surface-700">|</span>
-              <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-semibold">
-                <ThumbsUp className="w-3 h-3" />
-                {learningStats.summary.total_thumbs_up || 0} helpful
-              </span>
-            </div>
-          )}
-
           <button
             type="button"
             onClick={handleNewChat}
@@ -373,20 +298,6 @@ export default function Ask() {
           >
             <Plus className="w-3.5 h-3.5" />
             <span>New Chat</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowSidePanel(!showSidePanel)}
-            className={`px-3 py-1.5 rounded-xl text-xs font-semibold border flex items-center gap-1.5 transition-all cursor-pointer shadow-2xs ${
-              showSidePanel 
-                ? 'bg-slate-900 dark:bg-surface-800 text-white border-slate-900 dark:border-surface-700' 
-                : 'bg-white dark:bg-surface-900 text-slate-700 dark:text-surface-200 border-slate-200 dark:border-surface-800 hover:bg-slate-50'
-            }`}
-            title={showSidePanel ? "Collapse History & Logs Panel" : "Show History & Logs Panel"}
-          >
-            {showSidePanel ? <PanelRightClose className="w-3.5 h-3.5" /> : <PanelRightOpen className="w-3.5 h-3.5" />}
-            <span className="hidden sm:inline">{showSidePanel ? 'Hide Panel' : 'History & Logs'}</span>
           </button>
         </div>
       </div>
@@ -653,238 +564,8 @@ export default function Ask() {
                 <Send className="w-4 h-4" />
               </button>
             </form>
-            <p className="mx-auto max-w-3xl text-[10px] text-center text-slate-400 dark:text-zinc-500 mt-2">
-              Remi can execute real-time quotation drafting, soft deletion, and database operations based on your role permissions.
-            </p>
           </div>
         </div>
-
-        {/* Right Side Panel: History and Activity Logs (ChatGPT Style) */}
-        {showSidePanel && (
-          <aside className="w-80 xl:w-96 self-start sticky top-0 h-[calc(100vh-163px)] min-h-[360px] flex flex-col bg-white dark:bg-surface-900 border border-slate-200 dark:border-surface-800 rounded-2xl shadow-xs overflow-hidden shrink-0 animate-in slide-in-from-right-4 duration-200">
-            
-            {/* Tab Header */}
-            <div className="shrink-0 p-3 border-b border-slate-200 dark:border-surface-800 bg-slate-50/70 dark:bg-surface-800/40">
-              <div className="flex rounded-xl bg-slate-200/70 dark:bg-surface-700/60 p-0.5 text-xs font-bold">
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('logs')}
-                  className={`flex-1 py-1.5 px-2 rounded-lg flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                    activeTab === 'logs'
-                      ? 'bg-white dark:bg-surface-800 text-slate-900 dark:text-white shadow-2xs'
-                      : 'text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-white'
-                  }`}
-                >
-                  <History className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400" />
-                  <span>Action Logs</span>
-                  {actionLogs.length > 0 && (
-                    <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-brand-100 dark:bg-brand-950/60 text-brand-700 dark:text-brand-300">
-                      {actionLogs.length}
-                    </span>
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('history')}
-                  className={`flex-1 py-1.5 px-2 rounded-lg flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                    activeTab === 'history'
-                      ? 'bg-white dark:bg-surface-800 text-slate-900 dark:text-white shadow-2xs'
-                      : 'text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-white'
-                  }`}
-                >
-                  <MessageSquare className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
-                  <span>Chat History</span>
-                  {sessions.length > 0 && (
-                    <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300">
-                      {sessions.length}
-                    </span>
-                  )}
-                </button>
-              </div>
-
-              {/* Filter / Search within Right Panel */}
-              <div className="relative mt-2.5">
-                <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  value={historySearch}
-                  onChange={(e) => setHistorySearch(e.target.value)}
-                  placeholder={activeTab === 'logs' ? "Filter action logs..." : "Search past conversations..."}
-                  className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-surface-700 bg-white dark:bg-surface-800 text-slate-800 dark:text-surface-100 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-brand-400"
-                />
-              </div>
-            </div>
-
-            {/* Tab 1: Chat History (ChatGPT Sessions) */}
-            {activeTab === 'history' && (
-              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar p-3 space-y-2">
-                <div className="flex items-center justify-between pb-1 px-1">
-                  <span className="text-[11px] font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wider">
-                    Past Conversations
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleNewChat}
-                    className="text-[11px] text-brand-600 dark:text-brand-400 font-bold hover:underline flex items-center gap-1 cursor-pointer"
-                  >
-                    <Plus className="w-3 h-3" /> New
-                  </button>
-                </div>
-
-                {filteredSessions.length === 0 ? (
-                  <div className="text-center py-8 text-xs text-slate-400 dark:text-zinc-500">
-                    <MessageSquare className="w-8 h-8 mx-auto mb-2 text-slate-300 dark:text-surface-700" />
-                    <span>No saved conversations yet.</span>
-                    <p className="text-[11px] mt-1 text-slate-400">Ask a question to start your first session.</p>
-                  </div>
-                ) : (
-                  filteredSessions.map((s) => {
-                    const isActive = s.id === activeSessionId;
-                    return (
-                      <div
-                        key={s.id}
-                        onClick={() => handleSelectSession(s)}
-                        className={`group p-2.5 rounded-xl border text-xs cursor-pointer transition-all flex items-start justify-between gap-2 ${
-                          isActive
-                            ? 'bg-brand-50/80 dark:bg-brand-950/40 border-brand-300 dark:border-brand-800 text-brand-950 dark:text-brand-100 shadow-2xs'
-                            : 'bg-white dark:bg-surface-800/60 border-slate-100 dark:border-surface-700/60 hover:bg-slate-50 dark:hover:bg-surface-800 text-slate-700 dark:text-surface-200'
-                        }`}
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5 mb-1">
-                            <MessageSquare className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-brand-600 dark:text-brand-400' : 'text-slate-400'}`} />
-                            <span className="font-bold truncate block">{s.title || 'Conversation'}</span>
-                          </div>
-                          <div className="flex items-center gap-2 text-[10px] text-slate-400 dark:text-zinc-500">
-                            <span>{s.messages?.length || 0} messages</span>
-                            <span>•</span>
-                            <span>{formatTimeAgo(s.lastUpdated || s.createdAt)}</span>
-                          </div>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={(e) => handleDeleteSession(e, s.id)}
-                          className="opacity-0 group-hover:opacity-100 p-1 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-all cursor-pointer"
-                          title="Delete thread"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            )}
-
-            {/* Tab 2: Action Logs & What You Have Done */}
-            {activeTab === 'logs' && (
-              <div className="flex-1 flex flex-col min-h-0">
-                <div className="flex items-center justify-between p-2.5 px-3 border-b border-slate-100 dark:border-surface-800/80 text-[11px] font-bold text-slate-500 dark:text-zinc-400">
-                  <span className="uppercase tracking-wider">System & Action History</span>
-                  <button
-                    type="button"
-                    onClick={fetchActionLogs}
-                    className="hover:text-slate-800 dark:hover:text-white flex items-center gap-1 cursor-pointer"
-                    title="Refresh action logs"
-                  >
-                    <RefreshCw className={`w-3 h-3 ${loadingLogs ? 'animate-spin text-brand-500' : ''}`} />
-                    <span>Refresh</span>
-                  </button>
-                </div>
-
-                <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar p-3 space-y-2">
-                  {filteredLogs.length === 0 ? (
-                    <div className="text-center py-8 text-xs text-slate-400 dark:text-zinc-500">
-                      <History className="w-8 h-8 mx-auto mb-2 text-slate-300 dark:text-surface-700" />
-                      <span>No action logs recorded yet.</span>
-                      <p className="text-[11px] mt-1 text-slate-400">Actions like deleting renewals, drafting quotes, or audits appear here.</p>
-                    </div>
-                  ) : (
-                    filteredLogs.map((log, idx) => {
-                      const isQuote = log.action === 'create_quote' || log.entity_type === 'quotation';
-                      const isDelete = log.action === 'delete_soft';
-                      const isRestore = log.action === 'restore';
-                      const isNl = log.action === 'nl_query';
-
-                      let badgeColor = 'bg-slate-100 text-slate-700 dark:bg-surface-700 dark:text-zinc-300';
-                      let icon = <CheckCircle2 className="w-3.5 h-3.5 text-slate-500" />;
-                      let label = log.action;
-
-                      if (isQuote) {
-                        badgeColor = 'bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950/40 dark:text-purple-300 dark:border-purple-800';
-                        icon = <FileText className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />;
-                        label = 'Quote Drafted';
-                      } else if (isDelete) {
-                        badgeColor = 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800';
-                        icon = <Trash2 className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />;
-                        label = 'Moved to Trash';
-                      } else if (isRestore) {
-                        badgeColor = 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800';
-                        icon = <RotateCcw className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />;
-                        label = 'Restored';
-                      } else if (isNl) {
-                        badgeColor = 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800';
-                        icon = <BrainCircuit className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />;
-                        label = 'AI Query';
-                      }
-
-                      return (
-                        <div
-                          key={log.id || idx}
-                          className="p-2.5 rounded-xl border border-slate-200/80 dark:border-surface-700/80 bg-white dark:bg-surface-800/80 hover:border-slate-300 dark:hover:border-surface-600 transition-all text-xs shadow-2xs space-y-1.5"
-                        >
-                          <div className="flex items-center justify-between gap-1.5">
-                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border flex items-center gap-1 ${badgeColor}`}>
-                              {icon}
-                              {label}
-                            </span>
-                            <span className="text-[10px] text-slate-400 dark:text-zinc-500">
-                              {formatTimeAgo(log.created_at)}
-                            </span>
-                          </div>
-
-                          <p className="text-xs font-semibold text-slate-800 dark:text-surface-100 leading-snug">
-                            {log.details || log.entity_id || 'System action executed'}
-                          </p>
-
-                          <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400 pt-1 border-t border-slate-100 dark:border-surface-700/50">
-                            <span className="truncate">
-                              By: <strong className="text-slate-700 dark:text-surface-200">{log.full_name || 'Remi Autonomous'}</strong>
-                            </span>
-
-                            {isQuote && (
-                              <button
-                                type="button"
-                                onClick={() => nav('/quotations')}
-                                className="text-brand-600 dark:text-brand-400 font-bold hover:underline flex items-center gap-0.5 cursor-pointer"
-                              >
-                                <span>Desk</span>
-                                <ExternalLink className="w-3 h-3" />
-                              </button>
-                            )}
-
-                            {isDelete && (
-                              <button
-                                type="button"
-                                onClick={() => nav('/trash')}
-                                className="text-rose-600 dark:text-rose-400 font-bold hover:underline flex items-center gap-0.5 cursor-pointer"
-                              >
-                                <span>Trash</span>
-                                <ExternalLink className="w-3 h-3" />
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              </div>
-            )}
-          </aside>
-        )}
       </div>
     </div>
   );

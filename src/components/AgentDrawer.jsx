@@ -625,18 +625,12 @@ export default function AgentDrawer() {
             <span className="ask-avatar" aria-hidden="true"><DotGlobe points={240} orbit={false} radius={.44} /><img className="ask-dock-logo ask-logo-light" src="/Marslab_RLogo_Alpha_BG.svg" alt="" /><img className="ask-dock-logo ask-logo-dark" src="/Marslab_RLogo_White.svg" alt="" /><i className="ask-online" /></span>
             <div className="ask-who">
               <h2>Remi</h2>
-              <p className="ask-sub"><Drum text={thinking ? 'Thinking…' : 'Online · Your renewal agent'} /></p>
+              {thinking && <p className="ask-sub"><Drum text="Thinking…" /></p>}
             </div>
             <button type="button" className="ask-icon-btn" onClick={restart} aria-label="New conversation" title="New conversation"><SquarePen /></button>
             <button type="button" className="ask-icon-btn ask-full" onClick={() => { hide(); navigate('/ask'); }} title="Open full page">Full page<ArrowRight /></button>
             <button type="button" className="ask-icon-btn" onClick={hide} aria-label="Close Remi"><X /></button>
           </header>
-          {learningStats?.summary && (
-            <div className="ask-learning">
-              <Database /><span>Learned <b>{learningStats.summary.total_queries_learned || 0}</b> question patterns</span>
-              <span className="ask-learning-up"><ThumbsUp />{learningStats.summary.total_thumbs_up || 0}</span>
-            </div>
-          )}
 
           {!dismissProactive && proactiveAlerts.length > 0 && (() => {
             const a = proactiveAlerts[0];
@@ -671,11 +665,6 @@ export default function AgentDrawer() {
           <div className="ask-body">
             <div ref={threadRef} className="ask-thread" onPointerOver={onThreadOver} onPointerOut={onThreadOut} onKeyDown={onThreadKey}
               onScroll={() => { if (nearEnd()) setNewBelow(false); if (bar && !winRef.current?.querySelector('.ask-rate:focus-within')) setBar(null); }}>
-              <div className="ask-intro" data-flip="intro">
-                <span className="ask-seal" aria-hidden="true"><BrainCircuit /></span>
-                <h3>What can I help with?</h3>
-                <p>Ask about your renewals, risks and deadlines, or how to do anything in RMT.</p>
-              </div>
               <div className="ask-log" role="log" aria-label="Conversation" aria-busy={thinking}>
                 <div className="ask-day" role="separator" data-flip="day"><span>Today</span></div>
                 {messages.map((m, i) => (

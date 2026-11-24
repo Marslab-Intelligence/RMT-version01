@@ -281,7 +281,6 @@ export default function CeoChatHome({ onOpenClassic }) {
       <div className="flex items-center justify-between px-5 py-4 border-b border-surface-100 dark:border-surface-800/60 shrink-0">
         <div>
           <h1 className="text-sm font-bold text-surface-950 dark:text-white">{agentName}</h1>
-          <p className="text-[11px] text-surface-400">Your renewal agent</p>
         </div>
         <div className="flex items-center gap-2">
           <button
