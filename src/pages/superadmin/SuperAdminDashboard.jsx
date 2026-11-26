@@ -111,7 +111,7 @@ export default function SuperAdminDashboard() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2 self-start sm:self-auto flex-nowrap shrink-0">
+        <div className="flex flex-wrap max-w-full items-center gap-2 self-start sm:self-auto">
           <button
             type="button"
             onClick={fetchData}
@@ -353,15 +353,15 @@ export default function SuperAdminDashboard() {
 
           <div className="divide-y divide-[var(--glass-border)] text-xs">
             {usersList.slice(0, 6).map((u) => (
-              <div key={u.id} className="py-3 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
+              <div key={u.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
                   <div
                     className="w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold shrink-0 shadow-xs"
                     style={{ background: u.avatar_color || 'var(--brand)' }}
                   >
                     {u.full_name?.charAt(0)?.toUpperCase()}
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <div className="font-bold text-[var(--text-primary)] flex items-center gap-2">
                       <span>{u.full_name}</span>
                       {u.is_active === false && (
@@ -370,7 +370,7 @@ export default function SuperAdminDashboard() {
                         </span>
                       )}
                     </div>
-                    <span className="text-[var(--text-muted)] text-[11px] font-mono">{u.email}</span>
+                    <span className="block break-all text-[var(--text-muted)] text-[11px] font-mono">{u.email}</span>
                   </div>
                 </div>
 

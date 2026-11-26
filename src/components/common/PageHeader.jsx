@@ -58,8 +58,8 @@ export default function PageHeader({
   return (
     <div className={`space-y-2.5 pb-2.5 border-b border-surface-200/80 dark:border-surface-800/80 ${className}`}>
       {/* Main Row: Title, Subtitle, Context Badge, Actions & Small Back Button */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
+      <div className="flex flex-col lg:flex-row lg:flex-wrap lg:items-center justify-between gap-4">
+        <div className="min-w-0">
           <div className="flex items-center gap-2.5 flex-wrap">
             <h1 className="text-xl sm:text-2xl font-black tracking-tight text-surface-950 dark:text-white">
               {title}
@@ -78,7 +78,7 @@ export default function PageHeader({
         </div>
 
         {/* Right side: Actions, Small Back Button & Notification Bell */}
-        <div className="flex items-center gap-2 shrink-0 self-start sm:self-center flex-nowrap">
+        <div className="max-w-full flex flex-wrap items-center gap-2 self-start lg:self-center">
           {actions}
           {backTo && (
             <button

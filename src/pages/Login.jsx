@@ -605,8 +605,7 @@ export default function Login({ initialMode = 'signin', isDemo = false }) {
         />
       </div>
       <div className="as-brand">
-        <img src="/Marslab_RLogo_Alpha_BG.svg" alt="MarsLab Logo" />
-        <b>MarsLab RMT</b>
+        <img src="/marslab_logo.svg" alt="MarsLab Logo" className="as-brand-logo" />
       </div>
       <div className="as-top-nav">{ThemeToggle}</div>
 
@@ -716,56 +715,6 @@ export default function Login({ initialMode = 'signin', isDemo = false }) {
                   >
                     <Smartphone className="w-4 h-4 text-brand-500" /> Sign in with authenticator code
                   </button>
-
-                  {isDemoMode && demo.accounts?.length > 0 && (
-                    <div className="sm-demo-box mt-5 p-3.5 rounded-xl border border-brand-500/30 bg-slate-900/40 dark:bg-zinc-950/40" style={{ width: '100%' }}>
-                      <div className="flex items-center justify-between mb-2">
-                        <span className="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
-                          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                          Demo Profiles
-                        </span>
-                        <span className="text-[10px] text-amber-500 font-medium px-2 py-0.5 rounded bg-amber-400/10 border border-amber-400/20">
-                          {demo.workspace}
-                        </span>
-                      </div>
-                      <div className="space-y-1.5">
-                        {demo.accounts.map((a) => (
-                          <div
-                            key={a.email}
-                            className="flex items-center justify-between gap-2 p-2 rounded-lg border border-slate-200 dark:border-zinc-800/80 bg-white dark:bg-zinc-900/60 hover:border-brand-500/50 hover:bg-brand-500/5 transition-all duration-150 group"
-                          >
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEmail(a.email);
-                                setPassword(a.password);
-                                setErrorMessage('');
-                              }}
-                              className="text-left min-w-0 flex-1 cursor-pointer"
-                              title="Fill login form with this profile"
-                            >
-                              <div className="text-xs font-bold text-slate-800 dark:text-zinc-100 group-hover:text-brand-600 dark:group-hover:text-brand-400 transition-colors">
-                                {a.name || a.roleName || (a.role ? a.role.replace('_', ' ').toUpperCase() : 'User')}
-                              </div>
-                              <div className="text-[10px] text-slate-500 dark:text-zinc-400 truncate">{a.email}</div>
-                            </button>
-                            <button
-                              type="button"
-                              disabled={submitting}
-                              onClick={() => {
-                                setEmail(a.email);
-                                setPassword(a.password);
-                                executeLogin(a.email, a.password);
-                              }}
-                              className="text-[11px] font-bold px-2.5 py-1 rounded-md bg-brand-600/20 hover:bg-brand-600 text-brand-600 dark:text-brand-300 hover:text-white border border-brand-500/40 hover:border-brand-500 transition-all disabled:opacity-50 cursor-pointer shadow-sm"
-                            >
-                              Sign in →
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
 
                   <div className="mt-2 text-center space-y-1" style={{ width: '100%' }}>
                     <a
@@ -909,15 +858,43 @@ export default function Login({ initialMode = 'signin', isDemo = false }) {
         <div className="as-panels">
           <div className="as-panel is-left">
             <div className="as-panel-content">
-              <h3>New here?</h3>
-              <p>Create your workspace account and start automating renewals in minutes.</p>
-              <button
-                type="button"
-                className="as-btn-ghost"
-                onClick={() => { setMode('signup'); setErrorMessage(''); }}
-              >
-                Sign up
-              </button>
+              {isDemoMode && demo.accounts?.length > 0 ? (
+                <>
+                  <h3>Demo Accounts</h3>
+                  <p>Pick a role to explore RMT instantly{demo.workspace ? ` — ${demo.workspace}` : ''}.</p>
+                  <div className="as-demo-box">
+                    {demo.accounts.map((a) => (
+                      <div
+                        key={a.email}
+                        className="as-demo-item"
+                        onClick={() => {
+                          setEmail(a.email);
+                          setPassword(a.password);
+                          setErrorMessage('');
+                        }}
+                      >
+                        <div className="as-demo-item-main">
+                          <div className="as-demo-role">{a.name || a.roleName || (a.role ? a.role.replace('_', ' ') : 'User')}</div>
+                          <div className="as-demo-email">{a.email}</div>
+                        </div>
+                        <span className="as-demo-select">Select →</span>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <h3>New here?</h3>
+                  <p>Create your workspace account and start automating renewals in minutes.</p>
+                  <button
+                    type="button"
+                    className="as-btn-ghost"
+                    onClick={() => { setMode('signup'); setErrorMessage(''); }}
+                  >
+                    Sign up
+                  </button>
+                </>
+              )}
             </div>
           </div>
           <div className="as-panel is-right">

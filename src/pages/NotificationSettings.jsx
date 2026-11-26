@@ -24,7 +24,7 @@ export default function NotificationSettings() {
   return (
     <div className="space-y-5">
       <PageHeader title="Notification settings" subtitle="Choose how and when RMT reaches you — in the app, by email, or in your team chat" />
-      <div className="flex gap-1 border-b border-slate-200 dark:border-white/10">{tabs.map(([k, l, I]) => <button key={k} onClick={() => setTab(k)} className={`px-3 py-2 text-xs font-semibold flex items-center gap-1.5 border-b-2 -mb-px ${tab === k ? 'border-brand-500 text-brand-600 dark:text-brand-300' : 'border-transparent text-slate-500'}`}><I className="w-3.5 h-3.5" />{l}</button>)}</div>
+      <div className="flex flex-wrap gap-1 border-b border-slate-200 dark:border-white/10">{tabs.map(([k, l, I]) => <button key={k} onClick={() => setTab(k)} className={`px-3 py-2 text-xs font-semibold flex items-center gap-1.5 border-b-2 -mb-px ${tab === k ? 'border-brand-500 text-brand-600 dark:text-brand-300' : 'border-transparent text-slate-500'}`}><I className="w-3.5 h-3.5" />{l}</button>)}</div>
       {tab === 'mine' && <Prefs />}
       {tab === 'log' && <Log isOwner={isOwner} />}
       {tab === 'channels' && isOwner && <Channels />}

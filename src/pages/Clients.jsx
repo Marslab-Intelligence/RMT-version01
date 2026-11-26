@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { Search, X, Building2, Link2, Merge } from 'lucide-react';
+import { Search, X, Building2, Link2, Merge, ArrowUp } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useDomain } from '../context/DomainContext';
 import PageHeader from '../components/common/PageHeader';
@@ -22,6 +22,9 @@ export default function Clients() {
   const [error, setError] = useState(null);
   const [reloadNonce, setReloadNonce] = useState(0);
   const detailRequest = useRef(null);
+  const scrollRef = useRef(null);
+  const [showTop, setShowTop] = useState(false);
+  const scrollToTop = () => scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
   const api = useCallback(async (path, method = 'GET', body, signal) => {
     const r = await authFetch(`/api/clients${path}`, {
       method,
@@ -90,10 +93,29 @@ export default function Clients() {
           <button type="button" onClick={() => setReloadNonce((n) => n + 1)} className="btn-secondary text-xs px-3 py-1.5">Retry</button>
         </div>
       ) : !data ? <p className="text-xs text-slate-500">No data available.</p> : (
-        <div className="card overflow-hidden"><table className="w-full text-xs"><thead className="bg-black/[0.04] dark:bg-white/5 text-left text-slate-500"><tr><th className="px-3 py-2">{terms.client}</th><th>{terms.renewals}</th><th>Open</th><th className="text-right">Total value</th><th>Risk</th><th>Next due</th></tr></thead>
-          <tbody>{data.rows.map(c => <tr key={c.id} onClick={() => open(c.id)} className="border-t border-slate-100 dark:border-white/5 hover:bg-brand-50/50 dark:hover:bg-white/5 cursor-pointer"><td className="px-3 py-2"><p className="font-semibold text-slate-800 dark:text-slate-100">{c.name}</p><p className="text-slate-500">{c.email || c.phone || ''}</p></td><td>{c.renewals}</td><td>{c.open_renewals}</td><td className="text-right tabular-nums">{inr(c.total_value)}</td><td>{c.open_renewals ? <TierChip tier={tierOf(c.max_risk)} score={c.max_risk} /> : '—'}</td><td>{c.next_renewal ? String(c.next_renewal).slice(0, 10) : '—'}</td></tr>)}
-            {data.rows.length === 0 && <tr><td colSpan="6" className="px-3 py-8 text-center text-slate-500">No {terms.clients.toLowerCase()} yet.</td></tr>}</tbody></table>
-          <p className="px-3 py-2 text-[11px] text-slate-400">{data.total} {terms.clients.toLowerCase()}</p></div>)}
+        <div className="card overflow-hidden relative">
+          <div
+            ref={scrollRef}
+            onScroll={(e) => setShowTop(e.currentTarget.scrollTop > 240)}
+            className="overflow-y-auto overflow-x-auto custom-scrollbar max-h-[calc(100vh-290px)]"
+          >
+            <table className="w-full text-xs"><thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-900 shadow-xs text-left text-slate-500"><tr><th className="px-3 py-2">{terms.client}</th><th>{terms.renewals}</th><th>Open</th><th className="text-right">Total value</th><th>Risk</th><th>Next due</th></tr></thead>
+              <tbody>{data.rows.map(c => <tr key={c.id} onClick={() => open(c.id)} className="border-t border-slate-100 dark:border-white/5 hover:bg-brand-50/50 dark:hover:bg-white/5 cursor-pointer"><td className="px-3 py-2"><p className="font-semibold text-slate-800 dark:text-slate-100">{c.name}</p><p className="text-slate-500">{c.email || c.phone || ''}</p></td><td>{c.renewals}</td><td>{c.open_renewals}</td><td className="text-right tabular-nums">{inr(c.total_value)}</td><td>{c.open_renewals ? <TierChip tier={tierOf(c.max_risk)} score={c.max_risk} /> : '—'}</td><td>{c.next_renewal ? String(c.next_renewal).slice(0, 10) : '—'}</td></tr>)}
+                {data.rows.length === 0 && <tr><td colSpan="6" className="px-3 py-8 text-center text-slate-500">No {terms.clients.toLowerCase()} yet.</td></tr>}</tbody></table>
+          </div>
+          <p className="px-3 py-2 text-[11px] text-slate-400 border-t border-slate-100 dark:border-white/5">{data.total} {terms.clients.toLowerCase()}</p>
+          {showTop && (
+            <button
+              type="button"
+              onClick={scrollToTop}
+              aria-label="Scroll to top"
+              className="absolute bottom-4 right-4 w-9 h-9 rounded-full bg-brand-600 hover:bg-brand-500 text-white shadow-lg flex items-center justify-center transition-all"
+            >
+              <ArrowUp className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+      )}
       {sel && <Profile sel={sel} api={api} terms={terms} user={user} nav={nav} onClose={closeDetail} onChanged={() => { open(sel.client.id); }} />}
     </div>
   );

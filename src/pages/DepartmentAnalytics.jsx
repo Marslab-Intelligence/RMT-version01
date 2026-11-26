@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import toast from 'react-hot-toast';
+import SegmentedSwitch from '../components/common/SegmentedSwitch';
 import {
   Building2,
   ArrowLeft,
@@ -284,78 +285,58 @@ export default function DepartmentAnalytics() {
         </div>
 
         {/* ── INTERACTIVE TAB NAVIGATION ── */}
-        <div className="p-1.5 glass rounded-2xl border border-surface-200/80 dark:border-surface-700/80 shadow-xs flex items-center gap-2 overflow-x-auto">
-          <button
-            type="button"
-            onClick={() => switchTab('overview')}
-            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all ${
-              activeTab === 'overview'
-                ? 'bg-brand-600 text-white shadow-md'
-                : 'text-surface-600 dark:text-surface-300 hover:bg-surface-100 dark:hover:bg-surface-800/60'
-            }`}
-          >
-            <BarChart3 className="w-4 h-4" />
-            <span>All Overview</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => switchTab('comparison')}
-            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all ${
-              activeTab === 'comparison'
-                ? 'bg-brand-600 text-white shadow-md'
-                : 'text-surface-600 dark:text-surface-300 hover:bg-surface-100 dark:hover:bg-surface-800/60'
-            }`}
-          >
-            <Percent className="w-4 h-4" />
-            <span>Cross-Department Comparison</span>
-            <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-              activeTab === 'comparison' ? 'bg-white/20 text-white' : 'bg-brand-50 dark:bg-brand-950/50 text-brand-600 dark:text-brand-400'
-            }`}>
-              {departments.length}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => switchTab('vendors')}
-            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all ${
-              activeTab === 'vendors'
-                ? 'bg-brand-600 text-white shadow-md'
-                : 'text-surface-600 dark:text-surface-300 hover:bg-surface-100 dark:hover:bg-surface-800/60'
-            }`}
-          >
-            <Flame className="w-4 h-4" />
-            <span>Vendor Concentration</span>
-            {vendorConcentration?.vendors && (
-              <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-                activeTab === 'vendors' ? 'bg-white/20 text-white' : 'bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400'
-              }`}>
-                {vendorConcentration.vendors.length}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => switchTab('leaderboard')}
-            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all ${
-              activeTab === 'leaderboard'
-                ? 'bg-brand-600 text-white shadow-md'
-                : 'text-surface-600 dark:text-surface-300 hover:bg-surface-100 dark:hover:bg-surface-800/60'
-            }`}
-          >
-            <Award className="w-4 h-4" />
-            <span>Company Leaderboard</span>
-            {companyLeaderboard?.byProfit && (
-              <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-                activeTab === 'leaderboard' ? 'bg-white/20 text-white' : 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400'
-              }`}>
-                {companyLeaderboard.byProfit.length}
-              </span>
-            )}
-          </button>
-        </div>
+        <SegmentedSwitch
+          className="overflow-x-auto"
+          value={activeTab}
+          onChange={switchTab}
+          options={[
+            {
+              value: 'overview',
+              icon: <BarChart3 className="w-4 h-4" />,
+              label: 'All Overview',
+            },
+            {
+              value: 'comparison',
+              icon: <Percent className="w-4 h-4" />,
+              label: (
+                <>
+                  Cross-Department Comparison
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-current/10">
+                    {departments.length}
+                  </span>
+                </>
+              ),
+            },
+            {
+              value: 'vendors',
+              icon: <Flame className="w-4 h-4" />,
+              label: (
+                <>
+                  Vendor Concentration
+                  {vendorConcentration?.vendors && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-current/10">
+                      {vendorConcentration.vendors.length}
+                    </span>
+                  )}
+                </>
+              ),
+            },
+            {
+              value: 'leaderboard',
+              icon: <Award className="w-4 h-4" />,
+              label: (
+                <>
+                  Company Leaderboard
+                  {companyLeaderboard?.byProfit && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-current/10">
+                      {companyLeaderboard.byProfit.length}
+                    </span>
+                  )}
+                </>
+              ),
+            },
+          ]}
+        />
 
         {/* ─────────────────────────────────────────────────────────────────────────
             TAB 1: ALL OVERVIEW (The combined multi-panel executive view)

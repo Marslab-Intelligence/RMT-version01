@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { confirmDialog } from '../components/ConfirmHost';
 import { useAuth } from '../context/AuthContext';
 import toast from 'react-hot-toast';
@@ -48,12 +48,16 @@ import {
   Info,
   Check,
   X,
-  UploadCloud
+  ArrowRight,
+  UploadCloud,
+  ArrowUp
 } from 'lucide-react';
 import GlassSelect from '../components/GlassSelect';
 import NotificationBell from '../components/common/NotificationBell';
 import RollingNumber from '../components/common/RollingNumber';
 import VendorPricingUploadModal from '../components/VendorPricingUploadModal';
+import '../components/memberSetup/memberSetup.css';
+import '../components/memberSetup/userAccess.css';
 
 const PALETTE = [
   '#a559a5', // Indigo
@@ -117,6 +121,8 @@ export default function Pricing() {
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+  const tableScrollRef = useRef(null);
+  const [showScrollTop, setShowScrollTop] = useState(false);
 
   // Form states
   const [formData, setFormData] = useState({
@@ -486,86 +492,95 @@ export default function Pricing() {
   };
 
   return (
-    <div className="space-y-6 w-full pb-16 animate-fadeIn">
+    <div className="space-y-6 w-full pb-6 animate-fadeIn">
 
 
-      {/* ── HEADER WITH ACTIONS ── */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-3">
-            <span className="p-3 rounded-2xl glass-tile-primary shadow-sm flex items-center justify-center">
-              <Tag className="w-6 h-6 text-[var(--accent-primary)]" />
-            </span>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="glass-pill glass-pill-primary text-[10.5px] uppercase tracking-wider font-extrabold">
-                  {isRegularUser ? (
-                    <ShieldCheck className="w-3.5 h-3.5" />
-                  ) : isDeptAdmin ? (
-                    <Building2 className="w-3.5 h-3.5" />
-                  ) : (
-                    <Sparkles className="w-3.5 h-3.5" />
-                  )}
-                  {scopeBadgeText}
-                </span>
-                <span className="w-2 h-2 rounded-full bg-[var(--accent-success)] animate-pulse shadow-xs" />
-              </div>
-              <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-[var(--text-primary)] mt-1.5">
-                {pageTitle}
-              </h1>
-            </div>
+      {/* ── 1. Top Executive Plan & Pricing Header Bar ── */}
+      <section className="ua-hero">
+        <div className="ua-top">
+          <div>
+            <p className="ua-kicker">
+              {isRegularUser ? (
+                <ShieldCheck />
+              ) : isDeptAdmin ? (
+                <Building2 />
+              ) : (
+                <Sparkles />
+              )}
+              {scopeBadgeText}
+              <span><ShieldCheck />Active ERP Margin Engine</span>
+              <span><Tag />Live Pricing Matrix</span>
+            </p>
+
+            <h1>{pageTitle}</h1>
+
+            <p className="ua-sub">
+              {pageSubtitle}
+            </p>
           </div>
-          <p className="mt-2 text-xs sm:text-sm text-[var(--text-secondary)] font-medium">
-            {pageSubtitle}
-          </p>
+
+          <div className="ua-actions">
+            {analytics && (
+              <div className="ua-seats hidden xl:inline-flex" title="Catalog Average ERP Margin Target">
+                <Percent />
+                <span>Target Margin <b>+{analytics.catalog_avg_margin_percent || analytics.net_margin_percent}%</b></span>
+                <span className="ua-free">
+                  {analytics.active_contracts_count || 0} contracts
+                </span>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={fetchPricingData}
+              disabled={loading}
+              className="ua-seats !px-4 hover:bg-[var(--ms-accent-s)] hover:border-[var(--ms-accent)] transition-all cursor-pointer font-bold text-xs"
+              title="Refresh live pricing & ERP margin calculations"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 text-[var(--ms-accent)] ${loading ? 'animate-spin' : ''}`} />
+              <span>Refresh Data</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsUploadModalOpen(true)}
+              className="ua-seats !px-4 hover:bg-[var(--ms-accent-s)] hover:border-[var(--ms-accent)] transition-all cursor-pointer font-bold text-xs"
+              title="Upload vendor price sheet (Excel, CSV, PDF) with AI extraction"
+            >
+              <UploadCloud className="w-3.5 h-3.5 text-[var(--ms-accent)]" />
+              <span>Upload Vendor Sheet</span>
+            </button>
+
+            <button
+              type="button"
+              className="ua-go"
+              onClick={() => {
+                setEditingProduct(null);
+                setIsCustomVendor(false);
+                setIsCustomServicePlan(false);
+                const defaultCategory = isRegularUser
+                  ? (analytics?.scope?.service_name || user?.categoryName || 'Software & Services')
+                  : (isDeptAdmin && analytics?.scope?.allowed_services?.[0]) || 'Software & Services';
+                setFormData({
+                  vendor: 'Microsoft',
+                  product_name: '',
+                  service_category: defaultCategory,
+                  purchase_cost: '',
+                  sales_cost: '',
+                  erp_price: ''
+                });
+                setIsAddModalOpen(true);
+              }}
+            >
+              <Plus />
+              <span>Add Product Pricing</span>
+              <ArrowRight className="ua-arrow" />
+            </button>
+
+            <NotificationBell />
+          </div>
         </div>
-
-        <div className="flex items-center gap-2.5 shrink-0 self-start sm:self-center flex-nowrap">
-          <button
-            onClick={fetchPricingData}
-            disabled={loading}
-            className="btn-secondary !px-3.5 !py-2 !rounded-xl text-xs font-bold h-9 flex items-center gap-1.5"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>Refresh Data</span>
-          </button>
-
-          <button
-            onClick={() => setIsUploadModalOpen(true)}
-            className="btn-secondary !px-4 !py-2 !rounded-xl text-xs font-bold shadow-md hover:shadow-lg transition-all h-9 flex items-center gap-1.5 border border-purple-500/40 text-purple-300 hover:text-purple-100 hover:bg-purple-500/15"
-            title="Upload vendor price sheet (Excel, CSV, PDF) with AI extraction"
-          >
-            <Sparkles className="w-4 h-4 text-purple-400" />
-            <span>Upload Vendor Sheet</span>
-          </button>
-
-          <button
-            onClick={() => {
-              setEditingProduct(null);
-              setIsCustomVendor(false);
-              setIsCustomServicePlan(false);
-              const defaultCategory = isRegularUser
-                ? (analytics?.scope?.service_name || user?.categoryName || 'Software & Services')
-                : (isDeptAdmin && analytics?.scope?.allowed_services?.[0]) || 'Software & Services';
-              setFormData({
-                vendor: 'Microsoft',
-                product_name: '',
-                service_category: defaultCategory,
-                purchase_cost: '',
-                sales_cost: '',
-                erp_price: ''
-              });
-              setIsAddModalOpen(true);
-            }}
-            className="btn-primary !px-4 !py-2 !rounded-xl text-xs font-bold shadow-md hover:shadow-lg transition-all h-9 flex items-center gap-1.5"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Add Product Pricing</span>
-          </button>
-
-          <NotificationBell />
-        </div>
-      </div>
+      </section>
 
       {/* ── EXECUTIVE DATA ANALYTICAL DASHBOARD ── */}
       {analytics && (
@@ -1349,7 +1364,7 @@ export default function Pricing() {
 
       {/* ── PRODUCT PRICING CATALOG TABLE ── */}
       {(viewMode === 'all' || viewMode === 'table') && (
-        <div className="glass-panel overflow-hidden rounded-2xl border border-[var(--glass-border)] shadow-md">
+        <div className="glass-panel overflow-hidden rounded-2xl border border-[var(--glass-border)] shadow-md flex flex-col relative">
           {loading ? (
             <div className="p-16 text-center text-[var(--text-muted)] text-sm">
               <RefreshCw className="w-7 h-7 animate-spin mx-auto mb-3 text-[var(--accent-primary)]" />
@@ -1360,34 +1375,43 @@ export default function Pricing() {
               No products found matching your current search criteria.
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="bg-[var(--glass-bg-nested)] border-b border-[var(--glass-border)] text-[11px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
-                    <th className="px-5 py-4">
-                      Vendor & Product
-                    </th>
-                    <th className="px-4 py-4">
-                      Service Plan
-                    </th>
-                    <th className="px-4 py-4 text-right">
-                      Purchase Cost (COGS)
-                    </th>
-                    <th className="px-4 py-4 text-right bg-[var(--glass-tint-warning)] text-[var(--accent-warning)] border-x border-[var(--glass-border-tint-warning)]">
-                      Standard ERP Price
-                    </th>
-                    <th className="px-4 py-4 text-right">
-                      Contract Sales Cost
-                    </th>
-                    <th className="px-4 py-4 text-right">
-                      Net Margin & Profit
-                    </th>
-                    <th className="px-4 py-4 text-center">
-                      Actions
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--glass-border)] text-xs">
+            <>
+              <div
+                ref={tableScrollRef}
+                onScroll={(e) => setShowScrollTop(e.currentTarget.scrollTop > 200)}
+                className={`overflow-y-auto overflow-x-auto custom-scrollbar overscroll-contain ${
+                  viewMode === 'table'
+                    ? 'max-h-[calc(100vh-270px)] min-h-[460px]'
+                    : 'max-h-[calc(100vh-240px)] min-h-[440px]'
+                }`}
+              >
+                <table className="w-full text-left border-collapse">
+                  <thead className="sticky top-0 z-20 backdrop-blur-md shadow-xs">
+                    <tr className="border-b border-[var(--glass-border)] text-[11px] font-extrabold uppercase tracking-wider text-[var(--text-muted)] bg-[var(--glass-surface-2,var(--glass-bg-nested))] dark:bg-[#1a1424]">
+                      <th className="px-5 py-4 bg-[var(--glass-surface-2,var(--glass-bg-nested))] dark:bg-[#1a1424]">
+                        Vendor & Product
+                      </th>
+                      <th className="px-4 py-4 bg-[var(--glass-surface-2,var(--glass-bg-nested))] dark:bg-[#1a1424]">
+                        Service Plan
+                      </th>
+                      <th className="px-4 py-4 text-right bg-[var(--glass-surface-2,var(--glass-bg-nested))] dark:bg-[#1a1424]">
+                        Purchase Cost (COGS)
+                      </th>
+                      <th className="px-4 py-4 text-right bg-[var(--glass-tint-warning)] text-[var(--accent-warning)] border-x border-[var(--glass-border-tint-warning)]">
+                        Standard ERP Price
+                      </th>
+                      <th className="px-4 py-4 text-right bg-[var(--glass-surface-2,var(--glass-bg-nested))] dark:bg-[#1a1424]">
+                        Contract Sales Cost
+                      </th>
+                      <th className="px-4 py-4 text-right bg-[var(--glass-surface-2,var(--glass-bg-nested))] dark:bg-[#1a1424]">
+                        Net Margin & Profit
+                      </th>
+                      <th className="px-4 py-4 text-center bg-[var(--glass-surface-2,var(--glass-bg-nested))] dark:bg-[#1a1424]">
+                        Actions
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--glass-border)] text-xs">
                   {filteredProducts.map((p) => {
                     const purchaseCost = parseFloat(p.purchase_cost || 0);
                     const salesCost = parseFloat(p.sales_cost || (p.erp_price > 0 ? p.erp_price : (p.discounted_price || p.list_price || 0)));
@@ -1494,6 +1518,25 @@ export default function Pricing() {
                 </tbody>
               </table>
             </div>
+
+            {/* Card Footer with count summary & scroll to top */}
+            <div className="px-5 py-3 border-t border-[var(--glass-border)] bg-[var(--glass-bg-nested)]/70 flex items-center justify-between text-xs text-[var(--text-muted)] shrink-0">
+              <span className="font-semibold">
+                Showing <strong className="text-[var(--text-primary)]">{filteredProducts.length}</strong> of{' '}
+                <strong className="text-[var(--text-primary)]">{products.length}</strong> catalog items
+              </span>
+              {showScrollTop && (
+                <button
+                  type="button"
+                  onClick={() => tableScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold text-[var(--accent-primary)] hover:bg-[var(--glass-tint-primary)] transition-all cursor-pointer"
+                >
+                  <ArrowUp className="w-3.5 h-3.5" />
+                  <span>Back to top</span>
+                </button>
+              )}
+            </div>
+          </>
           )}
         </div>
       )}

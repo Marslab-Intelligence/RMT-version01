@@ -10,6 +10,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import AppSelect from '../../components/AppSelect';
 import RollingNumber from '../../components/common/RollingNumber';
+import SegmentedSwitch from '../../components/common/SegmentedSwitch';
 
 // ── formatting ──────────────────────────────────────────────────────────────────────────────────────────────
 const inr = (n) => {
@@ -210,7 +211,12 @@ export default function CeoQuarterReview({ embedded = false }) {
             <span className="px-2 text-xs font-black text-surface-900 dark:text-white whitespace-nowrap">{m.focus.label}{m.focus.state !== 'closed' ? ` · ${STATE_NOTE[m.focus.state]}` : ''}</span>
             <button onClick={() => stepQuarter(1)} className="p-1.5 hover:bg-surface-100 dark:hover:bg-white/10 rounded-r-xl cursor-pointer" aria-label="Later quarter"><ChevronRight className="w-4 h-4" /></button>
           </div>
-          <div className="inline-flex p-0.5 rounded-xl border border-surface-200 dark:border-white/10 bg-white/70 dark:bg-white/5 text-xs font-bold">{MODES.map(([k, l]) => <button key={k} onClick={() => setParam('mode', k === 'yoy' ? '' : k)} className={`px-2.5 py-1.5 rounded-lg cursor-pointer ${mode === k ? 'bg-brand-600 text-white shadow' : 'text-surface-600 dark:text-surface-300'}`}>{l}</button>)}</div>
+          <SegmentedSwitch
+            size="sm"
+            value={mode}
+            onChange={(k) => setParam('mode', k === 'yoy' ? '' : k)}
+            options={MODES.map(([k, l]) => ({ value: k, label: l }))}
+          />
           <div className="w-40"><AppSelect value={measure} onChange={(e) => setParam('measure', e.target.value === 'rate' ? '' : e.target.value)} size="sm">{MEASURES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</AppSelect></div>
           <div className="w-40"><AppSelect value={dept} onChange={(e) => setParam('dept', e.target.value)} size="sm"><option value="">All departments</option>{depts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</AppSelect></div>
           <div className="ml-auto flex gap-2">

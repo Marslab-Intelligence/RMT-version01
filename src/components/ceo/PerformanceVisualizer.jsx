@@ -150,7 +150,7 @@ export default function PerformanceVisualizer({
         </div>
 
         {/* View Mode Switcher */}
-        <div className="inline-flex items-center p-1 rounded-xl bg-surface-100 dark:bg-surface-800/90 border border-surface-200/80 dark:border-surface-700/80 self-start sm:self-auto">
+        <div className="inline-flex flex-wrap max-w-full items-center p-1 rounded-xl bg-surface-100 dark:bg-surface-800/90 border border-surface-200/80 dark:border-surface-700/80 self-start sm:self-auto">
           <button
             type="button"
             onClick={() => setViewMode('composition')}
@@ -193,12 +193,12 @@ export default function PerformanceVisualizer({
       {/* ── View 1: Cashflow Layer (Stacked Composition with Margin Badges) ── */}
       {viewMode === 'composition' && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between text-xs text-surface-500 dark:text-surface-400 px-1">
-            <span className="flex items-center gap-1.5 font-medium">
-              <Info className="w-3.5 h-3.5 text-brand-500" />
+          <div className="flex flex-col lg:flex-row gap-3 lg:items-center justify-between text-xs text-surface-500 dark:text-surface-400 px-1">
+            <span className="min-w-0 font-medium">
+              <Info className="inline-block mr-1.5 w-3.5 h-3.5 text-brand-500" />
               Each column stacks <strong>Sourcing Cost</strong> (rose) and <strong>Net Profit</strong> (emerald) to sum to <strong>Total Revenue</strong>
             </span>
-            <div className="flex items-center gap-4">
+            <div className="flex flex-wrap shrink-0 items-center gap-4">
               <div className="flex items-center gap-1.5 font-semibold text-[11.5px]">
                 <span className="w-2.5 h-2.5 rounded-sm bg-rose-500/80" />
                 <span>Supplier Cost</span>

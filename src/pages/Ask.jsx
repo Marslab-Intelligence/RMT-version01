@@ -3,7 +3,6 @@ import { useNavigate } from 'react-router-dom';
 import { 
   Send, 
   Sparkles, 
-  Loader2, 
   Link2, 
   BrainCircuit, 
   ChevronDown, 
@@ -28,11 +27,16 @@ import {
   ChevronRight,
   RefreshCw,
   Zap,
-  ExternalLink
+  ExternalLink,
+  Paperclip
 } from 'lucide-react';
+import { motion } from 'framer-motion';
 import { useAuth } from '../context/AuthContext';
 import PageHeader from '../components/common/PageHeader';
 import ActionCard from '../components/common/ActionCard';
+import NotificationBell from '../components/common/NotificationBell';
+import AnimatedIcon from '../components/common/AnimatedIcon';
+import SparklesAnimated from '../components/common/icons/SparklesAnimated';
 
 const STARTERS = [
   { label: 'Watch overdue payments above ₹5 lakh', icon: Sparkles, cat: 'Standing Agent (Dot)' },
@@ -131,6 +135,7 @@ export default function Ask() {
     return [];
   });
 
+  const [showHistory, setShowHistory] = useState(true);
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState(false);
   const [ctx, setCtx] = useState({});
@@ -240,8 +245,6 @@ export default function Ask() {
       if (d.thinking?.steps?.length > 0) {
         setExpandedThinking((prev) => ({ ...prev, [botMsgId]: true }));
       }
-      fetchLearningStats();
-      fetchActionLogs();
     } catch (e) {
       setMsgs((m) => [...m, { id: botMsgId, role: 'bot', answer: e.message, followUps: [] }]);
     } finally {
@@ -270,21 +273,19 @@ export default function Ask() {
   const canOpen = user?.role !== 'ceo';
 
   return (
-    <div className="w-full flex flex-col gap-3 min-h-[calc(100vh-135px)]">
+    <div className="w-full flex flex-col gap-2.5 lg:h-[calc(100dvh-48px)] min-h-[calc(100vh-135px)]">
       {/* Top Header bar with intelligence overview and right-panel controls */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-surface-900 border border-slate-200 dark:border-surface-800 rounded-2xl p-3 px-4 shadow-xs">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-brand-500 to-indigo-600 text-white flex items-center justify-center shadow-xs">
-            <Sparkles className="w-5 h-5" />
+      <div className="card flex flex-wrap items-center justify-between gap-2.5 py-2 px-3.5 shrink-0">
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-brand-500 via-indigo-600 to-purple-600 text-white flex items-center justify-center shadow-md shadow-brand-500/30">
+            <SparklesAnimated animateOnHover size={16} />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-sm font-bold text-slate-900 dark:text-white">Remi Autonomous Renewal Agent</h2>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                Active
-              </span>
-            </div>
+          <div className="flex items-center gap-2">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white leading-tight">Remi Autonomous Renewal Agent</h2>
+            <span className="glass-pill-success">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+              Active
+            </span>
           </div>
         </div>
 
@@ -292,28 +293,92 @@ export default function Ask() {
         <div className="flex items-center gap-2">
           <button
             type="button"
+            onClick={() => setShowHistory((v) => !v)}
+            className={`px-3 py-1.5 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all ${
+              showHistory ? 'glass-tile-primary text-brand-700 dark:text-brand-300' : 'glass-tile text-[var(--text-secondary)]'
+            }`}
+            title={showHistory ? 'Hide chat history' : 'Show chat history'}
+          >
+            <AnimatedIcon icon={History} preset="rotate" iconClassName="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">History</span>
+          </button>
+          <button
+            type="button"
             onClick={handleNewChat}
-            className="px-3 py-1.5 rounded-xl bg-brand-50 dark:bg-brand-950/40 text-brand-700 dark:text-brand-300 border border-brand-200 dark:border-brand-800 hover:bg-brand-100 dark:hover:bg-brand-900/60 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-2xs"
+            className="glass-tile-primary px-3 py-1.5 text-brand-700 dark:text-brand-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
             title="Start fresh conversation"
           >
-            <Plus className="w-3.5 h-3.5" />
+            <AnimatedIcon icon={Plus} preset="rotate" iconClassName="w-3.5 h-3.5" />
             <span>New Chat</span>
           </button>
+          <NotificationBell />
         </div>
       </div>
 
       {/* Main 2-Column ChatGPT-Style Workspace */}
       <div className="flex-1 flex gap-3 min-h-0 relative">
-        {/* Left Column: ChatGPT Conversational Thread */}
-        <div className="flex-1 flex flex-col min-w-0 h-[calc(100vh-163px)] min-h-[360px] bg-white dark:bg-surface-900 border border-slate-200 dark:border-surface-800 rounded-2xl shadow-xs overflow-hidden">
+        {/* Left Column: Chat History */}
+        {showHistory && (
+          <div className="card hidden sm:flex flex-col w-60 shrink-0 h-[calc(100vh-163px)] lg:h-full min-h-[360px]">
+            <div className="p-3 border-b border-[var(--glass-border)] flex items-center justify-between shrink-0">
+              <span className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+                <History className="w-3.5 h-3.5 text-brand-500" />
+                Chat History
+              </span>
+              <button
+                type="button"
+                onClick={handleNewChat}
+                className="p-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
+                title="New chat"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto custom-scrollbar p-2 space-y-1">
+              {sessions.length === 0 ? (
+                <p className="text-[11px] text-[var(--text-muted)] text-center py-6 px-2 leading-relaxed">
+                  No past conversations yet. Start chatting and it'll show up here.
+                </p>
+              ) : (
+                sessions.map((s) => (
+                  <div
+                    key={s.id}
+                    onClick={() => handleSelectSession(s)}
+                    className={`w-full text-left p-2.5 rounded-xl flex items-start gap-2 group transition-all cursor-pointer ${
+                      s.id === activeSessionId ? 'glass-tile-primary' : 'hover:bg-black/5 dark:hover:bg-white/5'
+                    }`}
+                  >
+                    <MessageSquare className="w-3.5 h-3.5 mt-0.5 shrink-0 text-[var(--text-muted)]" />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-semibold text-[var(--text-primary)] truncate">{s.title}</p>
+                      <p className="text-[10px] text-[var(--text-muted)]">{formatTimeAgo(s.lastUpdated)}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => handleDeleteSession(e, s.id)}
+                      className="opacity-0 group-hover:opacity-100 p-1 rounded-lg hover:bg-rose-500/10 text-[var(--text-muted)] hover:text-rose-500 transition-all shrink-0 cursor-pointer"
+                      title="Delete conversation"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Right Column: ChatGPT Conversational Thread */}
+        <div className="card flex-1 flex flex-col min-w-0 h-[calc(100vh-163px)] lg:h-full min-h-[360px]">
           
           {/* Thread Scrollable Area */}
           <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar px-4 sm:px-6 py-5">
           <div className="mx-auto w-full max-w-3xl space-y-5">
             {msgs.length === 0 ? (
               <div className="py-8 sm:py-12 flex flex-col items-center justify-center text-center space-y-4 max-w-2xl mx-auto animate-in fade-in duration-300">
-                <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-brand-600 via-indigo-600 to-purple-500 text-white flex items-center justify-center shadow-lg shadow-brand-500/20">
-                  <Sparkles className="w-7 h-7" />
+                <div className="relative w-16 h-16 rounded-2xl bg-gradient-to-tr from-brand-600 via-indigo-600 to-purple-500 text-white flex items-center justify-center shadow-xl shadow-brand-500/30 ring-4 ring-brand-500/10">
+                  <SparklesAnimated animateOnHover size={28} />
+                  <span className="absolute -inset-2 rounded-3xl bg-gradient-to-tr from-brand-500/20 via-indigo-500/10 to-transparent blur-xl -z-10" />
                 </div>
                 <div>
                   <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
@@ -324,6 +389,39 @@ export default function Ask() {
                   </p>
                 </div>
 
+                {/* Hero Composer */}
+                <form
+                  onSubmit={(e) => { e.preventDefault(); send(); }}
+                  className="glass-tile w-full rounded-2xl p-2 focus-within:ring-2 focus-within:ring-brand-500/30 focus-within:border-brand-400 transition-all"
+                >
+                  <input
+                    ref={inputRef}
+                    value={q}
+                    onChange={(e) => setQ(e.target.value)}
+                    maxLength={500}
+                    placeholder="Ask Remi a question (e.g. Draft quote for Galaxy Computers)..."
+                    className="w-full bg-transparent text-sm text-slate-800 dark:text-surface-100 placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none px-3 py-3"
+                  />
+                  <div className="flex items-center justify-between px-1.5 pb-1 pt-1.5 border-t border-[var(--glass-border)]">
+                    <button
+                      type="button"
+                      disabled
+                      className="p-2 rounded-lg text-[var(--text-muted)] opacity-50 cursor-not-allowed"
+                      title="Attachments coming soon"
+                    >
+                      <Paperclip className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={busy || !q.trim()}
+                      className="px-4 py-2 rounded-xl bg-gradient-to-br from-brand-600 via-indigo-600 to-purple-600 text-white disabled:opacity-40 disabled:pointer-events-none shadow-md hover:shadow-lg hover:shadow-brand-500/30 transition-all flex items-center gap-1.5 text-xs font-bold cursor-pointer"
+                    >
+                      <span>Send</span>
+                      <AnimatedIcon icon={Send} preset="bounce" iconClassName="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </form>
+
                 {/* Categorized Starter Prompts Grid */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full pt-4">
                   {STARTERS.map((s, idx) => {
@@ -332,9 +430,9 @@ export default function Ask() {
                       <button
                         key={idx}
                         onClick={() => send(s.label)}
-                        className="p-3 rounded-xl border border-slate-200 dark:border-surface-800 bg-slate-50/70 dark:bg-surface-800/40 hover:bg-brand-50/60 dark:hover:bg-brand-950/30 hover:border-brand-300 dark:hover:border-brand-700/60 text-left transition-all group flex items-start gap-2.5 cursor-pointer shadow-2xs"
+                        className="glass-tile p-3 text-left group flex items-start gap-2.5 cursor-pointer"
                       >
-                        <div className="p-1.5 rounded-lg bg-white dark:bg-surface-800 border border-slate-200 dark:border-surface-700 text-brand-600 dark:text-brand-400 shrink-0 group-hover:scale-105 transition-transform">
+                        <div className="glass-tile-primary p-1.5 text-brand-600 dark:text-brand-400 shrink-0 group-hover:scale-105 transition-transform">
                           <IconComp className="w-4 h-4" />
                         </div>
                         <div className="min-w-0">
@@ -354,15 +452,15 @@ export default function Ask() {
               msgs.map((m, i) =>
                 m.role === 'user' ? (
                   <div key={m.id || i} className="flex justify-end animate-in fade-in duration-150">
-                    <div className="max-w-[85%] sm:max-w-[75%] rounded-2xl rounded-br-xs bg-slate-900 dark:bg-surface-800 text-white px-4 py-2.5 text-sm shadow-md leading-relaxed">
+                    <div className="max-w-[85%] sm:max-w-[75%] rounded-2xl rounded-br-xs bg-gradient-to-br from-slate-800 to-slate-950 dark:from-surface-700 dark:to-surface-900 text-white px-4 py-2.5 text-sm shadow-lg leading-relaxed">
                       {m.text}
                     </div>
                   </div>
                 ) : (
                   <div key={m.id || i} className="flex items-start gap-3 animate-in fade-in duration-200">
-                  <div className="w-7 h-7 mt-0.5 shrink-0 rounded-lg bg-gradient-to-br from-brand-500 to-indigo-600 text-white flex items-center justify-center shadow-xs" aria-hidden="true"><Sparkles className="w-3.5 h-3.5" /></div>
+                  <div className="w-7 h-7 mt-0.5 shrink-0 rounded-lg bg-gradient-to-br from-brand-500 via-indigo-600 to-purple-600 text-white flex items-center justify-center shadow-md shadow-brand-500/30" aria-hidden="true"><SparklesAnimated animateOnHover size={14} /></div>
                   <div className="space-y-2 min-w-0 max-w-[92%]">
-                    <div className="rounded-2xl rounded-bl-xs bg-slate-50 dark:bg-surface-800/90 px-4 py-3.5 text-sm text-slate-800 dark:text-surface-100 border border-slate-200 dark:border-surface-700 leading-relaxed shadow-xs">
+                    <div className="glass-tile rounded-bl-xs px-4 py-3.5 text-sm text-slate-800 dark:text-surface-100 leading-relaxed">
                       
                       {/* Formatted Markdown Assistant Answer */}
                       <FormattedText text={m.answer} />
@@ -399,19 +497,13 @@ export default function Ask() {
                     {/* Interactive Autonomous Action Card */}
                     {m.actionCard && (
                       <div>
-                        <ActionCard 
-                          card={m.actionCard} 
-                          onActionComplete={() => {
-                            fetchActionLogs();
-                            fetchLearningStats();
-                          }} 
-                        />
+                        <ActionCard card={m.actionCard} />
                       </div>
                     )}
 
                     {/* Structured Table for Telemetry / Audits / Dots */}
                     {m.table && m.table.rows?.length > 0 && (
-                      <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-surface-700 bg-white dark:bg-surface-900 shadow-xs">
+                      <div className="glass-tile overflow-x-auto">
                         <table className="w-full text-xs">
                           <thead className="bg-slate-50 dark:bg-surface-800 text-left text-slate-600 dark:text-surface-300 font-bold border-b border-slate-200 dark:border-surface-700">
                             <tr>
@@ -531,9 +623,23 @@ export default function Ask() {
             )}
 
             {busy && (
-              <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-surface-400 p-2">
-                <Loader2 className="w-4 h-4 animate-spin text-brand-500" />
-                <span>Interpreting intent, verifying role permissions, and compiling response…</span>
+              <div className="flex items-start gap-3 animate-in fade-in duration-200">
+                <div className="w-7 h-7 mt-0.5 shrink-0 rounded-lg bg-gradient-to-br from-brand-500 via-indigo-600 to-purple-600 text-white flex items-center justify-center shadow-md shadow-brand-500/30">
+                  <SparklesAnimated loop size={14} />
+                </div>
+                <div className="glass-tile rounded-bl-xs px-4 py-3 flex items-center gap-2.5">
+                  <div className="flex items-center gap-1">
+                    {[0, 1, 2].map((d) => (
+                      <motion.span
+                        key={d}
+                        className="w-1.5 h-1.5 rounded-full bg-brand-500"
+                        animate={{ opacity: [0.3, 1, 0.3], y: [0, -3, 0] }}
+                        transition={{ duration: 1.1, repeat: Infinity, delay: d * 0.15, ease: 'easeInOut' }}
+                      />
+                    ))}
+                  </div>
+                  <span className="text-xs text-[var(--text-muted)]">Interpreting intent, verifying role permissions, and compiling response…</span>
+                </div>
               </div>
             )}
 
@@ -541,30 +647,32 @@ export default function Ask() {
           </div>
           </div>
 
-          {/* Bottom Chat Input Bar (ChatGPT style) */}
-          <div className="p-3 sm:p-4 border-t border-slate-200 dark:border-surface-800 bg-white/80 dark:bg-surface-900/80 backdrop-blur-sm">
-            <form 
-              onSubmit={(e) => { e.preventDefault(); send(); }} 
-              className="mx-auto max-w-3xl flex items-center gap-2 bg-slate-50 dark:bg-surface-800/80 border border-slate-200 dark:border-surface-700 rounded-2xl p-1.5 px-3 focus-within:ring-2 focus-within:ring-brand-500/30 focus-within:border-brand-500 transition-all shadow-inner"
-            >
-              <input
-                ref={inputRef}
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                maxLength={500}
-                placeholder="Ask anything (e.g. Draft quote for Galaxy Computers, delete DEMO-0175, analyze risk)..."
-                className="flex-1 text-sm bg-transparent text-slate-800 dark:text-surface-100 placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none py-2 px-1"
-              />
-              <button
-                type="submit"
-                disabled={busy || !q.trim()}
-                className="p-2 rounded-xl bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-700 hover:to-indigo-700 text-white disabled:opacity-40 disabled:pointer-events-none transition-all shadow-xs cursor-pointer flex items-center justify-center shrink-0"
-                title="Send message"
+          {/* Bottom Chat Input Bar (ChatGPT style) — only once the conversation has started; the hero composer above handles the empty state */}
+          {msgs.length > 0 && (
+            <div className="p-3 sm:p-4 border-t border-[var(--glass-border)] bg-[var(--glass-surface-1)] backdrop-blur-xl">
+              <form
+                onSubmit={(e) => { e.preventDefault(); send(); }}
+                className="glass-tile mx-auto max-w-3xl flex items-center gap-2 !rounded-full p-1.5 px-3 focus-within:ring-2 focus-within:ring-brand-500/30 focus-within:border-brand-400 transition-all"
               >
-                <Send className="w-4 h-4" />
-              </button>
-            </form>
-          </div>
+                <input
+                  ref={inputRef}
+                  value={q}
+                  onChange={(e) => setQ(e.target.value)}
+                  maxLength={500}
+                  placeholder="Ask anything (e.g. Draft quote for Galaxy Computers, delete DEMO-0175, analyze risk)..."
+                  className="flex-1 text-sm bg-transparent text-slate-800 dark:text-surface-100 placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none py-2 px-1"
+                />
+                <button
+                  type="submit"
+                  disabled={busy || !q.trim()}
+                  className="p-2 rounded-full bg-gradient-to-br from-brand-600 via-indigo-600 to-purple-600 hover:shadow-lg hover:shadow-brand-500/30 text-white disabled:opacity-40 disabled:pointer-events-none transition-all shadow-md cursor-pointer flex items-center justify-center shrink-0"
+                  title="Send message"
+                >
+                  <AnimatedIcon icon={Send} preset="bounce" iconClassName="w-4 h-4" />
+                </button>
+              </form>
+            </div>
+          )}
         </div>
       </div>
     </div>

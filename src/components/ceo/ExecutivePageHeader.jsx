@@ -37,7 +37,7 @@ export default function ExecutivePageHeader({
   return (
     <div className="pb-3 border-b border-surface-200/80 dark:border-surface-800/80">
       {/* Main Title & Actions Row */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col lg:flex-row lg:flex-wrap lg:items-center justify-between gap-4">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-xl sm:text-2xl font-black tracking-tight text-surface-950 dark:text-white truncate">
@@ -63,7 +63,7 @@ export default function ExecutivePageHeader({
         </div>
 
         {/* Right-Aligned Small Back Button & Action Controls */}
-        <div className="shrink-0 flex items-center gap-2 self-start sm:self-center">
+        <div className="max-w-full flex flex-wrap items-center gap-2 self-start lg:self-center">
           {actions}
           {backTo && (
             <button

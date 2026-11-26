@@ -7,6 +7,7 @@ import {
   LayoutGrid, Contact2, Wallet
 } from 'lucide-react';
 import { formatCurrency, formatDate, getStatusColor, getDaysLeftColor } from '../utils/formatters';
+import SegmentedSwitch from '../components/common/SegmentedSwitch';
 import toast from 'react-hot-toast';
 import PageHeader from '../components/common/PageHeader';
 import RenewalForm from '../components/RenewalForm';
@@ -380,23 +381,16 @@ export default function ClientDetails() {
           )}
 
           {/* Tab bar */}
-          <div className="flex items-center gap-1 p-1 bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.06] dark:border-white/[0.08] rounded-xl w-fit overflow-x-auto">
-            {TABS.map((tab) => {
-              const Icon = tab.icon;
-              return (
-                <button
-                  key={tab.id}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold whitespace-nowrap transition-all ${
-                    activeTab === tab.id ? 'bg-brand-500 text-white shadow-md' : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5" />
-                  {tab.label}
-                </button>
-              );
-            })}
-          </div>
+          <SegmentedSwitch
+            className="w-fit overflow-x-auto"
+            value={activeTab}
+            onChange={setActiveTab}
+            options={TABS.map((tab) => ({
+              value: tab.id,
+              label: tab.label,
+              icon: <tab.icon className="w-3.5 h-3.5" />,
+            }))}
+          />
 
           {/* Overview tab */}
           {activeTab === 'overview' && (

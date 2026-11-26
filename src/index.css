@@ -322,10 +322,27 @@
   }
 
   .sidebar-glass {
-    background: var(--sidebar-bg) !important;
-    backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)) !important;
-    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)) !important;
+    background: linear-gradient(165deg, color-mix(in srgb, var(--sidebar-bg) 100%, white 12%) 0%, var(--sidebar-bg) 60%, color-mix(in srgb, var(--sidebar-bg) 100%, black 8%) 100%) !important;
+    backdrop-filter: blur(28px) saturate(190%) !important;
+    -webkit-backdrop-filter: blur(28px) saturate(190%) !important;
     border-color: var(--glass-border) !important;
+    border-top-color: color-mix(in srgb, var(--glass-border) 100%, white 45%) !important;
+    border-left-color: color-mix(in srgb, var(--glass-border) 100%, white 25%) !important;
+    box-shadow:
+      inset 0 1px 1px 0 rgba(255, 255, 255, 0.35),
+      inset 0 0 0 0.5px rgba(255, 255, 255, 0.12),
+      0 24px 48px -20px rgba(61, 18, 64, 0.28) !important;
+  }
+  .dark .sidebar-glass {
+    background: linear-gradient(165deg, color-mix(in srgb, var(--sidebar-bg) 100%, white 3%) 0%, var(--sidebar-bg) 55%, color-mix(in srgb, var(--sidebar-bg) 100%, black 22%) 100%) !important;
+    backdrop-filter: blur(28px) saturate(130%) !important;
+    -webkit-backdrop-filter: blur(28px) saturate(130%) !important;
+    border-top-color: color-mix(in srgb, var(--glass-border) 100%, white 10%) !important;
+    border-left-color: var(--glass-border) !important;
+    box-shadow:
+      inset 0 1px 1px 0 rgba(255, 255, 255, 0.06),
+      inset 0 0 0 0.5px rgba(255, 255, 255, 0.03),
+      0 24px 48px -20px rgba(0, 0, 0, 0.6) !important;
   }
 
   /* ── Liquid Glass Panels ─────────────────────────── */
@@ -491,6 +508,8 @@
 
   /* ── Glass Segmented Controls / Tabs ───────────────────────── */
   .glass-segmented {
+    max-width: 100%;
+    flex-wrap: wrap;
     background: var(--glass-bg-nested);
     backdrop-filter: blur(14px);
     -webkit-backdrop-filter: blur(14px);

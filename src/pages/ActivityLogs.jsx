@@ -44,6 +44,7 @@ import {
 } from 'lucide-react';
 import ViewState from '../components/common/ViewState';
 import RollingNumber from '../components/common/RollingNumber';
+import NotificationBell from '../components/common/NotificationBell';
 
 // Classify log actions into semantic categories & colors
 function categorizeAction(log) {
@@ -315,22 +316,33 @@ export default function ActivityLogs() {
   // ── Scroll control for single-page stream view ──
   const streamContainerRef = useRef(null);
   const [canScrollUp, setCanScrollUp] = useState(false);
-  const [canScrollDown, setCanScrollDown] = useState(true);
+  const [canScrollDown, setCanScrollDown] = useState(false);
 
   const checkScroll = useCallback(() => {
     const el = streamContainerRef.current;
-    if (!el) return;
-    setCanScrollUp(el.scrollTop > 20);
-    setCanScrollDown(el.scrollTop < el.scrollHeight - el.clientHeight - 20);
+    setCanScrollUp(!!el && el.scrollTop > 1);
+    setCanScrollDown(!!el && el.scrollTop < el.scrollHeight - el.clientHeight - 1);
   }, []);
 
   useEffect(() => {
     const el = streamContainerRef.current;
-    if (!el) return;
     checkScroll();
-    el.addEventListener('scroll', checkScroll, { passive: true });
-    return () => el.removeEventListener('scroll', checkScroll);
-  }, [checkScroll, filteredLogs]);
+    if (!el) return;
+    window.addEventListener('resize', checkScroll, { passive: true });
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(checkScroll) : null;
+    if (ro) ro.observe(el);
+    return () => {
+      window.removeEventListener('resize', checkScroll);
+      if (ro) ro.disconnect();
+    };
+  }, [checkScroll, filteredLogs, loading]);
+
+  // Start each filtered result set at its first event, rather than retaining
+  // an offset into the previous list (or letting scroll anchoring choose one).
+  useEffect(() => {
+    streamContainerRef.current?.scrollTo({ top: 0, behavior: 'instant' });
+    checkScroll();
+  }, [searchQuery, selectedDept, selectedUserId, selectedCategory, datePreset, checkScroll]);
 
   const scrollStream = (direction) => {
     const el = streamContainerRef.current;
@@ -349,26 +361,15 @@ export default function ActivityLogs() {
 
   return (
     <div className="space-y-6 w-full pb-20 animate-fade-in text-[var(--text-primary)]">
-      {/* ── BREADCRUMB & HEADER SECTION ── */}
+      {/* ── HEADER SECTION ── */}
       <div className="flex flex-col gap-3">
-        <div className="flex items-center gap-2 text-xs text-[var(--text-muted)] font-medium">
-          <button
-            onClick={() => navigate('/')}
-            className="hover:text-[var(--text-primary)] transition-colors flex items-center gap-1"
-          >
-            <span>Home</span>
-          </button>
-          <span>/</span>
-          <span className="text-[var(--text-primary)] font-semibold">Activity Intelligence</span>
-        </div>
-
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
             <div className="w-12 h-12 rounded-2xl bg-brand-500/15 border border-brand-500/30 flex items-center justify-center text-[var(--brand)] shadow-sm flex-shrink-0">
               <Activity className="w-6 h-6" />
             </div>
-            <div>
-              <div className="flex items-center gap-2.5">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2.5">
                 <h1 className="text-2xl font-black tracking-tight text-[var(--text-primary)]">
                   System Activity Intelligence
                 </h1>
@@ -408,6 +409,7 @@ export default function ActivityLogs() {
               <ArrowLeft className="w-3 h-3 group-hover:-translate-x-0.5 transition-transform" />
               <span>Back to Dashboard</span>
             </button>
+            <NotificationBell />
           </div>
         </div>
       </div>
@@ -671,10 +673,10 @@ export default function ActivityLogs() {
       )}
 
       {/* ── MAIN CONTENT: HYBRID TIMELINE / AUDIT STREAM + ANALYTICS SIDEBAR ── */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
         {/* Left / Main Column: Activity Stream (8 cols) */}
-        <div className="lg:col-span-8 space-y-3">
-          <div className="flex items-center justify-between px-1 flex-wrap gap-2">
+        <div className="lg:col-span-8 flex flex-col gap-3">
+          <div className="flex items-center justify-between px-1 flex-wrap gap-2 shrink-0">
             <div className="flex items-center gap-2">
               <Clock className="w-4 h-4 text-[var(--brand)]" />
               <h2 className="text-sm font-black uppercase tracking-wider text-[var(--text-primary)]">
@@ -736,13 +738,13 @@ export default function ActivityLogs() {
           </div>
 
           {loading ? (
-            <div className="glass rounded-2xl">
+            <div className="glass rounded-2xl flex-1 flex items-center justify-center min-h-[420px]">
               <ViewState kind="loading" title="Loading system audit trail…" description="" />
             </div>
           ) : error ? (
             <ViewState kind="error" title={error} actionText="Retry" onAction={fetchData} />
           ) : filteredLogs.length === 0 ? (
-            <div className="glass p-12 rounded-2xl">
+            <div className="glass p-12 rounded-2xl flex-1 flex items-center justify-center min-h-[420px]">
               <EmptyState
                 icon={Activity}
                 title="No activity events found"
@@ -764,11 +766,15 @@ export default function ActivityLogs() {
               />
             </div>
           ) : (
-            <div className="relative">
-              {/* Scrollable list bounded to fit a single page */}
+            <div className="relative flex-1 min-h-[460px]">
+              {/* Scrollable list matched to the height of the right analytics sidebar */}
               <div
                 ref={streamContainerRef}
-                className="space-y-2.5 max-h-[620px] overflow-y-auto custom-scrollbar pr-1.5 rounded-2xl scroll-smooth"
+                onScroll={checkScroll}
+                tabIndex={0}
+                role="region"
+                aria-label="Chronological activity stream"
+                className="space-y-2.5 max-h-[620px] lg:max-h-none lg:absolute lg:inset-0 overflow-y-auto custom-scrollbar overscroll-contain pr-1.5 rounded-2xl scroll-smooth"
               >
               {filteredLogs.map(log => {
                 const meta = categorizeAction(log);
@@ -786,7 +792,7 @@ export default function ActivityLogs() {
                       style={{ backgroundColor: meta.color }}
                     />
 
-                    <div className="flex items-start justify-between gap-3.5 pl-2">
+                    <div className="flex flex-col sm:flex-row items-start justify-between gap-3.5 pl-2">
                       <div className="flex items-start gap-3 min-w-0">
                         <div
                           className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 mt-0.5"
@@ -845,7 +851,7 @@ export default function ActivityLogs() {
               </div>
 
               {/* Floating Quick Scroll Controls (Over bottom right of list) */}
-              {filteredLogs.length > 4 && (
+              {filteredLogs.length > 4 && (canScrollUp || canScrollDown) && (
                 <div className="absolute bottom-3 right-4 z-10 flex items-center gap-1 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md px-2 py-1 rounded-full shadow-xl border border-[var(--glass-border)] animate-fade-in">
                   <button
                     type="button"
@@ -875,7 +881,7 @@ export default function ActivityLogs() {
         </div>
 
         {/* Right Column: Activity Analytics & Risk Sentinel (4 cols) */}
-        <div className="lg:col-span-4 space-y-4">
+        <div className="lg:col-span-4 flex flex-col gap-4">
           {/* Module Breakdown Card */}
           <div className="glass p-5 rounded-2xl space-y-4">
             <div className="flex items-center justify-between">
@@ -968,7 +974,7 @@ export default function ActivityLogs() {
           </div>
 
           {/* Top Active Operators Leaderboard */}
-          <div className="glass p-5 rounded-2xl space-y-3">
+          <div className="glass p-5 rounded-2xl space-y-3 flex-1 flex flex-col">
             <div className="flex items-center gap-2">
               <TrendingUp className="w-4 h-4 text-[var(--brand)]" />
               <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)]">

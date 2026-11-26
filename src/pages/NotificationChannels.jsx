@@ -369,7 +369,7 @@ export default function NotificationChannels() {
             <span className="p-2 rounded-xl bg-brand-50 text-brand-600 border border-brand-200 dark:bg-brand-500/20 dark:text-brand-400 dark:border-brand-500/30 shadow-2xs">
               <Share2 className="w-5 h-5" />
             </span>
-            <h1 className="text-xl font-extrabold text-slate-900 dark:text-white tracking-tight">
+            <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight">
               Notification Channels &amp; Integrations
             </h1>
             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200 dark:bg-purple-500/20 dark:text-purple-300 dark:border-purple-500/30">
