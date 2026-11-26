@@ -238,14 +238,11 @@ export default function Notifications() {
   const actionableList = getActionableItems();
 
   return (
-    <div className="space-y-6 w-full pb-6">
+    <div className="flex flex-col gap-6 w-full h-full min-h-0">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-2">
+      <div className="shrink-0 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-surface-900 dark:text-white flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-brand-500/10 text-brand-600 dark:text-brand-400 border border-brand-500/20">
-              <Bell className="w-6 h-6" />
-            </div>
             Notification Center
           </h1>
           <p className="text-surface-500 dark:text-surface-400 mt-1 text-sm">
@@ -269,7 +266,7 @@ export default function Notifications() {
       </div>
 
       {/* Suggested Notification Categories Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      <div className="shrink-0 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {categoryCards.map((card) => {
           const Icon = card.icon;
           const isSelected = activeCategory === card.id;
@@ -310,7 +307,7 @@ export default function Notifications() {
       </div>
 
       {/* Tabs & Search Filter Bar */}
-      <div className="flex flex-col md:flex-row gap-4 items-center justify-between pt-2">
+      <div className="shrink-0 flex flex-col md:flex-row gap-4 items-center justify-between">
         {/* Navigation Tabs */}
         <div className="flex gap-1.5 p-1 bg-slate-100/80 dark:bg-slate-900/60 backdrop-blur-md rounded-xl border border-black/5 dark:border-white/10 w-full md:w-auto">
           <button
@@ -366,11 +363,11 @@ export default function Notifications() {
         <ViewState kind="loading" title="Loading notifications…" description="" />
       ) : activeTab === 'tasks' ? (
         /* Actionable Tasks List */
-        <div className="glass-card border border-white/40 dark:border-white/10 rounded-2xl overflow-hidden shadow-xl relative">
+        <div className="flex-1 min-h-0 flex flex-col glass-card border border-white/40 dark:border-white/10 rounded-2xl overflow-hidden shadow-xl relative">
           <div
             ref={scrollRef}
             onScroll={(e) => setShowTop(e.currentTarget.scrollTop > 240)}
-            className="overflow-y-auto custom-scrollbar max-h-[calc(100vh-420px)] divide-y divide-surface-100 dark:divide-surface-800">
+            className="flex-1 min-h-0 overflow-y-auto custom-scrollbar divide-y divide-surface-100 dark:divide-surface-800">
             {actionableList.length === 0 ? (
               <EmptyState
                 icon={CheckCircle2}
@@ -441,11 +438,11 @@ export default function Notifications() {
         </div>
       ) : (
         /* System Notifications Logs */
-        <div className="glass-card border border-white/40 dark:border-white/10 rounded-2xl overflow-hidden shadow-xl relative">
+        <div className="flex-1 min-h-0 flex flex-col glass-card border border-white/40 dark:border-white/10 rounded-2xl overflow-hidden shadow-xl relative">
           <div
             ref={scrollRef}
             onScroll={(e) => setShowTop(e.currentTarget.scrollTop > 240)}
-            className="overflow-y-auto custom-scrollbar max-h-[calc(100vh-420px)] divide-y divide-surface-100 dark:divide-surface-800">
+            className="flex-1 min-h-0 overflow-y-auto custom-scrollbar divide-y divide-surface-100 dark:divide-surface-800">
             {filteredNotifications.length === 0 ? (
               <EmptyState
                 icon={Bell}

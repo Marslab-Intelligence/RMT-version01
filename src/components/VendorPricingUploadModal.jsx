@@ -273,7 +273,7 @@ export default function VendorPricingUploadModal({
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--glass-border)] bg-[var(--surface-color)]/50">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-purple-600 to-indigo-600 flex items-center justify-center text-white shadow-md shadow-purple-500/20">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-brand-500 to-fuchsia-500 flex items-center justify-center text-white shadow-md shadow-brand-500/20">
               <Sparkles className="w-5 h-5" />
             </div>
             <div>

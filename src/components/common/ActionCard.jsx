@@ -220,7 +220,7 @@ export default function ActionCard({ message, onActionExecuted, onActionComplete
         {/* Header */}
         <div className="flex items-center justify-between pb-2 border-b border-purple-200 dark:border-purple-500/20">
           <div className="flex items-center gap-2">
-            <div className="p-1.5 rounded-lg bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-xs">
+            <div className="p-1.5 rounded-lg bg-gradient-to-br from-brand-500 to-fuchsia-500 text-white shadow-xs">
               <Sparkles className="w-4 h-4" />
             </div>
             <div>
@@ -293,7 +293,9 @@ export default function ActionCard({ message, onActionExecuted, onActionComplete
       <div className="my-3 rounded-2xl border border-slate-300/60 dark:border-surface-700 bg-white/60 dark:bg-surface-900/60 shadow-md p-4 space-y-3 font-sans backdrop-blur-xl" style={{borderTop: '1px solid rgba(255,255,255,0.70)', borderLeft: '1px solid rgba(255,255,255,0.55)', boxShadow: 'inset 0 1px 1px 0 rgba(255,255,255,0.5), 0 8px 24px -4px rgba(61,18,64,0.10), 0 3px 10px -3px rgba(0,0,0,0.04)'}}>
         <div className="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-surface-800">
           <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-brand-600 dark:text-brand-400" />
+            <span className="p-1 rounded-md bg-gradient-to-br from-brand-500 to-fuchsia-500 text-white inline-flex shrink-0">
+              <Sparkles className="w-3.5 h-3.5" />
+            </span>
             <span className="font-bold text-sm text-slate-900 dark:text-white">{card.title}</span>
           </div>
           <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-surface-800 text-slate-700 dark:text-surface-300">

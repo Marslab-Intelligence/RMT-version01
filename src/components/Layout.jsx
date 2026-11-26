@@ -13,6 +13,7 @@ import AgentDrawer from './AgentDrawer';
 import ErrorBoundary, { PageLoadError } from './common/ErrorBoundary';
 import InfraMailboxDrawer from './infra/InfraMailboxDrawer';
 import ChatGptSidebar from './common/ChatGptSidebar';
+import ActivityAnimated from './common/icons/ActivityAnimated';
 import { APP_VERSION } from '../version';
 import { subscribeRealtime } from '../lib/realtimeClient';
 import useVisiblePoll from '../lib/useVisiblePoll';
@@ -23,7 +24,6 @@ import {
   Bell,
   Menu,
   ShieldAlert,
-  History,
   Trash2,
   AlertTriangle,
   Clock,
@@ -42,7 +42,8 @@ import {
   Radar,
   Plug,
   Coins,
-  MessagesSquare
+  MessagesSquare,
+  X
 } from 'lucide-react';
 
 const getRoleLabel = (role) => {
@@ -250,57 +251,84 @@ export default function Layout({ children }) {
         setNotifications(data.notifications);
         setUnreadCount(data.unread);
 
-        // If the user is admin or sales, show toast popups for new unread notifications
+        // If the user is admin or sales, show polished glass toast popups for new unread notifications (capped at 3)
         if (['super_admin', 'dept_admin', 'user'].includes(role)) {
-          data.notifications.forEach(notif => {
-            if (notif.read === 0 && !toastedIdsRef.current.has(notif.id)) {
-              // If it's not the first load, trigger the toast popup!
-              if (!isFirstLoadRef.current) {
-                toast.custom((t) => {
-                  const isDark = document.documentElement.classList.contains('dark');
-                  return (
-                    <div
-                      className={`${
-                        t.visible ? 'animate-enter' : 'animate-leave'
-                      } max-w-md w-full shadow-2xl rounded-xl pointer-events-auto flex border transition-all duration-200`}
-                      style={{
-                        background: isDark ? '#27272a' : '#ffffff',
-                        borderColor: isDark ? '#3f3f46' : '#e4e4e7',
-                      }}
-                    >
-                      <div className="flex-1 w-0 p-4">
-                        <div className="flex items-start">
-                          <div className="flex-shrink-0 pt-0.5">
-                            <Bell className="h-5 w-5 text-brand-500 animate-bounce" />
-                          </div>
-                          <div className="ml-3 flex-1">
-                            <p className={`text-xs font-bold uppercase tracking-wider ${isDark ? 'text-white' : 'text-surface-900'}`}>
-                              {notif.title}
-                            </p>
-                            <p className={`mt-1 text-xs ${isDark ? 'text-surface-300' : 'text-surface-500'}`}>
-                              {notif.message}
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-                      <div className={`flex border-l ${isDark ? 'border-surface-700' : 'border-surface-200'}`}>
-                        <button
-                          onClick={() => toast.dismiss(t.id)}
-                          className={`w-full border border-transparent rounded-none rounded-r-xl px-4 py-2 flex items-center justify-center text-xs font-semibold transition-colors focus:outline-none ${
-                            isDark ? 'text-brand-400 hover:bg-surface-900/50' : 'text-brand-600 hover:bg-surface-50'
-                          }`}
-                        >
-                          Close
-                        </button>
-                      </div>
+          const freshUnread = data.notifications.filter(
+            (notif) => notif.read === 0 && !toastedIdsRef.current.has(notif.id)
+          );
+          freshUnread.forEach((notif) => toastedIdsRef.current.add(notif.id));
+
+          if (!isFirstLoadRef.current && freshUnread.length > 0) {
+            const visibleBatch = freshUnread.length > 3 ? freshUnread.slice(0, 2) : freshUnread;
+            const remainingCount = freshUnread.length - visibleBatch.length;
+
+            const showGlassNoticeToast = (toastId, { title, message, when, tone, onClick }) => {
+              toast.custom((t) => (
+                <div
+                  role="status"
+                  onClick={() => {
+                    toast.dismiss(t.id);
+                    onClick?.();
+                  }}
+                  className={`ns-card ns-toast pointer-events-auto ${
+                    t.visible ? 'animate-in fade-in slide-in-from-top-2 duration-200' : 'animate-out fade-out duration-150'
+                  }`}
+                >
+                  <div className="ns-content">
+                    <div className="ns-icon" data-tone={tone}>
+                      <MessageSquare />
                     </div>
-                  );
-                }, { duration: 6000, id: `notif-${notif.id}` });
-              }
-              // Mark as seen in toastedIds set
-              toastedIdsRef.current.add(notif.id);
+                    <div className="ns-body">
+                      <strong>{title}</strong>
+                      <span>{message}</span>
+                    </div>
+                    <div className="ns-side" style={{ paddingTop: 0, alignSelf: 'center' }}>
+                      <time>{when}</time>
+                      <button
+                        type="button"
+                        className="ns-close"
+                        aria-label="Dismiss notification"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toast.dismiss(t.id);
+                        }}
+                      >
+                        <X />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ), { duration: 5000, id: toastId });
+            };
+
+            visibleBatch.forEach((notif) => {
+              const tone = notif.type === 'renewal_expired' || notif.type === 'error'
+                ? 'error'
+                : notif.type === 'renewal_due' || notif.type === 'warning'
+                ? 'warn'
+                : notif.type === 'renewal_renewed' || notif.type === 'success'
+                ? 'ok'
+                : undefined;
+
+              showGlassNoticeToast(`notif-${notif.id}`, {
+                title: notif.title || 'Notification',
+                message: notif.message,
+                when: formatTimeAgo(notif.created_at) || 'now',
+                tone,
+                onClick: () => navigate(notif.link || '/notifications'),
+              });
+            });
+
+            if (remainingCount > 0) {
+              showGlassNoticeToast(`notif-summary-${Date.now()}`, {
+                title: `+${remainingCount} more notifications`,
+                message: 'Click to view all unread alerts in your Notification Center.',
+                when: 'now',
+                tone: 'warn',
+                onClick: () => navigate('/notifications'),
+              });
             }
-          });
+          }
         }
 
         if (isFirstLoadRef.current) {
@@ -466,7 +494,7 @@ export default function Layout({ children }) {
             { name: 'Subscriptions & Billing', path: '/billing', icon: CreditCard },
             { name: 'Users & Access', path: '/admin/users', icon: Users },
             { name: 'Departments', path: '/admin/departments', icon: Building2 },
-            { name: 'Audit & Compliance', path: '/activity-logs', icon: History },
+            { name: 'Audit & Compliance', path: '/activity-logs', icon: ActivityAnimated, iconProps: { animateOnHover: true } },
             { name: 'Recovery Center', path: '/trash', icon: Trash2 },
           ],
         },
@@ -646,7 +674,7 @@ export default function Layout({ children }) {
       {/* ── Main Layout Column ── */}
       <div
         className={`flex-1 flex flex-col min-w-0 transition-[padding-left] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-          isSidebarPinned ? 'lg:pl-[284px]' : 'lg:pl-[80px]'
+          isSidebarPinned ? 'lg:pl-[272px]' : 'lg:pl-[68px]'
         }`}
       >
         {/* Floating Top-Right Controls: Notification Bell */}
@@ -663,12 +691,8 @@ export default function Layout({ children }) {
           <Menu className="w-5 h-5" />
         </button>
 
-        <main className={`flex-1 min-h-0 min-w-0 overflow-y-auto p-4 pt-16 sm:px-6 sm:pb-6 custom-scrollbar relative ${
-          isPageBellMounted
-            ? 'lg:pt-6'
-            : 'lg:pt-16'
-        }`}>
-          <div className={`w-full ${location.pathname.startsWith('/settings') ? 'h-full min-h-full' : ''}`}>
+        <main className="flex-1 min-h-0 min-w-0 overflow-y-auto p-4 pt-16 sm:px-6 sm:pb-6 lg:px-4 lg:pt-6 xl:px-5 custom-scrollbar relative">
+          <div className={`rmt-page-shell w-full ${['/settings', '/notifications', '/ask'].some((p) => location.pathname.startsWith(p)) ? 'h-full min-h-full' : ''}`}>
             {children}
           </div>
         </main>
@@ -676,7 +700,7 @@ export default function Layout({ children }) {
 
       {/* ── Watermark credit (fixed, every page) ── */}
       <div className={`fixed bottom-2.5 z-10 pointer-events-none select-none text-[11px] text-stone-400/70 dark:text-stone-500/50 tracking-wide transition-[left] duration-300 ${
-        isSidebarPinned ? 'left-[284px]' : 'left-[80px]'
+        isSidebarPinned ? 'left-[288px]' : 'left-[84px]'
       }`}>
         Built by @marslab
       </div>

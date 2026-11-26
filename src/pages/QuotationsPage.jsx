@@ -877,9 +877,6 @@ export default function QuotationsPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2.5 border-b border-surface-200/80 dark:border-surface-800/80">
         <div>
           <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-purple-600 via-indigo-600 to-brand-500 flex items-center justify-center text-white shadow-lg shadow-purple-500/20">
-              <FileSpreadsheet className="w-5 h-5" />
-            </div>
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <h1 className="text-2xl font-black text-surface-900 dark:text-white tracking-tight">
@@ -923,7 +920,7 @@ export default function QuotationsPage() {
               setEditingQuote(null);
               setActiveTab('compose');
             }}
-            className="h-9 inline-flex items-center justify-center gap-1.5 px-3.5 text-xs font-bold rounded-xl bg-brand-600 hover:bg-brand-700 text-white shadow-md shadow-brand-600/25 transition-all cursor-pointer shrink-0"
+            className="btn-primary h-9 px-3.5 rounded-xl font-bold cursor-pointer shrink-0"
           >
             <Plus className="w-4 h-4" />
             <span>Create New Quote</span>

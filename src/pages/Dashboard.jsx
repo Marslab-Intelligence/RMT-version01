@@ -5,6 +5,8 @@ import SuperAdminDashboard from './superadmin/SuperAdminDashboard';
 import AdminDashboard from './admin/AdminDashboard';
 import UserDashboard from './user/UserDashboard';
 import CustomDashboardView from '../components/dashboard/CustomDashboardView';
+import NotificationBell from '../components/common/NotificationBell';
+import PageLoader from '../components/common/PageLoader';
 import { LayoutGrid, Sparkles, Layers, Sliders } from 'lucide-react';
 
 /**
@@ -64,11 +66,7 @@ export default function Dashboard() {
   }, [token]);
 
   if (authLoading) {
-    return (
-      <div className="min-h-[60vh] w-full flex items-center justify-center">
-        <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-brand-500" />
-      </div>
-    );
+    return <PageLoader label="Loading your dashboard…" />;
   }
 
   if (!user) {
@@ -130,6 +128,7 @@ export default function Dashboard() {
             <Sliders className="w-3.5 h-3.5 text-slate-400" />
             <span>Customize Dashboard</span>
           </Link>
+          <NotificationBell />
         </div>
       </div>
 
@@ -137,7 +136,7 @@ export default function Dashboard() {
       {viewMode === 'custom' ? (
         loadingConfig && !customConfig ? (
           <div className="min-h-[50vh] w-full flex items-center justify-center">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-500" />
+            <PageLoader compact label="Loading your custom dashboard…" />
           </div>
         ) : (
           <CustomDashboardView

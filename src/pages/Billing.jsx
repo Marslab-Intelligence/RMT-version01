@@ -4,6 +4,8 @@ import AppSelect from '../components/AppSelect';
 import { useAuth } from '../context/AuthContext';
 import { PaymentCardModal, PaymentCard3D } from '../components/paymentCard';
 import { SubscriptionPlansGrid } from '../components/subscriptionPlans';
+import NotificationBell from '../components/common/NotificationBell';
+import PageLoader from '../components/common/PageLoader';
 import toast from 'react-hot-toast';
 import {
   CreditCard,
@@ -386,12 +388,7 @@ export default function Billing() {
   };
 
   if (loading) {
-    return (
-      <div className="min-h-[70vh] flex flex-col items-center justify-center gap-3">
-        <RefreshCw className="w-8 h-8 animate-spin text-brand-500" />
-        <p className="text-sm font-medium text-surface-400">Loading subscription and billing data...</p>
-      </div>
-    );
+    return <PageLoader label="Loading subscription and billing data…" />;
   }
 
   const currentPlanName = subscription?.plan_name || 'trial';
@@ -441,6 +438,7 @@ export default function Billing() {
           >
             <RefreshCw className="w-4 h-4" />
           </button>
+          <NotificationBell />
         </div>
       </div>
 

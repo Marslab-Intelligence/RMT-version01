@@ -3,6 +3,7 @@ import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'r
 import { useAuth } from './context/AuthContext';
 import { RemiChatProvider } from './context/RemiChatContext';
 import Layout from './components/Layout';
+import PageLoader from './components/common/PageLoader';
 
 import ErrorBoundary, { PageLoadError } from './components/common/ErrorBoundary';
 
@@ -77,18 +78,9 @@ const CeoRiskAttention = safeLazy(() => import('./pages/ceo/CeoRiskAttention'));
 const CeoReports = safeLazy(() => import('./pages/ceo/CeoReports'));
 const CeoHealthDetail = safeLazy(() => import('./pages/ceo/CeoHealthDetail'));
 
-const PageLoader = () => (
-  <div className="min-h-[60vh] w-full flex items-center justify-center">
-    <div className="flex flex-col items-center gap-3">
-      <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-brand-500"></div>
-      <span className="text-xs font-medium text-surface-400">Loading...</span>
-    </div>
-  </div>
-);
-
 const AuthStatus = () => {
   const { loading, restoreSession } = useAuth();
-  if (loading) return <PageLoader />;
+  if (loading) return <PageLoader fullScreen label="Loading your workspace…" />;
   return (
     <div className="min-h-[60vh] flex flex-col gap-3 items-center justify-center" role="alert">
       <p>Could not restore your session. Please try again.</p>

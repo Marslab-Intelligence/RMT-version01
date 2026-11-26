@@ -13,6 +13,7 @@ import { ChangeEmailCard, OwnershipCard, DevicesCard } from '../components/auth/
 import { useSearchParams } from 'react-router-dom';
 import { confirmDialog } from '../components/ConfirmHost';
 import { ThemeAccentPicker, ThemeSlider, ThemeWindow } from '../components/themeChanger';
+import NotificationBell from '../components/common/NotificationBell';
 
 const ROLE_LABEL = { super_admin: 'Super Admin', dept_admin: 'Department Admin', user: 'Team User', ceo: 'CEO / Executive', infra_manager: 'Infra Manager' };
 
@@ -163,6 +164,7 @@ export default function Settings() {
       activeTab={activeTab === 'sintonia' || activeTab === 'theme_changer' ? 'appearance' : activeTab}
       onTabChange={setActiveTab}
       versionText="RMT · Account Settings"
+      headerExtra={<NotificationBell />}
     >
           {activeTab === 'profile' && (
             <section className="sn-panel" hidden={activeTab !== 'profile'}>

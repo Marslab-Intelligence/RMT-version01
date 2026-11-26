@@ -4,6 +4,7 @@ import { useSearchParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import toast from 'react-hot-toast';
 import SegmentedSwitch from '../components/common/SegmentedSwitch';
+import PageLoader from '../components/common/PageLoader';
 import {
   Building2,
   ArrowLeft,
@@ -33,6 +34,7 @@ import {
 } from 'lucide-react';
 import { formatCurrency, formatDateTime } from '../utils/formatters';
 import EmptyState from '../components/common/EmptyState';
+import NotificationBell from '../components/common/NotificationBell';
 import MetricCard from '../components/common/MetricCard';
 import AreaGraphVisualizer from '../components/AreaGraphVisualizer';
 import RollingNumber from '../components/common/RollingNumber';
@@ -244,11 +246,7 @@ export default function DepartmentAnalytics() {
   }, [companyLeaderboard, leaderboardSearch]);
 
   if (loadingList) {
-    return (
-      <div className="flex h-64 items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-brand-500" />
-      </div>
-    );
+    return <PageLoader label="Loading department analytics…" />;
   }
 
   // ═════════════════════════════════════════════════════════════════════════════
@@ -260,9 +258,6 @@ export default function DepartmentAnalytics() {
         {/* Top Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="p-2.5 bg-brand-500/10 text-brand-600 dark:text-brand-400 rounded-xl border border-brand-500/20 shadow-sm">
-              <TrendingUp className="w-6 h-6" />
-            </div>
             <div>
               <h1 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">Team Performance & Analytics</h1>
               <p className="text-xs text-slate-500 dark:text-slate-400 font-medium mt-0.5">
@@ -271,7 +266,7 @@ export default function DepartmentAnalytics() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5 shrink-0">
             {departments.length > 0 && (
               <button
                 onClick={() => exportCrossDeptCsv(departments)}
@@ -281,6 +276,7 @@ export default function DepartmentAnalytics() {
                 <span>Export Report</span>
               </button>
             )}
+            <NotificationBell />
           </div>
         </div>
 
@@ -1221,12 +1217,13 @@ export default function DepartmentAnalytics() {
               <span>Back to All Tabs</span>
             </button>
           )}
+          <NotificationBell />
         </div>
       </div>
 
       {loadingDetail || !deptDetail ? (
         <div className="flex h-64 items-center justify-center">
-          <Loader2 className="w-8 h-8 animate-spin text-brand-500" />
+          <PageLoader compact label="Loading department details…" />
         </div>
       ) : (
         <>

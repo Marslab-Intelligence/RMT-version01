@@ -16,6 +16,7 @@ import {
   Sparkles,
   Lock
 } from 'lucide-react';
+import PageLoader from '../components/common/PageLoader';
 
 export default function ClientPortal() {
   const { token } = useParams();
@@ -210,15 +211,7 @@ export default function ClientPortal() {
   }
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-slate-900 flex items-center justify-center p-4">
-        <div className="text-center">
-          <div className="w-12 h-12 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin mx-auto mb-4" />
-          <h2 className="text-lg font-medium text-slate-200">Verifying secure portal access...</h2>
-          <p className="text-sm text-slate-400 mt-1">Please wait while we validate your session.</p>
-        </div>
-      </div>
-    );
+    return <PageLoader fullScreen label="Verifying secure portal access…" />;
   }
 
   if (error) {

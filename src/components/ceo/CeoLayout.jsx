@@ -42,14 +42,14 @@ export default function CeoLayout({ children }) {
         {/* Executive Viewport - Dynamically adjusts space beside the sidebar */}
         <div
           className={`flex-1 flex flex-col min-w-0 overflow-x-hidden transform-gpu transition-[padding-left] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-            isPinned ? 'lg:pl-[284px]' : 'lg:pl-[80px]'
+            isPinned ? 'lg:pl-[272px]' : 'lg:pl-[68px]'
           }`}
         >
           {/* Executive Header with Period Selector */}
           <CeoHeader onOpenMobile={() => setIsMobileMenuOpen(true)} />
 
           {/* Main Dashboard Space - Full-Width Executive Workspace */}
-          <main className="flex-1 w-full px-4 sm:px-6 lg:px-8 xl:px-10 py-6 space-y-6">
+          <main className="rmt-page-shell flex-1 w-full px-4 sm:px-6 lg:px-4 xl:px-5 py-6 space-y-6">
             {children}
           </main>
         </div>

@@ -2368,7 +2368,7 @@ export default function RenewalsList() {
               title="Upload an Excel, CSV, Word or PDF file — RMT matches the columns automatically"
             >
               <Upload className="w-3.5 h-3.5" />
-              <span>{smartImportMinimized ? 'Importing in background' : 'Import'}</span>
+              <span>{smartImportMinimized ? 'Importing in background' : 'Upload'}</span>
               {smartImportMinimized && (
                 <span className="relative flex h-2 w-2 ml-0.5">
                   <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-brand-400 opacity-75" />

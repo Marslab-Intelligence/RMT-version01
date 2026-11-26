@@ -7,6 +7,7 @@ import { formatDateTime, formatTimeAgo } from '../utils/formatters';
 import EmptyState from '../components/common/EmptyState';
 import StatusBadge from '../components/common/StatusBadge';
 import GlassSelect from '../components/GlassSelect';
+import ActivityAnimated from '../components/common/icons/ActivityAnimated';
 import {
   Activity,
   Search,
@@ -366,7 +367,7 @@ export default function ActivityLogs() {
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
             <div className="w-12 h-12 rounded-2xl bg-brand-500/15 border border-brand-500/30 flex items-center justify-center text-[var(--brand)] shadow-sm flex-shrink-0">
-              <Activity className="w-6 h-6" />
+              <ActivityAnimated loop className="w-6 h-6" />
             </div>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2.5">
@@ -429,7 +430,7 @@ export default function ActivityLogs() {
             </div>
           </div>
           <div className="w-10 h-10 rounded-xl bg-brand-500/10 text-[var(--brand)] flex items-center justify-center">
-            <Activity className="w-5 h-5" />
+            <ActivityAnimated animateOnHover className="w-5 h-5" />
           </div>
         </div>
 
@@ -746,7 +747,7 @@ export default function ActivityLogs() {
           ) : filteredLogs.length === 0 ? (
             <div className="glass p-12 rounded-2xl flex-1 flex items-center justify-center min-h-[420px]">
               <EmptyState
-                icon={Activity}
+                icon={(iconProps) => <ActivityAnimated loop {...iconProps} />}
                 title="No activity events found"
                 description="No log records match your current user selection, department, or filter criteria."
                 action={

@@ -53,6 +53,7 @@ import RenewalForm from '../components/RenewalForm';
 import GlassSelect from '../components/GlassSelect';
 import NotificationBell from '../components/common/NotificationBell';
 import RollingNumber from '../components/common/RollingNumber';
+import PageLoader from '../components/common/PageLoader';
 import '../components/memberSetup/memberSetup.css';
 import '../components/memberSetup/userAccess.css';
 
@@ -866,10 +867,7 @@ export default function Departments() {
 
       {/* ── 4. Main Body: Split Console or Bento Matrix View ── */}
       {loading ? (
-        <div className="flex flex-col items-center justify-center py-24 text-[var(--ms-soft)]">
-          <Loader2 className="w-8 h-8 animate-spin text-brand-600 dark:text-brand-400 mb-3" />
-          <p className="text-xs font-semibold">Loading Department Hub fleet...</p>
-        </div>
+        <PageLoader label="Loading departments…" />
       ) : filteredDepartments.length === 0 ? (
         <div className="bg-[var(--ms-paper)] rounded-3xl p-12 border border-[var(--ms-line)] text-center text-[var(--ms-ink)] shadow-md">
           <EmptyState

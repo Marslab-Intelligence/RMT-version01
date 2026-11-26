@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { useNotifications } from '../../context/NotificationContext';
 import { Bell, Mail } from 'lucide-react';
-import AnimatedIcon from './AnimatedIcon';
+import NotificationAnimated from './icons/NotificationAnimated';
 import { formatTimeAgo } from '../../utils/formatters';
 import NoticeStack from '../notify/NoticeStack';
 import RollingNumber from './RollingNumber';
@@ -156,7 +156,7 @@ export default function NotificationBell({ className = '', isFloating = false, h
           title="Notifications"
           aria-label="Notifications"
         >
-          <AnimatedIcon icon={Bell} preset="wiggle" iconClassName="w-4 h-4" />
+          <NotificationAnimated animateOnHover loop={unreadCount > 0} className="w-4 h-4" />
           {unreadCount > 0 && (
             <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-red-500 border-2 border-white dark:border-surface-900 rounded-full" />
           )}

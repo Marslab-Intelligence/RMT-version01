@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import useVisiblePoll from '../lib/useVisiblePoll';
 import { useAuth } from '../context/AuthContext';
+import NotificationBell from '../components/common/NotificationBell';
 import toast from 'react-hot-toast';
 import { 
   Play, 
@@ -656,6 +657,7 @@ function CSTVisitModule({ token, user }) {
                 {isOnline ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
                 {isOnline ? 'Online' : 'Offline Mode'}
               </span>
+              <NotificationBell />
             </div>
           </div>
 
@@ -1324,18 +1326,21 @@ function AdminVisitModule({ token, user }) {
           </button>
         </div>
 
-        <button
-          onClick={() => {
-            refreshLive();
-            if (adminTab !== 'login_geo') refreshHistory();
-            toast.success('Live records refreshed');
-          }}
-          className="p-2 rounded-lg bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-surface-600 dark:text-surface-300 transition-colors flex items-center gap-1.5 text-xs font-semibold self-start sm:self-auto"
-          title="Refresh Data"
-        >
-          <RefreshCw className="w-3.5 h-3.5" />
-          <span>Refresh</span>
-        </button>
+        <div className="flex items-center gap-2.5 self-start sm:self-auto shrink-0">
+          <button
+            onClick={() => {
+              refreshLive();
+              if (adminTab !== 'login_geo') refreshHistory();
+              toast.success('Live records refreshed');
+            }}
+            className="p-2 rounded-lg bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-surface-600 dark:text-surface-300 transition-colors flex items-center gap-1.5 text-xs font-semibold"
+            title="Refresh Data"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Refresh</span>
+          </button>
+          <NotificationBell />
+        </div>
       </div>
 
       {/* TAB 1: FIELD ROAD TRAJECTORY TRACKING */}

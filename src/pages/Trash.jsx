@@ -9,6 +9,7 @@ import { useNavigate } from 'react-router-dom';
 import EmptyState from '../components/common/EmptyState';
 import StatusBadge from '../components/common/StatusBadge';
 import ViewState from '../components/common/ViewState';
+import NotificationBell from '../components/common/NotificationBell';
 
 export default function Trash() {
   const { token, user, authFetch } = useAuth();
@@ -155,6 +156,7 @@ export default function Trash() {
             <ArrowLeft className="w-3 h-3 group-hover:-translate-x-0.5 transition-transform" />
             <span>Back to Renewals</span>
           </button>
+          <NotificationBell />
         </div>
       </div>
 
