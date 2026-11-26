@@ -1000,7 +1000,7 @@ export default function QuotationsPage() {
 
       {/* Main Mode Navigation Tabs */}
       {!selectedQuoteForView && (
-        <div className="flex items-center gap-2 border-b border-surface-200 dark:border-surface-800 pb-1">
+        <div className="flex flex-wrap items-center gap-2 border-b border-surface-200 dark:border-surface-800 pb-1">
           <button
             type="button"
             onClick={() => {

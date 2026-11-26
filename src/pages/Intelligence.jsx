@@ -45,7 +45,7 @@ export default function Intelligence() {
         <Tile label="Open anomalies" value={Object.values(sev).reduce((a, b) => a + b, 0)} tone="text-amber-600 dark:text-amber-400" sub={`${sev.critical || 0} critical · ${sev.high || 0} high`} />
         <Tile label="Actions due" value={(summary?.actions?.overdue || 0) + (summary?.actions?.today || 0)} sub={`${summary?.actions?.overdue || 0} overdue · ${summary?.actions?.pending || 0} pending`} tone="text-brand-600 dark:text-brand-300" />
       </div>
-      <div className="flex gap-1 border-b border-slate-200 dark:border-white/10">
+      <div className="flex flex-wrap gap-1 border-b border-slate-200 dark:border-white/10">
         {tabs.map(([k, l, Icon]) => <button key={k} onClick={() => setTab(k)} className={`px-3 py-2 text-xs font-semibold flex items-center gap-1.5 border-b-2 -mb-px ${tab === k ? 'border-brand-500 text-brand-600 dark:text-brand-300' : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'}`}><Icon className="w-3.5 h-3.5" />{l}</button>)}
       </div>
       {tab === 'executive' && isAdmin && <ExecutiveSummary canEdit={isOwner} />}

@@ -1,19 +1,20 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { 
-  Bell, 
-  CheckSquare, 
-  Search, 
-  ArrowRight, 
-  ShieldAlert, 
-  AlertCircle, 
-  Info, 
-  CheckCircle2, 
-  Clock, 
-  AlertTriangle, 
-  Calendar, 
-  FileText, 
-  CreditCard, 
+import {
+  Bell,
+  CheckSquare,
+  Search,
+  ArrowRight,
+  ArrowUp,
+  ShieldAlert,
+  AlertCircle,
+  Info,
+  CheckCircle2,
+  Clock,
+  AlertTriangle,
+  Calendar,
+  FileText,
+  CreditCard,
   MessageSquare,
   ChevronRight,
   Sparkles,
@@ -24,6 +25,7 @@ import toast from 'react-hot-toast';
 import { formatDateTime, formatCurrency, formatDate } from '../utils/formatters';
 import EmptyState from '../components/common/EmptyState';
 import ViewState from '../components/common/ViewState';
+import NotificationBell from '../components/common/NotificationBell';
 
 export default function Notifications() {
   const { token, user } = useAuth();
@@ -50,6 +52,8 @@ export default function Notifications() {
   const [activeTab, setActiveTab] = useState('tasks'); // 'tasks', 'logs'
   const [filter, setFilter] = useState('all'); // 'all', 'unread', 'read'
   const [searchQuery, setSearchQuery] = useState('');
+  const scrollRef = useRef(null); const [showTop, setShowTop] = useState(false);
+  const scrollToTop = () => scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
 
   const fetchNotificationCenterData = useCallback(async () => {
     if (!token) return;
@@ -257,7 +261,7 @@ export default function Notifications() {
   const actionableList = getActionableItems();
 
   return (
-    <div className="space-y-6 w-full pb-28">
+    <div className="space-y-6 w-full pb-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-2">
         <div>
@@ -283,6 +287,7 @@ export default function Notifications() {
               Mark all as read
             </button>
           )}
+          <NotificationBell />
         </div>
       </div>
 
@@ -384,8 +389,11 @@ export default function Notifications() {
         <ViewState kind="loading" title="Loading notifications…" description="" />
       ) : activeTab === 'tasks' ? (
         /* Actionable Tasks List */
-        <div className="glass-card border border-white/40 dark:border-white/10 rounded-2xl overflow-hidden shadow-xl">
-          <div className="divide-y divide-surface-100 dark:divide-surface-800">
+        <div className="glass-card border border-white/40 dark:border-white/10 rounded-2xl overflow-hidden shadow-xl relative">
+          <div
+            ref={scrollRef}
+            onScroll={(e) => setShowTop(e.currentTarget.scrollTop > 240)}
+            className="overflow-y-auto custom-scrollbar max-h-[calc(100vh-420px)] divide-y divide-surface-100 dark:divide-surface-800">
             {actionableList.length === 0 ? (
               <EmptyState
                 icon={CheckCircle2}
@@ -443,11 +451,24 @@ export default function Notifications() {
               ))
             )}
           </div>
+          {showTop && (
+            <button
+              type="button"
+              onClick={scrollToTop}
+              aria-label="Scroll to top"
+              className="absolute bottom-4 right-4 w-9 h-9 rounded-full bg-brand-600 hover:bg-brand-500 text-white shadow-lg flex items-center justify-center transition-all"
+            >
+              <ArrowUp className="w-4 h-4" />
+            </button>
+          )}
         </div>
       ) : (
         /* System Notifications Logs */
-        <div className="glass-card border border-white/40 dark:border-white/10 rounded-2xl overflow-hidden shadow-xl">
-          <div className="divide-y divide-surface-100 dark:divide-surface-800">
+        <div className="glass-card border border-white/40 dark:border-white/10 rounded-2xl overflow-hidden shadow-xl relative">
+          <div
+            ref={scrollRef}
+            onScroll={(e) => setShowTop(e.currentTarget.scrollTop > 240)}
+            className="overflow-y-auto custom-scrollbar max-h-[calc(100vh-420px)] divide-y divide-surface-100 dark:divide-surface-800">
             {filteredNotifications.length === 0 ? (
               <EmptyState
                 icon={Bell}
@@ -506,6 +527,16 @@ export default function Notifications() {
               ))
             )}
           </div>
+          {showTop && (
+            <button
+              type="button"
+              onClick={scrollToTop}
+              aria-label="Scroll to top"
+              className="absolute bottom-4 right-4 w-9 h-9 rounded-full bg-brand-600 hover:bg-brand-500 text-white shadow-lg flex items-center justify-center transition-all"
+            >
+              <ArrowUp className="w-4 h-4" />
+            </button>
+          )}
         </div>
       )}
     </div>

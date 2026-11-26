@@ -733,7 +733,7 @@ export default function Reports() {
           </div>
 
           {/* Department Dropdown Selector */}
-          <div className="flex items-center gap-2.5 self-start lg:self-center">
+          <div className="flex flex-wrap max-w-full items-center gap-2.5 self-start lg:self-center">
             <div className="w-64 sm:w-72">
               <GlassSelect
                 value={selectedDeptFilter}

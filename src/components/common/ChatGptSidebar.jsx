@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { PanelLeft, X, LogOut, Sun, Moon, Mail, Settings as SettingsIcon, LifeBuoy } from 'lucide-react';
+import AnimatedIcon from './AnimatedIcon';
 
 /**
  * ChatGPT-style Universal Sidebar for RMT Enterprise Platform
@@ -187,7 +188,7 @@ export default function ChatGptSidebar({
                         }`
                       }
                     >
-                      <Icon className="w-4 h-4 flex-shrink-0" />
+                      <AnimatedIcon icon={Icon} preset="bounce" iconClassName="w-4 h-4 flex-shrink-0" />
                       {isExpanded && (
                         <div className="flex items-center justify-between flex-1 min-w-0">
                           <span className="truncate">{item.name}</span>

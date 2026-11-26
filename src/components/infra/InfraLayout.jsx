@@ -82,7 +82,7 @@ export default function InfraLayout({ children }) {
   };
 
   return (
-    <div className="flex h-screen relative overflow-hidden selection:bg-brand-500/30">
+    <div className="flex h-dvh relative overflow-hidden selection:bg-brand-500/30">
       {/* Background + ambient glow, identical to the main app */}
       <div
         className="fixed inset-0 pointer-events-none transition-colors duration-300 ease-in-out z-0"
@@ -178,7 +178,7 @@ export default function InfraLayout({ children }) {
           </div>
         </header>
 
-        <main className="flex-1 overflow-y-auto p-4 sm:p-6 custom-scrollbar relative">
+        <main className="flex-1 min-h-0 min-w-0 overflow-y-auto p-4 sm:p-6 custom-scrollbar relative">
           <div className="w-full max-w-[1400px] mx-auto">{children}</div>
         </main>
       </div>

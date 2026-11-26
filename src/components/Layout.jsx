@@ -662,7 +662,7 @@ export default function Layout({ children }) {
   /* Hover detection zone on the left edge of the viewport (for desktop only) */
   return (
     <NotificationContext.Provider value={notificationContextValue}>
-      <div className="flex h-screen relative overflow-hidden selection:bg-brand-500/30">
+      <div className="flex h-dvh relative overflow-hidden selection:bg-brand-500/30">
         {/* Dynamic Version Update Notification Banner */}
         <VersionNotifier />
         {/* Floating AI Agent Assistant (Hidden for standard 'user' / sales role) */}
@@ -749,12 +749,12 @@ export default function Layout({ children }) {
           <Menu className="w-5 h-5" />
         </button>
 
-        <main className={`flex-1 overflow-y-auto p-4 custom-scrollbar relative ${
+        <main className={`flex-1 min-h-0 min-w-0 overflow-y-auto p-4 pt-16 sm:px-6 sm:pb-6 custom-scrollbar relative ${
           isPageBellMounted
-            ? 'sm:p-6'
-            : `pt-14 sm:p-6 ${hasMailbox ? 'pr-28 sm:pr-32' : 'pr-16 sm:pr-20'}`
+            ? 'lg:pt-6'
+            : 'lg:pt-16'
         }`}>
-          <div className="w-full h-full min-h-full">
+          <div className={`w-full ${location.pathname.startsWith('/settings') ? 'h-full min-h-full' : ''}`}>
             {children}
           </div>
         </main>

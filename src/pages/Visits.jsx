@@ -1349,7 +1349,7 @@ function AdminVisitModule({ token, user }) {
       
       {/* Top Module Header & Tab Navigation */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-surface-250 dark:border-surface-700 pb-4">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3 min-w-0">
           <button
             onClick={() => setAdminTab('road_trajectory')}
             className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs transition-all ${

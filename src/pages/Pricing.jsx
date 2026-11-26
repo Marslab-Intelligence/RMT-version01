@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { confirmDialog } from '../components/ConfirmHost';
 import { useAuth } from '../context/AuthContext';
 import toast from 'react-hot-toast';
@@ -49,7 +49,8 @@ import {
   Check,
   X,
   ArrowRight,
-  UploadCloud
+  UploadCloud,
+  ArrowUp
 } from 'lucide-react';
 import GlassSelect from '../components/GlassSelect';
 import NotificationBell from '../components/common/NotificationBell';
@@ -120,6 +121,8 @@ export default function Pricing() {
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+  const tableScrollRef = useRef(null);
+  const [showScrollTop, setShowScrollTop] = useState(false);
 
   // Form states
   const [formData, setFormData] = useState({
@@ -489,7 +492,7 @@ export default function Pricing() {
   };
 
   return (
-    <div className="space-y-6 w-full pb-16 animate-fadeIn">
+    <div className="space-y-6 w-full pb-6 animate-fadeIn">
 
 
       {/* ── 1. Top Executive Plan & Pricing Header Bar ── */}
@@ -1361,7 +1364,7 @@ export default function Pricing() {
 
       {/* ── PRODUCT PRICING CATALOG TABLE ── */}
       {(viewMode === 'all' || viewMode === 'table') && (
-        <div className="glass-panel overflow-hidden rounded-2xl border border-[var(--glass-border)] shadow-md">
+        <div className="glass-panel overflow-hidden rounded-2xl border border-[var(--glass-border)] shadow-md flex flex-col relative">
           {loading ? (
             <div className="p-16 text-center text-[var(--text-muted)] text-sm">
               <RefreshCw className="w-7 h-7 animate-spin mx-auto mb-3 text-[var(--accent-primary)]" />
@@ -1372,34 +1375,43 @@ export default function Pricing() {
               No products found matching your current search criteria.
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="bg-[var(--glass-bg-nested)] border-b border-[var(--glass-border)] text-[11px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
-                    <th className="px-5 py-4">
-                      Vendor & Product
-                    </th>
-                    <th className="px-4 py-4">
-                      Service Plan
-                    </th>
-                    <th className="px-4 py-4 text-right">
-                      Purchase Cost (COGS)
-                    </th>
-                    <th className="px-4 py-4 text-right bg-[var(--glass-tint-warning)] text-[var(--accent-warning)] border-x border-[var(--glass-border-tint-warning)]">
-                      Standard ERP Price
-                    </th>
-                    <th className="px-4 py-4 text-right">
-                      Contract Sales Cost
-                    </th>
-                    <th className="px-4 py-4 text-right">
-                      Net Margin & Profit
-                    </th>
-                    <th className="px-4 py-4 text-center">
-                      Actions
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--glass-border)] text-xs">
+            <>
+              <div
+                ref={tableScrollRef}
+                onScroll={(e) => setShowScrollTop(e.currentTarget.scrollTop > 200)}
+                className={`overflow-y-auto overflow-x-auto custom-scrollbar overscroll-contain ${
+                  viewMode === 'table'
+                    ? 'max-h-[calc(100vh-270px)] min-h-[460px]'
+                    : 'max-h-[calc(100vh-240px)] min-h-[440px]'
+                }`}
+              >
+                <table className="w-full text-left border-collapse">
+                  <thead className="sticky top-0 z-20 backdrop-blur-md shadow-xs">
+                    <tr className="border-b border-[var(--glass-border)] text-[11px] font-extrabold uppercase tracking-wider text-[var(--text-muted)] bg-[var(--glass-surface-2,var(--glass-bg-nested))] dark:bg-[#1a1424]">
+                      <th className="px-5 py-4 bg-[var(--glass-surface-2,var(--glass-bg-nested))] dark:bg-[#1a1424]">
+                        Vendor & Product
+                      </th>
+                      <th className="px-4 py-4 bg-[var(--glass-surface-2,var(--glass-bg-nested))] dark:bg-[#1a1424]">
+                        Service Plan
+                      </th>
+                      <th className="px-4 py-4 text-right bg-[var(--glass-surface-2,var(--glass-bg-nested))] dark:bg-[#1a1424]">
+                        Purchase Cost (COGS)
+                      </th>
+                      <th className="px-4 py-4 text-right bg-[var(--glass-tint-warning)] text-[var(--accent-warning)] border-x border-[var(--glass-border-tint-warning)]">
+                        Standard ERP Price
+                      </th>
+                      <th className="px-4 py-4 text-right bg-[var(--glass-surface-2,var(--glass-bg-nested))] dark:bg-[#1a1424]">
+                        Contract Sales Cost
+                      </th>
+                      <th className="px-4 py-4 text-right bg-[var(--glass-surface-2,var(--glass-bg-nested))] dark:bg-[#1a1424]">
+                        Net Margin & Profit
+                      </th>
+                      <th className="px-4 py-4 text-center bg-[var(--glass-surface-2,var(--glass-bg-nested))] dark:bg-[#1a1424]">
+                        Actions
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--glass-border)] text-xs">
                   {filteredProducts.map((p) => {
                     const purchaseCost = parseFloat(p.purchase_cost || 0);
                     const salesCost = parseFloat(p.sales_cost || (p.erp_price > 0 ? p.erp_price : (p.discounted_price || p.list_price || 0)));
@@ -1506,6 +1518,25 @@ export default function Pricing() {
                 </tbody>
               </table>
             </div>
+
+            {/* Card Footer with count summary & scroll to top */}
+            <div className="px-5 py-3 border-t border-[var(--glass-border)] bg-[var(--glass-bg-nested)]/70 flex items-center justify-between text-xs text-[var(--text-muted)] shrink-0">
+              <span className="font-semibold">
+                Showing <strong className="text-[var(--text-primary)]">{filteredProducts.length}</strong> of{' '}
+                <strong className="text-[var(--text-primary)]">{products.length}</strong> catalog items
+              </span>
+              {showScrollTop && (
+                <button
+                  type="button"
+                  onClick={() => tableScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold text-[var(--accent-primary)] hover:bg-[var(--glass-tint-primary)] transition-all cursor-pointer"
+                >
+                  <ArrowUp className="w-3.5 h-3.5" />
+                  <span>Back to top</span>
+                </button>
+              )}
+            </div>
+          </>
           )}
         </div>
       )}

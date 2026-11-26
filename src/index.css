@@ -508,6 +508,8 @@
 
   /* ── Glass Segmented Controls / Tabs ───────────────────────── */
   .glass-segmented {
+    max-width: 100%;
+    flex-wrap: wrap;
     background: var(--glass-bg-nested);
     backdrop-filter: blur(14px);
     -webkit-backdrop-filter: blur(14px);

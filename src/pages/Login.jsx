@@ -605,8 +605,7 @@ export default function Login({ initialMode = 'signin', isDemo = false }) {
         />
       </div>
       <div className="as-brand">
-        <img src="/Marslab_RLogo_Alpha_BG.svg" alt="MarsLab Logo" />
-        <b>MarsLab RMT</b>
+        <img src="/marslab_logo.svg" alt="MarsLab Logo" className="as-brand-logo" />
       </div>
       <div className="as-top-nav">{ThemeToggle}</div>
 

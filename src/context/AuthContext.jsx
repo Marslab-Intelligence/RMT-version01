@@ -61,10 +61,13 @@ export const AuthProvider = ({ children }) => {
     }
 
     inFlightRefreshRef.current = (async () => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 4000);
       try {
         const res = await fetch('/api/auth/refresh', {
           method: 'POST',
           credentials: 'include', // sends the HttpOnly cookie
+          signal: controller.signal,
         });
 
         if (res.ok) {
@@ -83,6 +86,7 @@ export const AuthProvider = ({ children }) => {
         console.warn('⚠️ Silent refresh network error (preserving session):', err.message);
         return null;
       } finally {
+        clearTimeout(timer);
         inFlightRefreshRef.current = null;
       }
     })();
@@ -111,19 +115,35 @@ export const AuthProvider = ({ children }) => {
   // On mount: try to restore session via refresh cookie
   // ─────────────────────────────────────────────
   useEffect(() => {
+    let mounted = true;
+    // Hard safety timeout: under no circumstance allow the app to be stuck in loading > 3.5s
+    const safetyTimer = setTimeout(() => {
+      if (mounted) setLoading(false);
+    }, 3500);
+
     const init = async () => {
-      // Try silent refresh using the HttpOnly cookie — restores the
-      // session on page reload without re-login.
-      await silentRefresh();
-      setLoading(false);
+      try {
+        // Try silent refresh using the HttpOnly cookie — restores the
+        // session on page reload without re-login.
+        await silentRefresh();
+      } catch (err) {
+        console.warn('⚠️ Auth init error:', err);
+      } finally {
+        if (mounted) {
+          clearTimeout(safetyTimer);
+          setLoading(false);
+        }
+      }
     };
 
     init();
 
     return () => {
+      mounted = false;
+      clearTimeout(safetyTimer);
       if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
     };
-  }, []);
+  }, [silentRefresh]);
 
   // ─────────────────────────────────────────────
   // Login: sets token/user from a successful
@@ -141,11 +161,14 @@ export const AuthProvider = ({ children }) => {
   const logout = useCallback(async () => {
     if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
     try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 2000);
       // Tell the server to revoke the refresh token in DB
       await fetch('/api/auth/logout', {
         method: 'POST',
         credentials: 'include', // sends the cookie so server can revoke it
-      });
+        signal: controller.signal,
+      }).finally(() => clearTimeout(timer));
     } catch (err) {
       // Non-blocking — proceed with client-side logout regardless
       console.warn('Logout API call failed (non-blocking):', err.message);
