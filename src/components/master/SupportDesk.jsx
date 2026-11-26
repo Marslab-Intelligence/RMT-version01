@@ -1,3 +1,6 @@
+import useVisiblePoll from '../../lib/useVisiblePoll';
+import useResource from '../../lib/useResource';
+import ResourceError from '../common/ResourceError';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import toast from 'react-hot-toast';
@@ -20,15 +23,14 @@ const inputCls = 'w-full px-3 py-2 rounded-xl text-sm bg-white dark:bg-zinc-900 
 const btn = 'px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer flex items-center gap-1.5 disabled:opacity-50';
 
 function Drawer({ id, call, platformRole, onClose, onChanged }) {
-  const [d, setD] = useState(null);
   const [text, setText] = useState('');
   const [internal, setInternal] = useState(false);
   const [busy, setBusy] = useState(false);
   const [temp, setTemp] = useState(null);
   const [newEmail, setNewEmail] = useState('');
   const endRef = useRef(null);
-  const load = useCallback(() => call(`/tickets/${id}`).then(setD).catch((e) => { toast.error(e.message); onClose(); }), [call, id, onClose]);
-  useEffect(() => { load(); setTemp(null); }, [load]);
+  const getTicket = useCallback((signal) => call(`/tickets/${id}`, 'GET', undefined, signal), [call, id]);
+  const { data: d, error, reload: load } = useResource(getTicket);
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [d?.messages?.length]);
   useEffect(() => { const k = (e) => e.key === 'Escape' && onClose(); document.addEventListener('keydown', k); return () => document.removeEventListener('keydown', k); }, [onClose]);
 
@@ -41,7 +43,14 @@ function Drawer({ id, call, platformRole, onClose, onChanged }) {
     if (r?.tempPassword) setTemp(r);
   };
 
-  if (!d) return createPortal(<div className="fixed inset-0 z-[1000] flex justify-end bg-black/40"><div className="w-full max-w-2xl bg-white dark:bg-zinc-950 flex items-center justify-center"><Loader2 className="w-6 h-6 animate-spin text-red-500" /></div></div>, document.body);
+  if (error || !d) return createPortal(
+    <div className="fixed inset-0 z-[1000] flex justify-end bg-black/40">
+      <div className="w-full max-w-2xl bg-white dark:bg-zinc-950 flex flex-col items-center justify-center gap-3">
+        {error ? <ResourceError error={error} onRetry={load} /> : <Loader2 className="w-6 h-6 animate-spin text-red-500" />}
+        <button type="button" className={btn} onClick={onClose}>Close</button>
+      </div>
+    </div>, document.body
+  );
   const { ticket: t, messages, tenant, user } = d;
   const closed = ['resolved', 'closed'].includes(t.status);
   return createPortal(
@@ -173,22 +182,32 @@ export default function SupportDesk({ token, platformRole = 'owner', onSummary }
   const [openId, setOpenId] = useState(null);
   const [showAgents, setShowAgents] = useState(false);
 
-  const call = useCallback(async (path, method = 'GET', body) => {
-    const res = await fetch(`/api/platform/support${path}`, { method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: body ? JSON.stringify(body) : undefined });
+  const call = useCallback(async (path, method = 'GET', body, signal) => {
+    const res = await fetch(`/api/platform/support${path}`, { method, signal, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: body ? JSON.stringify(body) : undefined });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || 'Request failed.');
     return data;
   }, [token]);
 
-  const load = useCallback(async () => {
+  const [loadError, setLoadError] = useState(null);
+  const loadTickets = useCallback(async (signal) => {
     const q = new URLSearchParams({ status });
     if (priority) q.set('priority', priority);
     if (search.trim()) q.set('search', search.trim());
     if (mine) q.set('mine', '1');
-    try { const [r, s] = await Promise.all([call(`/tickets?${q}`), call('/summary')]); setRows(r); setSummary(s); onSummary?.(s); } catch (e) { toast.error(e.message); setRows([]); }
+    const [tickets, overview] = await Promise.allSettled([
+      call(`/tickets?${q}`, 'GET', undefined, signal),
+      call('/summary', 'GET', undefined, signal),
+    ]);
+    if (signal.aborted) return;
+    if (tickets.status === 'fulfilled') setRows(tickets.value);
+    if (overview.status === 'fulfilled') {
+      setSummary(overview.value);
+      onSummary?.(overview.value);
+    }
+    setLoadError([tickets, overview].find(result => result.status === 'rejected')?.reason?.message ?? null);
   }, [call, status, priority, search, mine, onSummary]);
-  useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [load]);
-  useEffect(() => { const i = setInterval(load, 30000); return () => clearInterval(i); }, [load]);
+  const load = useVisiblePoll(loadTickets, 30000, Boolean(token), undefined, 250);
 
   const cards = [['Active tickets', summary?.active ?? '–', 'text-zinc-900 dark:text-white'], ['Waiting for our reply', summary?.needs_reply ?? '–', summary?.needs_reply ? 'text-amber-600 dark:text-amber-400' : 'text-zinc-900 dark:text-white'], ['High / urgent', summary?.urgent ?? '–', summary?.urgent ? 'text-red-600 dark:text-red-400' : 'text-zinc-900 dark:text-white']];
   return (
@@ -201,6 +220,7 @@ export default function SupportDesk({ token, platformRole = 'owner', onSummary }
         </div>
       </div>
 
+      {loadError && <ResourceError error={loadError} onRetry={load} />}
       {showAgents && platformRole !== 'support_agent' && <Agents call={call} />}
 
       <div className="grid grid-cols-3 gap-3">{cards.map(([t, v, c]) => <div key={t} className="rounded-2xl border border-zinc-200 dark:border-zinc-800 p-3.5"><p className="text-[10px] font-bold uppercase text-zinc-500">{t}</p><p className={`text-2xl font-extrabold ${c}`}>{v}</p></div>)}</div>
@@ -218,8 +238,8 @@ export default function SupportDesk({ token, platformRole = 'owner', onSummary }
         <table className="w-full text-xs">
           <thead><tr className="text-left text-zinc-500 bg-zinc-50 dark:bg-zinc-900/60 border-b border-zinc-200 dark:border-zinc-800">{['Ticket', 'Subject', 'Organisation', 'Raised by', 'Priority', 'Status', 'Assigned', 'Updated'].map((h) => <th key={h} className="px-3 py-2.5 font-bold whitespace-nowrap">{h}</th>)}</tr></thead>
           <tbody>
-            {rows === null && <tr><td colSpan={8} className="py-10 text-center"><Loader2 className="w-5 h-5 animate-spin inline text-red-500" /></td></tr>}
-            {rows && rows.length === 0 && <tr><td colSpan={8} className="py-10 text-center text-zinc-500">No tickets match.</td></tr>}
+            {rows === null && !loadError && <tr><td colSpan={8} className="py-10 text-center"><Loader2 className="w-5 h-5 animate-spin inline text-red-500" /></td></tr>}
+            {rows && rows?.length === 0 && <tr><td colSpan={8} className="py-10 text-center text-zinc-500">No tickets match.</td></tr>}
             {rows?.map((t) => (
               <tr key={t.id} onClick={() => setOpenId(t.id)} className="border-b border-zinc-100 dark:border-zinc-800/70 hover:bg-zinc-50 dark:hover:bg-zinc-900/50 cursor-pointer">
                 <td className="px-3 py-2.5 font-mono font-bold text-red-600 dark:text-red-400 whitespace-nowrap">{t.support_unread && <span className="inline-block w-2 h-2 rounded-full bg-red-500 mr-1.5" title="Needs a reply" />}{t.ticket_no}</td>
@@ -235,7 +255,7 @@ export default function SupportDesk({ token, platformRole = 'owner', onSummary }
           </tbody>
         </table>
       </div>
-      {openId && <Drawer id={openId} call={call} platformRole={platformRole} onClose={() => setOpenId(null)} onChanged={load} />}
+      {openId && <Drawer key={openId} id={openId} call={call} platformRole={platformRole} onClose={() => setOpenId(null)} onChanged={load} />}
     </div>
   );
 }

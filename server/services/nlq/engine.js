@@ -155,7 +155,7 @@ async function tryNemotronFallback(q, user, tenant, ctx) {
     handled: true,
     intent: 'nemotron_intelligence',
     answer: nemo.answer,
-    followUps: HELP.slice(0, 4),
+    followUps: relatedFollowUps(nemo.followUps, q),
     thinking: nemo.thinking,
     context: ctx,
     confidence: 0.85,
@@ -172,46 +172,33 @@ async function tryNemotronFallback(q, user, tenant, ctx) {
 }
 
 const FOLLOW = {
-  action_delete_renewal: ['Show deleted renewals in trash', 'Which renewals are at high risk?', 'What should I do today?'],
-  action_build_quote: ['How do I send this quotation?', 'What is due in the next 30 days?', 'Which renewals are at high risk?'],
-  action_reschedule_renewal: ['What is due in the next 30 days?', 'Which renewals are at high risk?'],
-  proactive_recommendations: ['Build quotes for all due contracts', 'Which renewals are at high risk?'],
-  smalltalk: ['Which renewals are at high risk?', 'What is due in the next 30 days?', 'What should I do today?'],
-  greeting: ['Which renewals are at high risk?', 'What is due in the next 30 days?', 'How much revenue is at risk?', 'What needs my approval?'],
-  out_of_scope: ['Which renewals are at high risk?', 'How do I create a quotation?', 'What is due in the next 30 days?'],
-  thanks: ['Which renewals are at high risk?', 'What is due in the next 30 days?'],
-  risk_list: ['How much revenue is at risk?', 'What anomalies are open?', 'What should I do today?'],
-  exposure: ['Which renewals are at high risk?', 'What is due in the next 30 days?', 'Which renewals have lapsed?'],
-  due_list: ['Which of these are at high risk?', 'What is due next month?', 'What should I do today?'],
-  anomalies: ['Which renewals are at high risk?', 'Show duplicate renewals', 'What should I do today?'],
-  next_action: ['Which renewals are at high risk?', 'Which actions are overdue?', 'What is due in the next 30 days?'],
-  lapsed: ['What should I do today?', 'Which renewals are at high risk?', 'How many renewals did we win last quarter?'],
-  win_loss: ['Which renewals have lapsed?', 'Which renewals are at high risk?'],
-  top_n: ['Which renewals are at high risk?', 'What is due in the next 30 days?'],
-  margin: ['Which service has the lowest margin?', 'Which renewals are at high risk?', 'What invoices are unpaid?'],
-  payments: ['Which service has the lowest margin?', 'Which renewals are at high risk?'],
-  count_value: ['Which renewals are at high risk?', 'What is due in the next 30 days?'],
-  helpdesk_quotations: ['How do I configure email automation?', 'Which renewals are at high risk?', 'How do I import renewals from CSV?'],
-  helpdesk_email_automation: ['How do I create a quotation?', 'What is due in the next 30 days?', 'Why did emails send?'],
-  helpdesk_renewals: ['How do I create a quotation?', 'Which renewals are at high risk?', 'How do I restore a deleted renewal?'],
-  helpdesk_import: ['How do I add a new renewal?', 'How do I create a quotation?', 'What is due in the next 30 days?'],
-  helpdesk_security: ['How do I invite a new user?', 'How does email automation work?'],
-  helpdesk_recovery: ['Which renewals have lapsed?', 'What anomalies are open?'],
-  helpdesk_integrations: ['How do I configure email automation?', 'What should I do today?'],
-  system_health_diagnosis: ['Which renewals are at high risk?', 'What anomalies are open?', 'What should I do today?'],
-  help: ['Which renewals are at high risk?', 'How much revenue is at risk?', 'What should I do today?', 'What is due in the next 30 days?'],
-  create_dot: ['What dots do I have?', 'What needs my approval?', 'Which renewals are at high risk?'],
-  list_dots: ['What needs my approval?', 'Pause the dot I created', 'Which renewals are at high risk?'],
-  dot_control: ['What dots do I have?', 'What needs my approval?'],
-  pending_approvals: ['Approve step 1', 'Reject step 1', 'What dots do I have?'],
-  approve_step: ['What needs my approval?', 'What dots do I have?'],
-  reject_step: ['What needs my approval?', 'What dots do I have?'],
-  department_performance: ['What are our highest vendor risks?', 'What is forecasted for next quarter?', 'Which renewals are at high risk?'],
-  vendor_risk: ['Which department is underperforming?', 'What is forecasted for next quarter?', 'Which renewals are at high risk?'],
-  forecast_outlook: ['Which department is underperforming?', 'What are our highest vendor risks?', 'How is the company doing?'],
+  exposure: ['Which renewals are at high risk?'],
+  due_list: ['What is due next month?'],
+  anomalies: ['Show duplicate renewals'],
+  next_action: ['Which actions are overdue?'],
+  lapsed: ['How many renewals did we win last quarter?'],
+  win_loss: ['Which renewals have lapsed?'],
+  margin: ['Which service has the lowest margin?'],
+  count_value: ['What is due in the next 30 days?'],
+  create_dot: ['What dots do I have?'],
+  dot_control: ['What dots do I have?'],
+  approve_step: ['What needs my approval?'],
+  reject_step: ['What needs my approval?'],
+  department_performance: ['Which department has the most renewals at risk?'],
+  forecast_outlook: ['What is due in the next 30 days?'],
 };
 
-const HELP = ['Which renewals are at high risk?', 'How much revenue is at risk?', 'What is due in the next 30 days?', 'What should I do today?', 'Any anomalies I should look at?', 'Which renewals have lapsed?', 'Why is Acme at risk?', 'How do I create a quotation?', 'How does email automation work?', 'Analyze system health', 'Watch overdue payments above ₹5 lakh', 'What needs my approval?'];
+const HELP = ['Which renewals are at high risk?', 'How much revenue is at risk?', 'What is due in the next 30 days?', 'What should I do today?', 'Any anomalies I should look at?', 'Which renewals have lapsed?'];
+
+function relatedFollowUps(items, question) {
+  const seen = new Set([norm(question)]);
+  return items.filter(item => {
+    const normalized = norm(item);
+    if (!normalized || seen.has(normalized)) return false;
+    seen.add(normalized);
+    return true;
+  }).slice(0, 3);
+}
 
 function generateThinkingSteps(intent, q, client, rowsCount = null) {
   const t0 = Date.now();
@@ -226,7 +213,7 @@ function generateThinkingSteps(intent, q, client, rowsCount = null) {
 }
 
 function out(intent, answer, { table = null, evidence = [], follow, context = {}, confidence = 0.8, thinking = null, actionCard = null, extra = {} } = {}) {
-  return { handled: true, intent, answer, table, evidence, followUps: follow || FOLLOW[intent] || FOLLOW.help, context, confidence, thinking, actionCard, ...extra };
+  return { handled: true, intent, answer, table, evidence, followUps: follow ?? FOLLOW[intent] ?? [], context, confidence, thinking, actionCard, ...extra };
 }
 
 export async function recordLearningMemory(tenantId, userId, query, intent, answerPreview) {
@@ -301,7 +288,6 @@ export async function getAssistantLearningStats(tenantId) {
 
 export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
   const q = String(question || '').trim().slice(0, 500);
-  if (q.length < 3) return { handled: false, answer: 'Ask me something about your renewals or system help — for example “Which renewals are at high risk?” or “How do I create a quotation?”', followUps: HELP.slice(0, 4), intent: 'none' };
 
   // Friendly check-ins: greetings, smalltalk, casual chit-chat — no DB or model needed.
   const greetings = /^(hey+|hi+|hello+|good\s*(morning|afternoon|evening)|howdy|sup|greetings)(\s+remi|\s+rmt|\s+there)?[\s!.]*$/i;
@@ -314,24 +300,24 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
     return {
       handled: true,
       intent: 'greeting',
-      answer: `Hey ${firstName}! Great to connect with you. I'm Remi, your renewal and operations agent. How can I help you today? You can ask me to forecast renewals, find at-risk contracts, draft quotations, check overdue invoices, or navigate any feature in RMT.`,
-      followUps: ['Which renewals are at high risk?', 'What is due in the next 30 days?', 'How much revenue is at risk?', 'What needs my approval?'],
+      answer: `Hi ${firstName}! How can I help?`,
+      followUps: [],
       confidence: 1.0,
       context: ctx,
-      thinking: { steps: ['Recognized user greeting', `Greeted ${firstName} warmly`, 'Offered renewal & operational capabilities'], durationMs: 35 }
+      thinking: { steps: ['Recognized user greeting', `Greeted ${firstName}`], durationMs: 35 }
     };
   }
   if (smalltalk.test(q)) {
     const responses = [
-      `I'm doing great, thanks for asking! ${firstName}, right? 😊 Ready to dive into your renewals whenever you are.`,
-      `All good here! Ready to help you with renewals, risk, and anything else in RMT. What's on your mind?`,
-      `I'm doing well — a bit of an idle day, actually. Got any renewals I can help you with?`,
+      "Doing well, thanks!",
+      "All good! What's on your mind?",
+      "I'm good! How can I help?",
     ];
     return {
       handled: true,
       intent: 'smalltalk',
       answer: responses[Math.floor(Math.random() * responses.length)],
-      followUps: ['Which renewals are at high risk?', 'What is due in the next 30 days?', 'What should I do today?'],
+      followUps: [],
       confidence: 1.0,
       context: ctx,
       thinking: { steps: ['Recognized casual smalltalk — no tool needed', `Warming response for ${firstName}`], durationMs: 20 }
@@ -341,24 +327,26 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
     return {
       handled: true,
       intent: 'thanks',
-      answer: `You're welcome! Happy to help. Anything else you need with your renewals or RMT?`,
-      followUps: ['Which renewals are at high risk?', 'What is due in the next 30 days?'],
+      answer: "You're welcome!",
+      followUps: [],
       confidence: 1.0,
       context: ctx,
-      thinking: { steps: ['Recognized user gratitude', 'Warm acknowledgment with offer to help more'], durationMs: 20 }
+      thinking: { steps: ['Recognized user gratitude', 'Acknowledged thanks'], durationMs: 20 }
     };
   }
   if (outOfScope.test(q)) {
     return {
       handled: true,
       intent: 'out_of_scope',
-      answer: `I can't help with that — I'm Remi, RMT's own renewal agent, so my knowledge is focused on renewals, contracts, quotations, pricing, risk, payments, and how to use RMT. But I'm happy to help with anything in that space!`,
-      followUps: ['Which renewals are at high risk?', 'How do I create a quotation?', 'What is due in the next 30 days?'],
+      answer: "I'm Remi, your RMT assistant. I can help with renewals and using RMT.",
+      followUps: [],
       confidence: 1.0,
       context: ctx,
       thinking: { steps: ['Recognized out-of-scope request', 'Declined warmly with scope reminder and redirection'], durationMs: 20 }
     };
   }
+  if (q.length < 3) return { handled: false, answer: 'What can I help you with in RMT?', followUps: [], intent: 'none' };
+
   const sc = buildScopeClause(user, 1, 'r', tenant), S = sc.clause, P = sc.params;
   const canSeeCost = user.role === 'super_admin' || user.role === 'dept_admin' || (user.role === 'ceo') || (user.role === 'user' && !!tenant?.allow_user_view_cost);
   const ranked = scoreIntents(q);
@@ -373,7 +361,7 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
   if (!intent) {
     const nemo = await tryNemotronFallback(q, user, tenant, ctx);
     if (nemo) return nemo;
-    return { handled: false, intent: 'none', answer: "I'm not quite sure what you're asking yet — I work best with questions about your renewals, risk, payments, quotations, or how to use RMT. Here are some things I can answer:", followUps: HELP.slice(0, 5), confidence: 0, context: ctx };
+    return { handled: false, intent: 'none', answer: 'Could you rephrase that?', followUps: [], confidence: 0, context: ctx };
   }
   const tr = parseNaturalTimeRange(q, { now });
   const tier = (q.toLowerCase().match(/\b(critical|high|medium|low)\b/) || [])[1];
@@ -663,7 +651,7 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
               ['Convert to Renewal', 'Select "Convert to Renewal" when won', 'Quotation action menu']
             ]
           },
-          follow: ['How do I configure email automation?', 'How do I add a new renewal?', 'Which renewals are at high risk?'],
+          follow: ['How do I add a renewal?'],
           context: nextCtx,
           confidence: 0.95,
           thinking: generateThinkingSteps('helpdesk_quotations', q, client)
@@ -693,7 +681,7 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
               ['SMTP Config', 'Configured per tenant or platform default', 'Settings → Sender Config']
             ]
           },
-          follow: ['How do I create a quotation?', 'What is due in the next 30 days?', 'Which renewals are at high risk?'],
+          follow: ['What is due in the next 30 days?'],
           context: nextCtx,
           confidence: 0.95,
           thinking: generateThinkingSteps('helpdesk_email_automation', q, client)
@@ -717,7 +705,7 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
               ['4. Actions & Notes', 'Log phone calls, client visits, and to-do actions', 'Renewal timeline tab']
             ]
           },
-          follow: ['How do I import renewals from CSV?', 'Which renewals are at high risk?', 'What is due in the next 30 days?'],
+          follow: ['How do I import renewals from CSV?', 'Which renewals are at high risk?'],
           context: nextCtx,
           confidence: 0.95,
           thinking: generateThinkingSteps('helpdesk_renewals', q, client)
@@ -732,7 +720,7 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
 3. Upload your spreadsheet — RMT automatically parses rows, detects dates, flags duplicates, and allows you to map custom column headers.
 4. Review validation errors or warnings in the preview grid before clicking "Confirm & Import".`;
         result = out('helpdesk_import', answer, {
-          follow: ['How do I add a new renewal?', 'Which renewals are at high risk?', 'What should I do today?'],
+          follow: ['How do I add a renewal?', 'Show duplicate renewals'],
           context: nextCtx,
           confidence: 0.95,
           thinking: generateThinkingSteps('helpdesk_import', q, client)
@@ -746,7 +734,6 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
 • Backup Codes: Always save your recovery backup codes in a safe place.
 • Role-Based Access: Super Admins manage system settings, Dept Admins oversee department contracts, and Users access their assigned accounts.`;
         result = out('helpdesk_security', answer, {
-          follow: ['How do I invite a new user?', 'How does email automation work?'],
           context: nextCtx,
           confidence: 0.95,
           thinking: generateThinkingSteps('helpdesk_security', q, client)
@@ -760,7 +747,6 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
 • How to Restore: Admins can visit Settings / Recovery Center, locate the deleted record, and click "Restore" to reinstate the contract, risk score, and history without data loss.
 • Hard Deletion: Records can only be permanently purged from the Recovery Center by a Super Admin.`;
         result = out('helpdesk_recovery', answer, {
-          follow: ['Which renewals have lapsed?', 'What anomalies are open?'],
           context: nextCtx,
           confidence: 0.95,
           thinking: generateThinkingSteps('helpdesk_recovery', q, client)
@@ -773,7 +759,6 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
 • Outbound Webhooks: Configure under Settings → Integrations to receive real-time notifications when a renewal is due, critical risk is detected, or a quotation is approved.
 • Zoho Cliq / Slack Channels: Set the incoming webhook URL in Sender Config to push renewal summaries directly into your team's chat rooms.`;
         result = out('helpdesk_integrations', answer, {
-          follow: ['How do I configure email automation?', 'What should I do today?'],
           context: nextCtx,
           confidence: 0.95,
           thinking: generateThinkingSteps('helpdesk_integrations', q, client)
@@ -815,7 +800,11 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
               ['System Anomalies', anomCount, '—', anomCount > 0 ? 'Review Open' : 'Zero Anomalies']
             ]
           },
-          follow: ['Which renewals are at high risk?', 'What should I do today?', 'What anomalies are open?'],
+          follow: [
+            ...(stats.high_risk_count > 0 ? ['Which renewals are at high risk?'] : []),
+            ...(stats.lapsed_count > 0 ? ['Which renewals have lapsed?'] : []),
+            ...(anomCount > 0 ? ['What anomalies are open?'] : []),
+          ],
           context: nextCtx,
           confidence: 0.98,
           thinking: generateThinkingSteps('system_health_diagnosis', q, client, stats.total)
@@ -834,6 +823,7 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
           });
         } else {
           result = out('risk_list', `${rows.length} open renewal${rows.length === 1 ? ' is' : 's are'} at ${tiers.join(' or ')} risk${client ? ` for ${client.name}` : ''}, worth ${lakh(total)} in total. The riskiest is ${rows[0].client_name} (${rows[0].score}/100).`, { 
+            follow: [`Why is ${rows[0].client_name} at risk?`],
             table: { columns: ['Client', 'Service', 'Due', 'Value', 'Risk'], rows: rows.map(r => [r.client_name, r.service, d10(r.renewal_date), inr(r.value), `${r.tier} · ${r.score}`]) }, 
             evidence: rows.map(r => ({ label: `${r.client_name} (${r.unique_id})`, id: r.id })), 
             context: nextCtx,
@@ -855,7 +845,7 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
           result = out('risk_explain', `${r.client_name}'s ${r.service} renewal is ${r.tier} risk (${r.score}/100). ${(r.top || []).slice(0, 3).map((f, i) => `${i + 1}. ${f.value}`).join('; ')}.${r.top?.[0]?.action ? ` Suggested: ${r.top[0].action}` : ''}`, { 
             table: { columns: ['Factor', 'Score', 'Why'], rows: (r.top || []).map(f => [f.label, f.score, f.why]) }, 
             evidence: rows.map(x => ({ label: `${x.client_name} (${x.unique_id})`, id: x.id })), 
-            follow: [`What should I do for ${client.name}?`, 'Which renewals are at high risk?', `Tell me about ${client.name}`], 
+            follow: [`Tell me about ${client.name}`],
             context: nextCtx, 
             confidence: 0.9,
             thinking: generateThinkingSteps('risk_explain', q, client, rows.length)
@@ -1007,7 +997,7 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
           result = out('client_summary', `${client.name} has ${rows.length} renewal${rows.length === 1 ? '' : 's'} worth ${lakh(rows.reduce((a, r) => a + Number(r.value), 0))}; ${open.length} ${open.length === 1 ? 'is' : 'are'} open${worst ? ` and the highest risk is ${worst.tier} (${worst.score}/100) on ${worst.service}` : ''}.`, { 
             table: { columns: ['ID', 'Service', 'Date', 'Value', 'Status'], rows: rows.map(r => [r.unique_id, r.service, d10(r.renewal_date), inr(r.value), r.tier && r.tier !== 'closed' ? `${r.renewal_confirmation} · ${r.tier} risk` : r.renewal_confirmation]) }, 
             evidence: rows.slice(0, 8).map(r => ({ label: `${client.name} ${r.unique_id}`, id: r.id })), 
-            follow: [`Why is ${client.name} at risk?`, `What should I do for ${client.name}?`, 'Which renewals are at high risk?'], 
+            follow: worst ? [`Why is ${client.name} at risk?`] : [],
             context: nextCtx,
             thinking: generateThinkingSteps('client_summary', q, client, rows.length)
           });
@@ -1017,7 +1007,7 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
 
       case 'margin': {
         if (!canSeeCost) {
-          result = out('margin', 'Costs and margins are restricted for your role, so I cannot show them. An admin can enable cost visibility for your team.', { follow: ['Which renewals are at high risk?', 'What is due in the next 30 days?'], context: nextCtx, extra: { restricted: true } });
+          result = out('margin', 'Costs and margins are restricted for your role, so I cannot show them. An admin can enable cost visibility for your team.', { follow: [], context: nextCtx, extra: { restricted: true } });
           break;
         }
         const by = /\bvendor/i.test(q) ? 'vendor' : /\bclient|customer/i.test(q) ? 'client' : 'service';
@@ -1217,7 +1207,7 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
           handled: false,
           intent: 'none',
           answer: 'I am not sure how to answer that yet. Try asking about renewals risk, due dates, actions, or ask helpdesk questions like “How do I create a quotation?”',
-          followUps: HELP.slice(0, 4),
+          followUps: [],
           thinking: generateThinkingSteps('none', q, client, 0)
         };
         break;
@@ -1229,10 +1219,10 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
       recordLearningMemory(tenant?.id || user.tenantId, user.id, q, result.intent, result.answer).catch(() => {});
     }
 
-    return result;
-  } catch (e) { 
-    console.error('[nlq]', e.message); 
-    return { handled: true, intent, answer: 'I understood the question but encountered an unexpected error while retrieving the data. Please try again.', followUps: HELP.slice(0, 3), error: true }; 
+    return { ...result, followUps: relatedFollowUps(result.followUps, q) };
+  } catch (e) {
+    console.error('[nlq]', e.message);
+    return { handled: true, intent, answer: 'I understood the question but encountered an unexpected error while retrieving the data. Please try again.', followUps: [], error: true };
   }
 }
 

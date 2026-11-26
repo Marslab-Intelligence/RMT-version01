@@ -28,7 +28,7 @@ export function computeRisk(renewal, signals = {}, cfg, today = isoDay(new Date(
     if (d === null || d === undefined) { s = days <= 90 ? 70 : 30; value = 'No recorded contact'; why = 'There is no logged visit, quotation, follow-up or reply for this client.'; action = 'Call the client and log the conversation.'; }
     else { s = d <= 14 ? 0 : d <= 30 ? 15 : d <= 60 ? 35 : d < p.noContactDays ? 60 : 85; value = `${d} day${d === 1 ? '' : 's'} since last contact`; why = d >= p.noContactDays ? `No contact for ${d} days (limit ${p.noContactDays}).` : d > 30 ? 'Contact is getting stale.' : 'Recent contact — healthy.'; action = 'Schedule a call or visit this week.'; }
     if ((signals.remindersSent || 0) >= 4 && renewal.renewal_confirmation === 'pending') { s = clamp(s + 15); why += ` ${signals.remindersSent} automated reminders went unanswered.`; }
-    f.engagement = { label: 'Customer engagement', score: clamp(s), value, why, action };
+    f.engagement = { label: 'Client engagement', score: clamp(s), value, why, action };
   }
   // 2 — renewal history
   {

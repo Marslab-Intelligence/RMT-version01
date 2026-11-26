@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import useResource from '../lib/useResource';
+import React, { useState, useCallback, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useAuth } from '../context/AuthContext';
 import { Trash2, RotateCcw, ShieldAlert, ArrowLeft, RefreshCw, X, AlertTriangle, Check } from 'lucide-react';
@@ -10,10 +11,8 @@ import StatusBadge from '../components/common/StatusBadge';
 import ViewState from '../components/common/ViewState';
 
 export default function Trash() {
-  const { token, user } = useAuth();
+  const { token, user, authFetch } = useAuth();
   const navigate = useNavigate();
-  const [trashData, setTrashData] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [isDeletingPermanently, setIsDeletingPermanently] = useState(false);
   const [selectedRecord, setSelectedRecord] = useState(null);
 
@@ -23,32 +22,15 @@ export default function Trash() {
   const [showBulkDeleteModal, setShowBulkDeleteModal] = useState(false);
   const [isBatchProcessing, setIsBatchProcessing] = useState(false);
 
-  const fetchTrash = async () => {
-    if (!token) return;
-    setLoading(true);
-    try {
-      const res = await fetch('/api/renewals/trash', {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setTrashData(data.data || []);
-        setSelectedIds([]); // Reset selection on fresh fetch
-      } else {
-        toast.error('Failed to load trash data.');
-      }
-    } catch (err) {
-      toast.error('Network error');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    if (token) {
-      fetchTrash();
-    }
-  }, [token]);
+  const load = useCallback(async (signal) => {
+    const response = await authFetch('/api/renewals/trash', { signal });
+    if (!response.ok) throw new Error('Could not load deleted records.');
+    const data = await response.json();
+    return data.data || [];
+  }, [authFetch]);
+  const { data: result, loading, error, reload: fetchTrash } = useResource(load);
+  const trashData = result || [];
+  useEffect(() => { if (result) setSelectedIds([]); }, [result]);
 
   const handleRestore = async (id) => {
     try {
@@ -214,6 +196,8 @@ export default function Trash() {
       <div className="glass-card border border-white/40 dark:border-white/10 rounded-2xl overflow-hidden shadow-xl">
         {loading ? (
           <ViewState kind="loading" title="Loading deleted records…" description="" />
+        ) : error ? (
+          <ViewState kind="error" title={error} actionText="Retry" onAction={fetchTrash} />
         ) : trashData.length === 0 ? (
           <EmptyState
             icon={Trash2}

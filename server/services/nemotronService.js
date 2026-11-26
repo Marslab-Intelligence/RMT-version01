@@ -51,7 +51,9 @@ ACTIONS
 Anything that changes data or affects a client (sending a reminder, finalizing a quote, editing a record) still follows RMT's normal approval rules — being friendly doesn't mean being reckless. Confirm before anything consequential, the way a careful renewal manager would, then tell the user plainly once it's done.
 
 FORMATTING
-Use the user's formality level as your cue, not a fixed register. Dates as DD/MM/YYYY, currency in ₹ with Indian lakh/crore grouping where relevant, and keep replies tight — a sentence or two for small talk, a short structured answer for data/work requests.`;
+Lead with the answer. Use plain language and one short sentence for greetings or thanks. For routine questions, use one or two short sentences with only the facts needed to answer. Add detail when the user asks for it or when it is necessary to act. Skip introductions, capability lists, and repeated summaries. Format dates as DD/MM/YYYY and currency in ₹ with Indian lakh/crore grouping where relevant.
+
+After the answer, you may suggest up to two short questions that directly build on the user's request and your answer. Each must be a question that can be asked on its own. Put each on its own line starting with FOLLOW_UP: and a space. Suggest read-only questions only. Omit follow-ups for small talk, refusals, clarification requests, or when there is no useful next question.`;
 
 /** Checks if the model endpoint is reachable, with a short timeout so this never hangs a request. */
 export async function checkNemotronHealth() {
@@ -120,7 +122,11 @@ export async function askNemotron({ question, groundingText = '', user = {}, ten
     const choice = response.data?.choices?.[0] || {};
     const message = choice.message || {};
     const rawReasoning = message.reasoning_content || message.provider_specific_fields?.reasoning || '';
-    const answer = (message.content || '').trim();
+    const [answerText, ...suggestions] = (message.content || '').split(/^[ \t]*FOLLOW_UP:[ \t]*/im);
+    const answer = answerText.trim();
+    const followUps = suggestions.map(text => text.trim())
+      .filter(text => text.length <= 120 && /^[^\r\n]+\?$/.test(text))
+      .slice(0, 2);
     // A truncated generation (ran out of max_tokens mid-sentence) can still have non-empty content —
     // showing that half-finished text as a real answer is worse than showing nothing, so treat it the
     // same as no content at all.
@@ -129,6 +135,7 @@ export async function askNemotron({ question, groundingText = '', user = {}, ten
     return {
       success: true,
       answer,
+      followUps,
       thinking: {
         steps: parseReasoningToSteps(rawReasoning),
         durationMs: Date.now() - t0,
@@ -167,7 +174,7 @@ const SCENARIO_GUIDANCE = {
 export async function generateBriefing({ groundingText = '', firstName = '', user = {}, tenant = {} }) {
   if (!DGX_API_KEY || !groundingText) return null;
   const briefingSystemPrompt = `You are ${AGENT_NAME}, RMT's renewal agent. Scope: renewals, contracts, quotations, pricing, payments, risk, vendors, departments only. Never invent a number, date or name that isn't in the DATA you're given.`;
-  const instruction = `Start of session${firstName ? `, user is ${firstName}` : ''}. Using only the DATA below, write a short 3-4 sentence proactive opening — greet briefly, say what's actually worth knowing right now (or that nothing is urgent, if that's true), give one concrete suggestion only if the data genuinely warrants it, end with a brief invitation to ask more. No bullets, no headers, no restating every number.`;
+  const instruction = `Start of session${firstName ? `, user is ${firstName}` : ''}. In one short sentence, report the most important update from the DATA below, or say that nothing needs attention if the data shows that. Start with the update and skip the greeting.`;
 
   try {
     const response = await axios.post(

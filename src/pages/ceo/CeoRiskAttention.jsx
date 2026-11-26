@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
-import { useAuth } from '../../context/AuthContext';
+import useCeoResource from '../../lib/useCeoResource';
+import ResourceError from '../../components/common/ResourceError';
+import React from 'react';
 import { useCeo } from '../../context/CeoContext';
 import { formatCurrency } from '../../utils/formatters';
 import ExecutivePageHeader from '../../components/ceo/ExecutivePageHeader';
@@ -16,30 +17,16 @@ import {
 } from 'lucide-react';
 
 export default function CeoRiskAttention() {
-  const { token } = useAuth();
   const { selectedPeriod, openDrawer } = useCeo();
 
-  const [insights, setInsights] = useState(null);
-  const [pipeline, setPipeline] = useState(null);
-  const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    if (!token) return;
-    setLoading(true);
-    const headers = { Authorization: `Bearer ${token}` };
-    const periodParam = `?period=${encodeURIComponent(selectedPeriod)}`;
-
-    Promise.all([
-      fetch(`/api/ceo/insights${periodParam}`, { headers }),
-      fetch(`/api/ceo/renewals-command${periodParam}`, { headers }),
-    ])
-      .then(async ([iRes, pRes]) => {
-        if (iRes.ok) setInsights(await iRes.json());
-        if (pRes.ok) setPipeline(await pRes.json());
-      })
-      .catch((err) => console.error(err))
-      .finally(() => setLoading(false));
-  }, [token, selectedPeriod]);
+  const period = encodeURIComponent(selectedPeriod);
+  const insightsRequest = useCeoResource(`insights?period=${period}`);
+  const insights = insightsRequest.data;
+  const pipelineRequest = useCeoResource(`renewals-command?period=${period}`);
+  const pipeline = pipelineRequest.data;
+  const loading = insightsRequest.loading || pipelineRequest.loading;
+  const failedRequest = [insightsRequest, pipelineRequest].find(request => request.error);
 
   const attentionItems = insights?.attentionRequired || [];
   const atRiskContracts = pipeline?.atRisk || [];
@@ -50,6 +37,7 @@ export default function CeoRiskAttention() {
 
   return (
     <div className="space-y-6 animate-fade-in pb-12">
+      {failedRequest?.error && <ResourceError error={failedRequest.error} onRetry={failedRequest.reload} />}
       {/* Executive Page Header with Explicit Back Navigation & Breadcrumbs */}
       <ExecutivePageHeader
         title="Leadership Attention & Risk Register"

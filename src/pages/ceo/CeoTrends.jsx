@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
-import { useAuth } from '../../context/AuthContext';
+import useCeoResource from '../../lib/useCeoResource';
+import ResourceError from '../../components/common/ResourceError';
+import React from 'react';
 import { useCeo } from '../../context/CeoContext';
 import { formatCurrency } from '../../utils/formatters';
 import ExecutiveKpiCard from '../../components/ceo/ExecutiveKpiCard';
@@ -28,37 +29,21 @@ import {
 import RollingNumber from '../../components/common/RollingNumber';
 
 export default function CeoTrends() {
-  const { token } = useAuth();
   const { selectedPeriod } = useCeo();
 
-  const [trends, setTrends] = useState([]);
-  const [insights, setInsights] = useState(null);
-  const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    if (!token) return;
-    setLoading(true);
-    const headers = { Authorization: `Bearer ${token}` };
-
-    Promise.all([
-      fetch(`/api/ceo/trends`, { headers }),
-      fetch(`/api/ceo/insights?period=${encodeURIComponent(selectedPeriod)}`, { headers }),
-    ])
-      .then(async ([tRes, iRes]) => {
-        if (tRes.ok) {
-          const t = await tRes.json();
-          setTrends(t.trends || []);
-        }
-        if (iRes.ok) {
-          setInsights(await iRes.json());
-        }
-      })
-      .catch((err) => console.error(err))
-      .finally(() => setLoading(false));
-  }, [token, selectedPeriod]);
+  const period = encodeURIComponent(selectedPeriod);
+  const trendDataRequest = useCeoResource('trends');
+  const trendData = trendDataRequest.data;
+  const insightsRequest = useCeoResource(`insights?period=${period}`);
+  const insights = insightsRequest.data;
+  const loading = trendDataRequest.loading || insightsRequest.loading;
+  const failedRequest = [trendDataRequest, insightsRequest].find(request => request.error);
+  const trends = trendData?.trends || [];
 
   return (
     <div className="space-y-6 animate-fade-in pb-12">
+      {failedRequest?.error && <ResourceError error={failedRequest.error} onRetry={failedRequest.reload} />}
       {/* Header */}
       <div>
         <div className="flex items-center gap-2">

@@ -402,7 +402,7 @@ export default function InvoicesDesk({
                     type="button"
                     onClick={() => setInvoiceToSend(selectedInvoice)}
                     className="px-3.5 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-xl flex items-center gap-1.5 transition-colors shadow-sm shadow-brand-600/25 cursor-pointer font-bold"
-                    title="Send Invoice to Customer via Email & WhatsApp"
+                    title="Send Invoice to Client via Email & WhatsApp"
                   >
                     <Send className="w-3.5 h-3.5" />
                     <span>Send Invoice</span>

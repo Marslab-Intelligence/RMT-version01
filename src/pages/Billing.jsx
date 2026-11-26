@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import ResourceError from '../components/common/ResourceError';
 import AppSelect from '../components/AppSelect';
 import { useAuth } from '../context/AuthContext';
 import { PaymentCardModal, PaymentCard3D } from '../components/paymentCard';
@@ -35,8 +36,10 @@ import {
 } from 'lucide-react';
 
 export default function Billing() {
-  const { user, token } = useAuth();
+  const { user, token, authFetch } = useAuth();
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
+  const request = useRef(null);
   const [subscription, setSubscription] = useState(null);
   const [usage, setUsage] = useState(null);
   const [plans, setPlans] = useState([]);
@@ -76,43 +79,46 @@ export default function Billing() {
 
   // Fetch all billing data
   const fetchData = useCallback(async () => {
-    if (!token) return;
+    request.current?.abort();
+    const controller = new AbortController();
+    const { signal } = controller;
+    request.current = controller;
     setLoading(true);
+    setLoadError(null);
+    const get = async (path) => {
+      const response = await authFetch(`/api/billing/${path}`, { signal });
+      if (!response.ok) throw new Error(`Could not load ${path}.`);
+      return response.json();
+    };
     try {
-      const [subRes, usageRes, plansRes, invRes, reqRes] = await Promise.all([
-        fetch('/api/billing/subscription', { headers: { Authorization: `Bearer ${token}` } }),
-        fetch('/api/billing/usage', { headers: { Authorization: `Bearer ${token}` } }),
-        fetch('/api/billing/plans'),
-        fetch('/api/billing/invoices?limit=20', { headers: { Authorization: `Bearer ${token}` } }),
-        fetch('/api/billing/plan-change-request', { headers: { Authorization: `Bearer ${token}` } }),
+      const results = await Promise.allSettled([
+        get('subscription'), get('usage'), get('plans'),
+        get('invoices?limit=20'), get('plan-change-request'),
       ]);
-
-      if (subRes.ok) {
-        const subData = await subRes.json();
-        setSubscription(subData);
-        if (subData.billing_cycle) setBillingCycle(subData.billing_cycle);
+      if (signal.aborted) return;
+      const [sub, usage, plans, invoices, changeRequest] = results;
+      if (sub.status === 'fulfilled') {
+        setSubscription(sub.value);
+        if (sub.value?.billing_cycle) setBillingCycle(sub.value.billing_cycle);
       }
-      if (usageRes.ok) setUsage(await usageRes.json());
-      if (plansRes.ok) setPlans(await plansRes.json());
-      if (invRes.ok) {
-        const invData = await invRes.json();
-        setInvoices(invData.invoices || []);
-        setInvoicesTotal(invData.total || 0);
+      if (usage.status === 'fulfilled') setUsage(usage.value);
+      if (plans.status === 'fulfilled') setPlans(plans.value);
+      if (invoices.status === 'fulfilled') {
+        setInvoices(invoices.value.invoices || []);
+        setInvoicesTotal(invoices.value.total || 0);
       }
-      if (reqRes?.ok) {
-        const reqData = await reqRes.json();
-        setPlanChangeRequest(reqData.request || null);
-      }
-    } catch (err) {
-      console.error('Failed to fetch billing data:', err);
-      toast.error('Failed to load billing information.');
+      if (changeRequest.status === 'fulfilled') setPlanChangeRequest(changeRequest.value.request || null);
+      if (results.some(result => result.status === 'rejected')) setLoadError('Some billing information could not load.');
+    } catch {
+      if (!signal.aborted) setLoadError('Could not load billing information.');
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
-  }, [token]);
+  }, [authFetch]);
 
   useEffect(() => {
     fetchData();
+    return () => request.current?.abort();
   }, [fetchData]);
 
   // Handle Auto-Renew Toggle
@@ -393,6 +399,7 @@ export default function Billing() {
 
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-8 animate-fade-in">
+      {loadError && <ResourceError error={loadError} onRetry={fetchData} />}
       {/* ── Page Header ─────────────────────────────────────────── */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-surface-200/60 dark:border-surface-800/60 pb-6">
         <div>
@@ -620,7 +627,7 @@ export default function Billing() {
               <span className="font-mono text-surface-700 dark:text-surface-300">29AABCU9603R1ZM</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-surface-400">Customer GSTIN:</span>
+              <span className="text-surface-400">Client GSTIN:</span>
               <span className="font-mono text-surface-700 dark:text-surface-300">
                 {user?.gstin || 'Registered on Account'}
               </span>
@@ -1043,7 +1050,7 @@ export default function Billing() {
               </div>
               <div className="p-3 rounded-xl bg-surface-50 dark:bg-surface-800/40 border border-surface-100 dark:border-surface-800">
                 <span className="font-bold text-surface-500 uppercase tracking-wider block mb-1">Billed To</span>
-                <strong className="text-surface-800 dark:text-surface-200">{selectedInvoice.customer_name || 'Customer'}</strong>
+                <strong className="text-surface-800 dark:text-surface-200">{selectedInvoice.customer_name || 'Client'}</strong>
                 <div className="text-surface-500 text-[11px] mt-0.5">GSTIN: {selectedInvoice.customer_gstin || 'Consumer'}</div>
                 <div className="text-surface-500 text-[11px]">State Code: {selectedInvoice.customer_state_code || '29'}</div>
               </div>

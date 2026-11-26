@@ -273,7 +273,7 @@ export default function InvoiceSenderModal({ invoice, onClose, onSuccess, apiTok
                 ) : (
                   <>
                     <Send className="w-3.5 h-3.5" />
-                    <span>Send Invoice to Customer</span>
+                    <span>Send Invoice to Client</span>
                   </>
                 )}
               </button>

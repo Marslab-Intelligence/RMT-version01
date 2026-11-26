@@ -1,4 +1,6 @@
-import React, { useEffect, useState, useCallback, useMemo } from 'react';
+import useResource from '../lib/useResource';
+import ResourceError from '../components/common/ResourceError';
+import React, { useState, useCallback, useMemo } from 'react';
 import toast from 'react-hot-toast';
 import { Plug, Plus, RefreshCw, Trash2, Play, FlaskConical, X, Copy, KeyRound, Loader2, CheckCircle2, AlertTriangle, PauseCircle } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -9,28 +11,29 @@ const inputCls = 'text-xs rounded-lg border border-slate-300 dark:border-white/1
 const STATUS = { active: ['Healthy', 'text-emerald-600', CheckCircle2], error: ['Failing', 'text-rose-600', AlertTriangle], paused: ['Paused', 'text-slate-500', PauseCircle], new: ['Not run yet', 'text-slate-500', Plug] };
 
 function useHubApi() {
-  const { token, getValidToken } = useAuth();
-  return useCallback(async (path, method = 'GET', body) => {
-    const t = (await getValidToken?.()) || token;
-    const r = await fetch(`/api/integrations/hub${path}`, { method, headers: { Authorization: `Bearer ${t}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const { authFetch } = useAuth();
+  return useCallback(async (path, method = 'GET', body, signal) => {
+    const r = await authFetch(`/api/integrations/hub${path}`, { method, signal, headers: body ? { 'Content-Type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined });
     const d = await r.json().catch(() => null);
     if (!r.ok) throw new Error(d?.error || 'Request failed');
     return d;
-  }, [token, getValidToken]);
+  }, [authFetch]);
 }
 const flatten = (o, pre = '', out = [], depth = 0) => { if (o && typeof o === 'object' && !Array.isArray(o) && depth < 3) for (const [k, v] of Object.entries(o)) flatten(v, pre ? `${pre}.${k}` : k, out, depth + 1); else if (pre) out.push(pre); return out; };
 const ago = (d) => { if (!d) return 'never'; const m = Math.round((Date.now() - new Date(d)) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
 
 export default function IntegrationHub() {
   const api = useHubApi();
-  const [list, setList] = useState(null);
-  const [prov, setProv] = useState(null);
   const [edit, setEdit] = useState(null);       // connector (or {} for new)
   const [detail, setDetail] = useState(null);
   const [busy, setBusy] = useState(null);
-  const load = useCallback(() => api('/').then(setList).catch(e => toast.error(e.message)), [api]);
-  useEffect(() => { load(); api('/providers').then(setProv).catch(() => {}); }, [load, api]);
+  const getList = useCallback((signal) => api('/', 'GET', undefined, signal), [api]);
+  const getProviders = useCallback((signal) => api('/providers', 'GET', undefined, signal), [api]);
+  const { data: list, error, reload: load } = useResource(getList);
+  const { data: prov, error: providersError, reload: retryProviders } = useResource(getProviders);
+  if (providersError) return <ResourceError error={providersError} onRetry={retryProviders} />;
   const act = async (id, fn, ok) => { setBusy(id); try { const r = await fn(); if (ok) toast.success(typeof ok === 'function' ? ok(r) : ok); await load(); } catch (e) { toast.error(e.message); } finally { setBusy(null); } };
+  if (error) return <ResourceError error={error} onRetry={load} />;
   if (!list || !prov) return <p className="text-sm text-slate-500 p-6">Loading…</p>;
   return (
     <div className="space-y-5">
@@ -127,9 +130,9 @@ function ConnectorForm({ api, prov, initial, onClose, onSaved }) {
 }
 
 function Detail({ api, c, onClose }) {
-  const [runs, setRuns] = useState(null);
+  const getRuns = useCallback((signal) => api(`/${c.id}/runs`, 'GET', undefined, signal), [api, c.id]);
+  const { data: runs, error, reload } = useResource(getRuns);
   const [secret, setSecret] = useState(null);
-  useEffect(() => { api(`/${c.id}/runs`).then(setRuns).catch(() => {}); }, [api, c.id]);
   const url = `${window.location.origin}${c.webhookPath}`;
   return (
     <Modal onClose={onClose} title={c.name} wide>
@@ -139,7 +142,7 @@ function Detail({ api, c, onClose }) {
       <div className="flex gap-2 mt-2"><button onClick={() => { navigator.clipboard?.writeText(url); toast.success('Copied'); }} className="btn-secondary text-xs py-1 px-3 flex items-center gap-1"><Copy className="w-3 h-3" /> Copy URL</button><button onClick={async () => { if (!window.confirm('Rotate the secret? The old one stops working immediately.')) return; try { setSecret((await api(`/${c.id}/rotate-secret`, 'POST')).inboundSecret); } catch (e) { toast.error(e.message); } }} className="btn-secondary text-xs py-1 px-3 flex items-center gap-1"><KeyRound className="w-3 h-3" /> Rotate secret</button></div>
       {secret && <p className="text-[11px] font-mono break-all bg-amber-50 dark:bg-amber-500/10 rounded p-2 mt-2">New secret (shown once): {secret}</p>}
       <p className="text-sm font-bold text-slate-800 dark:text-slate-100 mt-4 mb-1">Recent runs</p>
-      {!runs ? <p className="text-xs text-slate-500">Loading…</p> : runs.length === 0 ? <p className="text-xs text-slate-500">No runs yet.</p> : (
+      {error ? <ResourceError error={error} onRetry={reload} /> : !runs ? <p className="text-xs text-slate-500">Loading…</p> : runs.length === 0 ? <p className="text-xs text-slate-500">No runs yet.</p> : (
         <div className="max-h-72 overflow-y-auto rounded-lg border border-slate-200 dark:border-white/10"><table className="w-full text-xs"><thead className="bg-black/[0.04] dark:bg-white/5 text-left text-slate-500"><tr><th className="px-2 py-1.5">When</th><th>How</th><th>Result</th><th>Read</th><th>Created</th><th>Updated</th><th>Blocked</th><th>Conflicts</th></tr></thead>
           <tbody>{runs.map(r => <tr key={r.id} className="border-t border-slate-100 dark:border-white/5 align-top"><td className="px-2 py-1.5 whitespace-nowrap">{new Date(r.started_at).toLocaleString('en-IN')}</td><td>{r.trigger}</td><td className={r.status === 'ok' ? 'text-emerald-600' : r.status === 'failed' ? 'text-rose-600' : 'text-amber-600'}>{r.status}</td><td>{r.seen}</td><td>{r.created}</td><td>{r.updated}</td><td>{r.blocked}</td><td>{r.conflicts}</td></tr>)}</tbody></table>
           {runs.filter(r => r.errors?.length).slice(0, 3).map(r => <p key={r.id} className="px-2 py-1 text-[11px] text-rose-600 break-words">{r.errors[0]}</p>)}</div>)}

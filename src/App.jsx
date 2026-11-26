@@ -3,21 +3,22 @@ import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'r
 import { useAuth } from './context/AuthContext';
 import Layout from './components/Layout';
 
-// Safe lazy import wrapper that automatically retries and refreshes the page on chunk load failures after app deployments
-const safeLazy = (importFn) => {
-  return lazy(() => 
-    importFn().catch((err) => {
-      console.warn('Chunk loading failed for route module. Reloading page to fetch updated deployment...', err);
-      const lastReload = sessionStorage.getItem('chunk_last_reload');
+import ErrorBoundary, { PageLoadError } from './components/common/ErrorBoundary';
+
+const safeLazy = (importPage) => lazy(() => importPage().catch((error) => {
+  if (/dynamically imported module|Loading chunk|module script|Unable to preload/i.test(error.message)) {
+    try {
       const now = Date.now();
-      if (!lastReload || now - parseInt(lastReload, 10) > 10000) {
-        sessionStorage.setItem('chunk_last_reload', now.toString());
+      if (now - Number(sessionStorage.getItem('chunk_last_reload')) > 10000) {
+        sessionStorage.setItem('chunk_last_reload', String(now));
         window.location.reload();
       }
-      return new Promise(() => {}); // Hold until page reloads
-    })
-  );
-};
+    } catch {
+      // The manual reload remains available when session storage is blocked.
+    }
+  }
+  throw error;
+}));
 
 // Lazy-loaded pages for optimized bundle splitting
 const Login = safeLazy(() => import('./pages/Login'));
@@ -84,9 +85,20 @@ const PageLoader = () => (
   </div>
 );
 
+const AuthStatus = () => {
+  const { loading, restoreSession } = useAuth();
+  if (loading) return <PageLoader />;
+  return (
+    <div className="min-h-[60vh] flex flex-col gap-3 items-center justify-center" role="alert">
+      <p>Could not restore your session. Please try again.</p>
+      <button type="button" className="btn-primary" onClick={restoreSession}>Retry</button>
+    </div>
+  );
+};
+
 const MasterRoute = ({ children }) => {
-  const { user, loading } = useAuth();
-  if (loading) return <div className="h-screen w-full flex items-center justify-center bg-zinc-950"><div className="animate-spin rounded-full h-12 w-12 border-b-2 border-purple-500"></div></div>;
+  const { user, loading, restoreError } = useAuth();
+  if (loading || restoreError) return <AuthStatus />;
   const activeUser = user || (() => {
     try {
       const s = sessionStorage.getItem('master_user');
@@ -109,8 +121,8 @@ const InfraShell = () => {
 };
 
 const ProtectedRoute = ({ children }) => {
-  const { user, loading } = useAuth();
-  if (loading) return <div className="h-screen w-full flex items-center justify-center bg-surface-50 dark:bg-surface-900"><div className="animate-spin rounded-full h-12 w-12 border-b-2 border-brand-600"></div></div>;
+  const { user, loading, restoreError } = useAuth();
+  if (loading || restoreError) return <AuthStatus />;
   if (!user) return <Navigate to="/login" replace />;
   if (user.role === 'master_admin' || user.role === 'master') return <Navigate to="/master/dashboard" replace />;
   if (user.role === 'ceo') return <Navigate to="/ceo/dashboard" replace />;
@@ -119,8 +131,8 @@ const ProtectedRoute = ({ children }) => {
 };
 
 const AdminRoute = ({ children }) => {
-  const { user, loading } = useAuth();
-  if (loading) return <div className="h-screen w-full flex items-center justify-center bg-surface-50 dark:bg-surface-900"><div className="animate-spin rounded-full h-12 w-12 border-b-2 border-brand-600"></div></div>;
+  const { user, loading, restoreError } = useAuth();
+  if (loading || restoreError) return <AuthStatus />;
   if (!user) return <Navigate to="/login" replace />;
   if (user.role === 'master_admin' || user.role === 'master') return <Navigate to="/master/dashboard" replace />;
   if (user.role === 'ceo') return <Navigate to="/ceo/dashboard" replace />;
@@ -130,16 +142,17 @@ const AdminRoute = ({ children }) => {
 };
 
 const CeoRoute = ({ children }) => {
-  const { user, loading } = useAuth();
-  if (loading) return <div className="h-screen w-full flex items-center justify-center bg-surface-50 dark:bg-surface-900"><div className="animate-spin rounded-full h-12 w-12 border-b-2 border-brand-600"></div></div>;
+  const { user, loading, restoreError } = useAuth();
+  if (loading || restoreError) return <AuthStatus />;
   if (!user) return <Navigate to="/login" replace />;
   if (user.role !== 'ceo' && user.role !== 'super_admin') return <Navigate to="/" replace />;
   return <CeoLayout>{children}</CeoLayout>;
 };
 
-function App() {
+function AppRoutes() {
+  const { pathname } = useLocation();
   return (
-    <Router future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <ErrorBoundary resetKey={pathname} fallback={<PageLoadError />}>
       <Suspense fallback={<PageLoader />}>
         <Routes>
           <Route path="/login" element={<Login />} />
@@ -211,8 +224,14 @@ function App() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Suspense>
-    </Router>
+    </ErrorBoundary>
   );
 }
 
-export default App;
+export default function App() {
+  return (
+    <Router future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <AppRoutes />
+    </Router>
+  );
+}

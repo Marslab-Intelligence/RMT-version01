@@ -10,10 +10,12 @@ import { NotificationContext } from '../context/NotificationContext';
 import NotificationBell from './common/NotificationBell';
 import VersionNotifier from './VersionNotifier';
 import AgentDrawer from './AgentDrawer';
-import ErrorBoundary from './common/ErrorBoundary';
+import ErrorBoundary, { PageLoadError } from './common/ErrorBoundary';
 import InfraMailboxDrawer from './infra/InfraMailboxDrawer';
 import ChatGptSidebar from './common/ChatGptSidebar';
 import { APP_VERSION } from '../version';
+import { subscribeRealtime } from '../lib/realtimeClient';
+import useVisiblePoll from '../lib/useVisiblePoll';
 import {
   LayoutDashboard,
   FileText,
@@ -61,7 +63,7 @@ const getNotificationIcon = (type) => {
 
 
 export default function Layout({ children }) {
-  const { user, logout, token, getValidToken } = useAuth();
+  const { user, logout, token, authFetch } = useAuth();
   const { terms } = useDomain();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isSidebarPinned, setIsSidebarPinned] = useState(() => localStorage.getItem('sidebar_pinned') === 'true');
@@ -86,6 +88,8 @@ export default function Layout({ children }) {
   const notificationsRef = useRef(null);
   const leaveTimeoutRef = useRef(null);
   const toastedIdsRef = useRef(new Set());
+  const hasToken = Boolean(token);
+  const role = user?.role;
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -101,20 +105,19 @@ export default function Layout({ children }) {
   const [automationNote, setAutomationNote] = useState('');
   const [automationSubmitting, setAutomationSubmitting] = useState(false);
 
-  const fetchAutomationStatus = useCallback(async () => {
-    if (!token) return;
+  const fetchAutomationStatus = useCallback(async (signal) => {
     try {
-      const res = await fetch('/api/automation/status', {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
+      const res = await authFetch('/api/automation/status', { signal });
       if (res.ok) {
         const data = await res.json();
+        if (signal.aborted) return;
         setAutomationStatus(data.status);
       }
     } catch (err) {
+      if (signal.aborted) return;
       console.error('Failed to fetch automation status in layout:', err);
     }
-  }, [token]);
+  }, [authFetch]);
 
   const handleToggleAutomation = async (e) => {
     e.preventDefault();
@@ -150,16 +153,13 @@ export default function Layout({ children }) {
     }
   };
 
-  const fetchExpiredNoReason = useCallback(async () => {
-    if (!token || user?.role !== 'user') return;
+  const fetchExpiredNoReason = useCallback(async (signal) => {
     // If snoozed, don't auto-open but still fetch
     try {
-      const res = await fetch('/api/renewals/expired-no-reason', {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
+      const res = await authFetch('/api/renewals/expired-no-reason', { signal });
       if (res.ok) {
         const data = await res.json();
-        const prev = expiredNoReason.length;
+        if (signal.aborted) return;
         setExpiredNoReason(data);
         if (data.length === 0) {
           setIsWidgetOpen(false);
@@ -173,21 +173,13 @@ export default function Layout({ children }) {
         }
       }
     } catch (err) {
+      if (signal.aborted) return;
       console.error('Failed to fetch expired renewals requiring reason:', err);
     }
-  }, [token, user]);
+  }, [authFetch]);
 
-  useEffect(() => {
-    fetchExpiredNoReason();
-    const interval = setInterval(fetchExpiredNoReason, 60000); // poll every 60s
-    return () => clearInterval(interval);
-  }, [fetchExpiredNoReason]);
-
-  useEffect(() => {
-    fetchAutomationStatus();
-    const interval = setInterval(fetchAutomationStatus, 15000); // poll every 15s to keep it in sync
-    return () => clearInterval(interval);
-  }, [fetchAutomationStatus]);
+  useVisiblePoll(fetchExpiredNoReason, 60000, hasToken && role === 'user', 'rmt_renewals_updated');
+  useVisiblePoll(fetchAutomationStatus, 15000, hasToken);
 
   // 1-hour snooze re-trigger
   useEffect(() => {
@@ -249,19 +241,17 @@ export default function Layout({ children }) {
   const isFirstLoadRef = useRef(true);
 
   // Fetch notifications
-  const fetchNotifications = useCallback(async () => {
-    if (!token) return;
+  const fetchNotifications = useCallback(async (signal) => {
     try {
-      const res = await fetch('/api/dashboard/notifications', {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
+      const res = await authFetch('/api/dashboard/notifications', { signal });
       if (res.ok) {
         const data = await res.json();
+        if (signal.aborted) return;
         setNotifications(data.notifications);
         setUnreadCount(data.unread);
 
         // If the user is admin or sales, show toast popups for new unread notifications
-        if ((user?.role === 'super_admin' || user?.role === 'dept_admin') || user?.role === 'user') {
+        if (['super_admin', 'dept_admin', 'user'].includes(role)) {
           data.notifications.forEach(notif => {
             if (notif.read === 0 && !toastedIdsRef.current.has(notif.id)) {
               // If it's not the first load, trigger the toast popup!
@@ -318,119 +308,43 @@ export default function Layout({ children }) {
         }
       }
     } catch (err) {
+      if (signal.aborted) return;
       console.error(err);
     }
-  }, [token, user]);
+  }, [authFetch, role]);
+
+  useVisiblePoll(fetchNotifications, 30000, hasToken, 'rmt_renewals_updated');
 
   useEffect(() => {
-    isFirstLoadRef.current = true;
-    fetchNotifications();
-    const interval = setInterval(fetchNotifications, 30000); // 30s background poll (realtime updates handled by SSE)
-    return () => clearInterval(interval);
-  }, [fetchNotifications]);
-
-  const fetchNotificationsRef = useRef(fetchNotifications);
-  const fetchExpiredNoReasonRef = useRef(fetchExpiredNoReason);
-  const getValidTokenRef = useRef(getValidToken);
-
-  useEffect(() => {
-    fetchNotificationsRef.current = fetchNotifications;
-    fetchExpiredNoReasonRef.current = fetchExpiredNoReason;
-    getValidTokenRef.current = getValidToken;
-  }, [fetchNotifications, fetchExpiredNoReason, getValidToken]);
-
-  // Real-Time Event Stream Connection (SSE) with robust reconnection and token refresh
-  useEffect(() => {
-    let eventSource = null;
-    let reconnectTimeout = null;
-    let active = true;
-
-    const connectSSE = async () => {
-      if (!active) return;
-
-      try {
-        // Get a valid/fresh token
-        const currentToken = token || (getValidTokenRef.current ? await getValidTokenRef.current() : null);
-        if (!currentToken || !active) return;
-
-        if (eventSource) {
-          eventSource.close();
-          eventSource = null;
-        }
-
-        let sseUrl = `/api/renewals/events?token=${encodeURIComponent(currentToken)}`;
+    if (!hasToken) return;
+    let connected = false;
+    return subscribeRealtime({
+      requestTicket: async (signal) => {
+        const response = await authFetch('/api/renewals/events/ticket', {
+          method: 'POST',
+          signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+        });
+        if (!response.ok) throw new Error('Could not get a realtime ticket');
+        return (await response.json()).ticket;
+      },
+      onMessage: (event) => {
+        let payload;
         try {
-          const ticketRes = await fetch('/api/renewals/events/ticket', {
-            method: 'POST',
-            headers: { Authorization: `Bearer ${currentToken}` },
-          });
-          if (ticketRes.ok) {
-            const ticketData = await ticketRes.json();
-            if (ticketData?.ticket) {
-              sseUrl = `/api/renewals/events?ticket=${encodeURIComponent(ticketData.ticket)}`;
-            }
-          }
-        } catch (tErr) {
-          console.warn('📡 SSE: Could not obtain ticket, falling back to token:', tErr);
+          payload = JSON.parse(event.data);
+        } catch {
+          return;
         }
-
-        console.log('📡 SSE: Connecting to real-time events...');
-        eventSource = new EventSource(sseUrl);
-
-        eventSource.onopen = () => {
-          console.log('📡 SSE: Connected successfully.');
-        };
-
-        eventSource.onmessage = (event) => {
-          try {
-            const payload = JSON.parse(event.data);
-            if (payload.type === 'connected') {
-              // Connected acknowledgment
-            } else if (payload.type === 'renewals_updated') {
-              console.log('📡 SSE: Real-time update received: renewals_updated');
-              window.dispatchEvent(new CustomEvent('rmt_renewals_updated', { detail: payload.data }));
-              if (fetchNotificationsRef.current) fetchNotificationsRef.current();
-              if (fetchExpiredNoReasonRef.current) fetchExpiredNoReasonRef.current();
-            } else if (['visit_started', 'visit_checked_in', 'visit_completed', 'location_updated'].includes(payload.type)) {
-              console.log(`📡 SSE: Real-time visit update received: ${payload.type}`);
-              window.dispatchEvent(new CustomEvent('rmt_visit_event', { detail: payload }));
-            }
-          } catch (err) {
-            // Suppress errors for keep-alive pings
-          }
-        };
-
-        eventSource.onerror = (err) => {
-          // Only force re-creation if EventSource is completely closed
-          if (eventSource && eventSource.readyState === EventSource.CLOSED) {
-            console.log('📡 SSE: Connection closed, reconnecting in 5s...');
-            eventSource.close();
-            eventSource = null;
-            if (active) {
-              clearTimeout(reconnectTimeout);
-              reconnectTimeout = setTimeout(connectSSE, 5000);
-            }
-          }
-        };
-      } catch (err) {
-        if (active) {
-          clearTimeout(reconnectTimeout);
-          reconnectTimeout = setTimeout(connectSSE, 5000);
+        if (payload.type === 'connected') {
+          if (connected) window.dispatchEvent(new Event('rmt_realtime_reconnected'));
+          connected = true;
+        } else if (payload.type === 'renewals_updated') {
+          window.dispatchEvent(new CustomEvent('rmt_renewals_updated', { detail: payload.data }));
+        } else if (['visit_started', 'visit_checked_in', 'visit_completed', 'location_updated'].includes(payload.type)) {
+          window.dispatchEvent(new CustomEvent('rmt_visit_event', { detail: payload }));
         }
-      }
-    };
-
-    connectSSE();
-
-    return () => {
-      active = false;
-      clearTimeout(reconnectTimeout);
-      if (eventSource) {
-        eventSource.close();
-        eventSource = null;
-      }
-    };
-  }, [token]);
+      },
+    });
+  }, [hasToken, authFetch, user?.id]);
 
   const handleMarkAsRead = async (id) => {
     try {
@@ -667,7 +581,7 @@ export default function Layout({ children }) {
         <VersionNotifier />
         {/* Floating AI Agent Assistant (Hidden for standard 'user' / sales role) */}
         {user?.role && user.role !== 'user' && user.role !== 'sales' && (
-          <ErrorBoundary>
+          <ErrorBoundary resetKey={location.pathname} fallback={<PageLoadError />}>
             <AgentDrawer />
           </ErrorBoundary>
         )}

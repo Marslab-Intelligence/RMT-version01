@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
-import { useAuth } from '../../context/AuthContext';
+import useCeoResource from '../../lib/useCeoResource';
+import ResourceError from '../../components/common/ResourceError';
+import React from 'react';
 import { useCeo } from '../../context/CeoContext';
 import { formatCurrency } from '../../utils/formatters';
 import ExecutiveKpiCard from '../../components/ceo/ExecutiveKpiCard';
@@ -17,23 +18,14 @@ import {
 import ExecutivePageHeader from '../../components/ceo/ExecutivePageHeader';
 
 export default function CeoVendors() {
-  const { token } = useAuth();
   const { selectedPeriod, openDrawer } = useCeo();
 
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    if (!token) return;
-    setLoading(true);
-    fetch(`/api/ceo/vendors?period=${encodeURIComponent(selectedPeriod)}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((resData) => setData(resData))
-      .catch((err) => console.error(err))
-      .finally(() => setLoading(false));
-  }, [token, selectedPeriod]);
+  const period = encodeURIComponent(selectedPeriod);
+  const dataRequest = useCeoResource(`vendors?period=${period}`);
+  const data = dataRequest.data;
+  const loading = dataRequest.loading;
+  const failedRequest = dataRequest;
 
   const vendors = data?.vendors || [];
   const matrix = data?.matrix || null;
@@ -41,6 +33,7 @@ export default function CeoVendors() {
 
   return (
     <div className="space-y-6 animate-fade-in pb-12">
+      {failedRequest?.error && <ResourceError error={failedRequest.error} onRetry={failedRequest.reload} />}
       {/* Executive Page Header with Explicit Back Navigation & Breadcrumbs */}
       <ExecutivePageHeader
         title="Vendor Ecosystem Intelligence & Concentration"

@@ -23,45 +23,70 @@ export default function MfaSettingsCard({ token }) {
     return { ok: res.ok, status: res.status, data };
   };
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (signal) => {
     setLoading(true);
-    const r = await call('/api/auth/mfa/status', 'GET');
-    if (r.ok) setStatus(r.data);
-    setLoading(false);
+    try {
+      const r = await call('/api/auth/mfa/status', 'GET', undefined, signal);
+      if (r.ok && !signal?.aborted) setStatus(r.data);
+    } catch (err) {
+      if (err?.name !== 'AbortError') setError('Could not load authenticator status.');
+    } finally {
+      if (!signal?.aborted) setLoading(false);
+    }
   }, [token]);
 
-  useEffect(() => { if (token) load(); }, [token, load]);
+  useEffect(() => {
+    if (!token) { setLoading(false); return; }
+    const controller = new AbortController();
+    load(controller.signal);
+    return () => controller.abort();
+  }, [token, load]);
 
   const reset = () => { setMode('idle'); setQr(null); setCode(''); setError(''); };
 
   const startEnrol = async (currentCode) => {
     setBusy(true); setError('');
-    const r = await call('/api/auth/mfa/enroll/start', 'POST', currentCode ? { code: currentCode } : {});
-    setBusy(false);
-    if (!r.ok) { setError(r.data.error || 'Could not start setup.'); return; }
-    setQr(r.data); setCode(''); setMode('enrol');
+    try {
+      const r = await call('/api/auth/mfa/enroll/start', 'POST', currentCode ? { code: currentCode } : {});
+      if (!r.ok) { setError(r.data.error || 'Could not start setup.'); return; }
+      setQr(r.data); setCode(''); setMode('enrol');
+    } catch {
+      setError('Could not reach the server.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const confirmEnrol = async (value) => {
     const c = value ?? code;
     if (c.length < 6 || busy) return;
     setBusy(true); setError('');
-    const r = await call('/api/auth/mfa/enroll/confirm', 'POST', { code: c });
-    setBusy(false);
-    if (!r.ok) { setError(r.data.error || 'That code did not work.'); setCode(''); return; }
-    setBackupCodes(r.data.backupCodes || []); setMode('codes'); setQr(null); setCode('');
-    load();
-    toast.success('Authenticator app is now protecting your account.');
+    try {
+      const r = await call('/api/auth/mfa/enroll/confirm', 'POST', { code: c });
+      if (!r.ok) { setError(r.data.error || 'That code did not work.'); setCode(''); return; }
+      setBackupCodes(r.data.backupCodes || []); setMode('codes'); setQr(null); setCode('');
+      load();
+      toast.success('Authenticator app is now protecting your account.');
+    } catch {
+      setError('Could not reach the server.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const regenerate = async (value) => {
     const c = value ?? code;
     if (c.length < 6 || busy) return;
     setBusy(true); setError('');
-    const r = await call('/api/auth/mfa/backup-codes', 'POST', { code: c });
-    setBusy(false);
-    if (!r.ok) { setError(r.data.error || 'Could not create new codes.'); setCode(''); return; }
-    setBackupCodes(r.data.backupCodes || []); setMode('codes'); setCode(''); load();
+    try {
+      const r = await call('/api/auth/mfa/backup-codes', 'POST', { code: c });
+      if (!r.ok) { setError(r.data.error || 'Could not create new codes.'); setCode(''); return; }
+      setBackupCodes(r.data.backupCodes || []); setMode('codes'); setCode(''); load();
+    } catch {
+      setError('Could not reach the server.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const forgetDevices = async () => {

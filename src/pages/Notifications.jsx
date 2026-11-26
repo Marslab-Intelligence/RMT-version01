@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { 
   Bell, 
@@ -26,7 +26,7 @@ import EmptyState from '../components/common/EmptyState';
 import ViewState from '../components/common/ViewState';
 
 export default function Notifications() {
-  const { token, user } = useAuth();
+  const { token, user, authFetch } = useAuth();
   const navigate = useNavigate();
   const [notifications, setNotifications] = useState([]);
   const [centerData, setCenterData] = useState({
@@ -51,47 +51,24 @@ export default function Notifications() {
   const [filter, setFilter] = useState('all'); // 'all', 'unread', 'read'
   const [searchQuery, setSearchQuery] = useState('');
 
-  const fetchNotificationCenterData = useCallback(async () => {
-    if (!token) return;
-    try {
-      const res = await fetch('/api/dashboard/notification-center', {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setCenterData(data);
-      }
-    } catch (err) {
-      console.error('Failed to load notification center metrics:', err);
-    }
-  }, [token]);
-
-  const fetchNotifications = useCallback(async () => {
-    if (!token) return;
-    setLoading(true);
-    try {
-      const res = await fetch('/api/dashboard/notifications', {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setNotifications(data.notifications || []);
-      } else {
-        toast.error('Failed to load notification logs');
-      }
-    } catch (err) {
-      toast.error('Network error');
-    } finally {
-      setLoading(false);
-    }
-  }, [token]);
-
   useEffect(() => {
-    if (token) {
-      fetchNotifications();
-      fetchNotificationCenterData();
-    }
-  }, [token, fetchNotifications, fetchNotificationCenterData]);
+    const controller = new AbortController();
+    const { signal } = controller;
+    const load = async (path, update, errorMessage) => {
+      try {
+        const response = await authFetch(`/api/dashboard/${path}`, { signal });
+        if (!response.ok) throw new Error(errorMessage);
+        const data = await response.json();
+        if (!signal.aborted) update(data);
+      } catch {
+        if (!signal.aborted) toast.error(errorMessage);
+      }
+    };
+    load('notification-center', setCenterData, 'Could not load notification center metrics.');
+    load('notifications', data => setNotifications(data.notifications || []), 'Could not load notification logs.')
+      .finally(() => { if (!signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [authFetch]);
 
   const handleMarkAsRead = async (id) => {
     try {

@@ -10,7 +10,7 @@ const JWT_SECRET = process.env.JWT_SECRET;
 
 let clients = [];
 let listenerClient = null;
-let isListening = false;
+let retryTimer = null;
 
 // 60-second single-use ticket store for SSE connections
 // ticket -> { user: { id, role, departmentId, categoryId, fullName, email }, expiresAt: number }
@@ -97,6 +97,8 @@ export const registerClient = async (req, res) => {
     return;
   }
 
+  if (res.destroyed || res.writableEnded) return;
+
   // Set headers for Server-Sent Events (SSE)
   res.writeHead(200, {
     'Content-Type': 'text/event-stream; charset=utf-8',
@@ -126,8 +128,6 @@ export const registerClient = async (req, res) => {
     console.log(`🔌 Real-Time Client disconnected. Total active clients: ${clients.length}`);
   };
 
-  req.on('close', cleanup);
-  req.on('end', cleanup);
   req.on('error', (err) => {
     console.warn('SSE req error:', err.message);
     cleanup();
@@ -213,56 +213,54 @@ export const broadcastEvent = async (type, data, tenantId = null) => {
 };
 
 export async function startRealtimeSubscriber() {
-  if (isListening) return;
+  if (listenerClient) return;
+  clearTimeout(retryTimer);
+  retryTimer = null;
+
+  const client = new Client({
+    user: process.env.PGUSER || 'marslab_user',
+    host: process.env.PGHOST || 'localhost',
+    database: process.env.PGDATABASE || 'marslab_db',
+    password: process.env.PGPASSWORD || 'marslab123',
+    port: process.env.PGPORT ? parseInt(process.env.PGPORT) : 5432,
+  });
+  listenerClient = client;
+
+  function reconnect(error) {
+    if (listenerClient !== client) return;
+    if (error) console.error('Realtime Postgres LISTEN subscriber failed:', error.message);
+    listenerClient = null;
+    client.end().catch(() => {});
+    retryTimer = setTimeout(startRealtimeSubscriber, 5000);
+    retryTimer.unref();
+  }
+
+  client.on('notification', (msg) => {
+    if (listenerClient !== client || msg.channel !== 'rmt_realtime_events' || !msg.payload) return;
+    try {
+      const parsed = JSON.parse(msg.payload);
+      dispatchToLocalClients(parsed.type, parsed.data, parsed.tenantId);
+    } catch (error) {
+      console.error('Failed to parse realtime notification payload:', error.message);
+    }
+  });
+  client.on('error', reconnect);
+  client.once('end', () => reconnect());
 
   try {
-    listenerClient = new Client({
-      user: process.env.PGUSER || 'marslab_user',
-      host: process.env.PGHOST || 'localhost',
-      database: process.env.PGDATABASE || 'marslab_db',
-      password: process.env.PGPASSWORD || 'marslab123',
-      port: process.env.PGPORT ? parseInt(process.env.PGPORT) : 5432,
-    });
-
-    await listenerClient.connect();
-    await listenerClient.query('LISTEN rmt_realtime_events');
-    isListening = true;
-
-    listenerClient.on('notification', (msg) => {
-      if (msg.channel === 'rmt_realtime_events' && msg.payload) {
-        try {
-          const parsed = JSON.parse(msg.payload);
-          dispatchToLocalClients(parsed.type, parsed.data, parsed.tenantId);
-        } catch (err) {
-          console.error('Failed to parse realtime notification payload:', err.message);
-        }
-      }
-    });
-
-    listenerClient.on('error', (err) => {
-      console.error('Realtime LISTEN client error:', err.message);
-      isListening = false;
-      setTimeout(startRealtimeSubscriber, 5000);
-    });
-
-    listenerClient.on('end', () => {
-      isListening = false;
-    });
-
-    console.log('📡 Realtime Postgres LISTEN subscriber active on rmt_realtime_events');
-  } catch (err) {
-    console.error('Failed to start Realtime Postgres LISTEN subscriber:', err.message);
-    isListening = false;
-    setTimeout(startRealtimeSubscriber, 5000);
+    await client.connect();
+    if (listenerClient !== client) return;
+    await client.query('LISTEN rmt_realtime_events');
+    if (listenerClient === client) console.log('📡 Realtime Postgres LISTEN subscriber active on rmt_realtime_events');
+  } catch (error) {
+    reconnect(error);
   }
 }
 
 export async function stopRealtimeSubscriber() {
-  if (listenerClient) {
-    try {
-      await listenerClient.end();
-    } catch (_) {}
-    listenerClient = null;
-    isListening = false;
-  }
+  clearTimeout(retryTimer);
+  retryTimer = null;
+  const client = listenerClient;
+  listenerClient = null;
+  await client?.end().catch(() => {});
 }

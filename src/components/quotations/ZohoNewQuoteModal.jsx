@@ -298,7 +298,7 @@ export default function ZohoNewQuoteModal({
   const handleCreateNewCustomer = async (e) => {
     e.preventDefault();
     if (!newCustomerData.client_name?.trim()) {
-      return toast.error('Customer name is required');
+      return toast.error('Client name is required');
     }
     setSavingCustomer(true);
     try {
@@ -312,7 +312,7 @@ export default function ZohoNewQuoteModal({
         body: JSON.stringify(newCustomerData)
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to create customer');
+      if (!res.ok) throw new Error(data.error || 'Failed to create client');
 
       const created = data.client;
       setClientsList(prev => [created, ...prev.filter(c => c.client_name.toLowerCase() !== created.client_name.toLowerCase())]);
@@ -323,7 +323,7 @@ export default function ZohoNewQuoteModal({
       if (created.billing_address) setCustomerAddress(created.billing_address);
       if (created.client_gstin) setCustomerGstin(created.client_gstin);
 
-      toast.success(`Customer "${created.client_name}" created & selected!`);
+      toast.success(`Client "${created.client_name}" created & selected!`);
       setShowNewCustomerModal(false);
       setShowCustomerDropdown(false);
       setNewCustomerData({
@@ -335,7 +335,7 @@ export default function ZohoNewQuoteModal({
         client_gstin: ''
       });
     } catch (err) {
-      toast.error(err.message || 'Error creating customer');
+      toast.error(err.message || 'Error creating client');
     } finally {
       setSavingCustomer(false);
     }
@@ -513,11 +513,11 @@ export default function ZohoNewQuoteModal({
   // Submit Quote (Save as Draft vs Save and Send)
   const handleSubmit = async (targetStatus = 'sent') => {
     if (!customerName.trim()) {
-      toast.error('Customer Name is required');
+      toast.error('Client Name is required');
       return;
     }
     if (!customerEmail.trim()) {
-      toast.error('Customer Email is required');
+      toast.error('Client Email is required');
       return;
     }
     if (items.length === 0 || !items.some(it => it.service.trim() || it.rate > 0)) {
@@ -763,7 +763,7 @@ export default function ZohoNewQuoteModal({
                       <Building2 className="w-4 h-4" />
                     </span>
                     <h3 className="font-bold text-xs uppercase tracking-wider text-slate-800 dark:text-slate-200">
-                      Customer & Billing Destination
+                      Client & Billing Destination
                     </h3>
                   </div>
                   <button
@@ -775,7 +775,7 @@ export default function ZohoNewQuoteModal({
                     className="inline-flex items-center gap-1 text-xs font-bold text-brand-600 hover:text-brand-700 dark:text-brand-400 bg-brand-50 hover:bg-brand-100 dark:bg-brand-950/60 px-2.5 py-1 rounded-lg border border-brand-200/70 dark:border-brand-800/80 transition-colors cursor-pointer"
                   >
                     <UserPlus className="w-3.5 h-3.5" />
-                    + New Customer
+                    + New Client
                   </button>
                 </div>
 
@@ -783,7 +783,7 @@ export default function ZohoNewQuoteModal({
                   {/* Customer Dropdown */}
                   <div className="sm:col-span-2 relative" ref={customerDropdownRef}>
                     <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                      Customer Name <span className="text-brand-600 font-bold">*</span>
+                      Client Name <span className="text-brand-600 font-bold">*</span>
                     </label>
                     <div className="flex gap-1.5">
                       <div className="relative flex-1">
@@ -810,7 +810,7 @@ export default function ZohoNewQuoteModal({
 
                       <button
                         type="button"
-                        title="Query & load customer services"
+                        title="Query & load client services"
                         onClick={() => customerName && handleCustomerChange(customerName)}
                         className="px-3.5 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-xl flex items-center justify-center transition-all shadow-sm shadow-brand-600/25 cursor-pointer active:scale-95"
                       >
@@ -1358,7 +1358,7 @@ export default function ZohoNewQuoteModal({
                 <div className="bg-white dark:bg-surface-850 p-4 sm:p-5 rounded-2xl border border-slate-200/90 dark:border-surface-700/80 shadow-2xs space-y-2">
                   <div className="flex items-center justify-between">
                     <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                      Customer Notes
+                      Client Notes
                     </label>
                     <span className="text-[11px] text-slate-400">Printed on quotation document</span>
                   </div>

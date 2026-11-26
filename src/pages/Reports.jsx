@@ -1,3 +1,4 @@
+import useVisiblePoll from '../lib/useVisiblePoll';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
@@ -78,7 +79,7 @@ const exportToCSV = (data, filename) => {
 };
 
 export default function Reports() {
-  const { token, user } = useAuth();
+  const { token, user, authFetch } = useAuth();
   const navigate = useNavigate();
   const [stats, setStats] = useState(null);
   const [statusData, setStatusData] = useState([]);
@@ -88,6 +89,7 @@ export default function Reports() {
   const [activityLogs, setActivityLogs] = useState([]);
   const [emailLogs, setEmailLogs] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [matrixMode, setMatrixMode] = useState('value'); // 'value' | 'count'
   const [selectedQuarterIdx, setSelectedQuarterIdx] = useState(null); // null = show all months
   const [selectedDeptFilter, setSelectedDeptFilter] = useState('all'); // 'all' | department_name
@@ -135,47 +137,37 @@ export default function Reports() {
     return () => { document.body.style.overflow = ''; };
   }, [activeModal]);
 
-  const fetchReports = useCallback(async () => {
-    if (!token) return;
+  const isReportAdmin = ['super_admin', 'dept_admin'].includes(user?.role);
+  const fetchReports = useCallback(async (signal) => {
+    const get = async (path) => {
+      const response = await authFetch(`/api/dashboard/${path}`, { signal });
+      if (!response.ok) throw new Error(`Could not load ${path} (HTTP ${response.status})`);
+      return response.json();
+    };
     try {
-      const promises = [
-        fetch('/api/dashboard/stats', { headers: { 'Authorization': `Bearer ${token}` } }),
-        fetch('/api/dashboard/charts/status', { headers: { 'Authorization': `Bearer ${token}` } }),
-        fetch('/api/dashboard/charts/monthly', { headers: { 'Authorization': `Bearer ${token}` } }),
-        fetch('/api/dashboard/charts/services', { headers: { 'Authorization': `Bearer ${token}` } })
+      const results = [
+        get('stats'), get('charts/status'), get('charts/monthly'), get('charts/services'),
       ];
-
-      const isAdmin = (user?.role === 'super_admin' || user?.role === 'dept_admin');
-      if (isAdmin) {
-        promises.push(fetch('/api/dashboard/activity-logs?limit=50', { headers: { 'Authorization': `Bearer ${token}` } }));
-        promises.push(fetch('/api/dashboard/email-logs?limit=50', { headers: { 'Authorization': `Bearer ${token}` } }));
+      if (isReportAdmin) results.push(get('activity-logs?limit=50'), get('email-logs?limit=50'));
+      const settled = await Promise.allSettled(results);
+      if (signal.aborted) return;
+      const [stats, status, monthly, services, activity, emails] = settled;
+      if (stats.status === 'fulfilled') setStats(stats.value);
+      if (status.status === 'fulfilled') setStatusData(status.value);
+      if (monthly.status === 'fulfilled') setMonthlyData(monthly.value);
+      if (services.status === 'fulfilled') {
+        setServiceData(services.value?.summary || []);
+        setServiceRecords(services.value?.allRecords || []);
       }
-
-      const responses = await Promise.all(promises);
-      
-      const statsRes = await responses[0].json();
-      const statusRes = await responses[1].json();
-      const monthlyRes = await responses[2].json();
-      const servicesRes = await responses[3].json();
-
-      if (statsRes) setStats(statsRes);
-      if (statusRes) setStatusData(statusRes);
-      if (monthlyRes) setMonthlyData(monthlyRes);
-      if (servicesRes) {
-        setServiceData(servicesRes.summary || []);
-        setServiceRecords(servicesRes.allRecords || []);
-      }
-
-      if (isAdmin) {
-        if (responses[4]) setActivityLogs(await responses[4].json());
-        if (responses[5]) setEmailLogs(await responses[5].json());
-      }
-    } catch (error) {
-      console.error('Error fetching reports data:', error);
+      if (activity?.status === 'fulfilled') setActivityLogs(activity.value);
+      if (emails?.status === 'fulfilled') setEmailLogs(emails.value);
+      setLoadError(settled.some(result => result.status === 'rejected'));
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
-  }, [token, user]);
+  }, [authFetch, isReportAdmin]);
+
+  const retryReports = useVisiblePoll(fetchReports, 8000, Boolean(token));
 
   // Extract distinct departments from raw records with counts, revenues, and services list
   const departmentList = useMemo(() => {
@@ -351,12 +343,6 @@ export default function Reports() {
       return matchSearch && matchRole;
     });
   }, [activityLogs, auditLogSearch, auditLogRoleFilter]);
-
-  useEffect(() => {
-    fetchReports();
-    const interval = setInterval(fetchReports, 8000);
-    return () => clearInterval(interval);
-  }, [fetchReports]);
 
   // Derived metrics
   const totalEmailsSent = filteredEmailLogs.length;
@@ -695,6 +681,12 @@ export default function Reports() {
 
   return (
     <div className="space-y-8 animate-fade-in relative pb-28">
+      {loadError && (
+        <div className="card p-3 flex items-center justify-between gap-3" role="alert">
+          <p className="text-sm text-rose-600">Some reports could not load.</p>
+          <button type="button" className="btn-secondary" onClick={retryReports}>Retry</button>
+        </div>
+      )}
       {/* Top Header with Global Department Selector and Quick Filter Pills */}
       <div className="bg-white/80 dark:bg-gradient-to-r dark:from-slate-900/90 dark:via-indigo-950/80 dark:to-slate-900/90 p-6 rounded-2xl border border-slate-200/80 dark:border-white/10 shadow-xl dark:shadow-2xl backdrop-blur-xl transition-all space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">

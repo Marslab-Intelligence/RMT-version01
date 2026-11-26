@@ -583,11 +583,14 @@ const FilterDropdown = ({ col, value = [], onChange, options = [], isOpen, onTog
 };
 
 export default function RenewalsList() {
-  const { token, user, getValidToken } = useAuth();
+  const { token, user, getValidToken, authFetch } = useAuth();
   const navigate = useNavigate();
   const [renewals, setRenewals] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);   // { kind: 'error' | 'offline' | 'no-access', message }
+  const [visibleRowLimit, setVisibleRowLimit] = useState(100);
+  const fetchAbortRef = useRef(null);
+  const refreshPendingRef = useRef(false);
   
   const [searchParams, setSearchParams] = useSearchParams();
   const [page, setPage] = useState(1);
@@ -1247,6 +1250,15 @@ export default function RenewalsList() {
 
   const fetchRenewals = async (silent = false) => {
     if (!token) return;
+    if (silent && fetchAbortRef.current) {
+      refreshPendingRef.current = true;
+      return;
+    }
+    fetchAbortRef.current?.abort();
+    refreshPendingRef.current = false;
+    const controller = new AbortController();
+    fetchAbortRef.current = controller;
+
     if (!silent) setLoading(true);
     let failure = null;   // what the table shows instead of rows when the load fails
     setSelectedIds([]); // Clear selection when fetching new dataset
@@ -1263,14 +1275,17 @@ export default function RenewalsList() {
       const payParam = Array.isArray(paymentFilter) && paymentFilter.length > 0 ? paymentFilter.join(',') : 'all';
       const clientParam = Array.isArray(clientFilter) ? (clientFilter.length > 0 ? clientFilter.join(',') : '') : (clientFilter || '');
 
-      const res = await fetch(`/api/renewals?page=${page}&limit=${RENEWALS_FETCH_LIMIT}&search=${encodeURIComponent(search)}&status=${encodeURIComponent(statusColParam)}&dateRange=${encodeURIComponent(dateParam)}&valueRange=${encodeURIComponent(valParam)}&renewalConfirmation=${encodeURIComponent(renParam)}&clientName=${encodeURIComponent(clientParam)}&serviceName=${encodeURIComponent(servParam)}&vendor=${encodeURIComponent(vendParam)}&invoiceStatus=${encodeURIComponent(invParam)}&paymentStatus=${encodeURIComponent(payParam)}&quotesSent=${qSent}&pendingFollowup=${pFollow}`, {
-        headers: { 'Authorization': `Bearer ${token}` }
+      const res = await authFetch(`/api/renewals?page=${page}&limit=${RENEWALS_FETCH_LIMIT}&search=${encodeURIComponent(search)}&status=${encodeURIComponent(statusColParam)}&dateRange=${encodeURIComponent(dateParam)}&valueRange=${encodeURIComponent(valParam)}&renewalConfirmation=${encodeURIComponent(renParam)}&clientName=${encodeURIComponent(clientParam)}&serviceName=${encodeURIComponent(servParam)}&vendor=${encodeURIComponent(vendParam)}&invoiceStatus=${encodeURIComponent(invParam)}&paymentStatus=${encodeURIComponent(payParam)}&quotesSent=${qSent}&pendingFollowup=${pFollow}`, {
+        signal: controller.signal,
       });
+      if (controller.signal.aborted) return;
       if (res.ok) {
         const contentType = res.headers.get('content-type');
         if (contentType && contentType.includes('application/json')) {
           const data = await res.json();
+          if (controller.signal.aborted) return;
           setRenewals(data.data || []);
+          setVisibleRowLimit(100);
           setLoadError(null);
           setTotalPages(data.pagination?.totalPages || 1);
           const total = data.pagination?.total || 0;
@@ -1287,18 +1302,24 @@ export default function RenewalsList() {
         let errMsg = 'Failed to load renewals';
         if (contentType && contentType.includes('application/json')) {
           const errData = await res.json().catch(() => ({}));
-          errMsg = errData.error || errMsg;
+          if (controller.signal.aborted) return;
+          errMsg = errData?.error || errMsg;
         }
         toast.error(errMsg);
         failure = { kind: res.status === 401 || res.status === 403 ? 'no-access' : 'error', message: errMsg };
       }
     } catch (err) {
+      if (controller.signal.aborted) return;
       console.error('Error fetching renewals:', err);
       toast.error('Network or server connection error');
       failure = { kind: navigator.onLine === false ? 'offline' : 'error', message: 'We could not reach the server.' };
     } finally {
-      if (failure) setLoadError(failure);
-      if (!silent) setLoading(false);
+      if (fetchAbortRef.current === controller && !controller.signal.aborted) {
+        fetchAbortRef.current = null;
+        if (failure) setLoadError(failure);
+        setLoading(false);
+        if (refreshPendingRef.current) fetchRenewalsRef.current(true);
+      }
     }
   };
 
@@ -1317,18 +1338,28 @@ export default function RenewalsList() {
     };
 
     window.addEventListener('rmt_renewals_updated', handleRealTimeUpdate);
+    window.addEventListener('rmt_realtime_reconnected', handleRealTimeUpdate);
     return () => {
       window.removeEventListener('rmt_renewals_updated', handleRealTimeUpdate);
+      window.removeEventListener('rmt_realtime_reconnected', handleRealTimeUpdate);
     };
   }, []);
 
+  const hasToken = Boolean(token);
+  const quotesSent = searchParams.get('quotesSent');
+  const pendingFollowup = searchParams.get('pendingFollowup');
   useEffect(() => {
-    if (!token) return;
+    if (!hasToken) { setLoading(false); return; }
     const delayDebounceFn = setTimeout(() => {
-      fetchRenewals();
+      fetchRenewalsRef.current();
     }, 300);
-    return () => clearTimeout(delayDebounceFn);
-  }, [page, search, statusFilter, dateRangeFilter, valueFilter, statusColFilter, renewedFilter, invoiceFilter, paymentFilter, clientFilter, serviceFilter, vendorFilter, token]);
+    return () => {
+      clearTimeout(delayDebounceFn);
+      fetchAbortRef.current?.abort();
+      fetchAbortRef.current = null;
+      refreshPendingRef.current = false;
+    };
+  }, [page, search, statusFilter, dateRangeFilter, valueFilter, statusColFilter, renewedFilter, invoiceFilter, paymentFilter, clientFilter, serviceFilter, vendorFilter, quotesSent, pendingFollowup, hasToken]);
 
   // Close filter dropdown when clicking outside
   useEffect(() => {
@@ -2502,6 +2533,12 @@ export default function RenewalsList() {
         <div ref={tableMotion.guideRef} className="rmt-guide" aria-hidden="true"><b ref={tableMotion.labelRef} /></div>
         <div
           ref={tableContainerRef}
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            if (visibleRowLimit < sortedRenewals.length && el.scrollTop + el.clientHeight >= el.scrollHeight - 300) {
+              setVisibleRowLimit((prev) => Math.min(sortedRenewals.length, prev + 150));
+            }
+          }}
           onMouseDown={handleDragMouseDown}
           onMouseLeave={handleDragMouseLeave}
           onMouseUp={handleDragMouseUp}
@@ -3206,7 +3243,7 @@ export default function RenewalsList() {
                   </td>
                 </tr>
               ) : (
-                sortedRenewals.map((row) => (
+                sortedRenewals.slice(0, visibleRowLimit).map((row) => (
                   <RenewalTableRow
                     key={row.id}
                     row={row}
@@ -3237,10 +3274,19 @@ export default function RenewalsList() {
         {/* Table Footer */}
         <div className="px-6 py-4 border-t border-surface-200 dark:border-surface-700 flex items-center justify-between bg-white dark:bg-surface-800">
           <div className="text-sm text-surface-500 dark:text-surface-400">
-            Showing all <span className="font-bold text-surface-900 dark:text-white">{renewals.length}</span> renewals
+            Showing <span className="font-bold text-surface-900 dark:text-white">{Math.min(visibleRowLimit, sortedRenewals.length)}</span> of <span className="font-bold text-surface-900 dark:text-white">{renewals.length}</span> renewals
           </div>
-          <div className="text-xs text-surface-400 dark:text-surface-500 font-medium">
-            Full List • Scroll to view all records
+          <div className="flex items-center gap-3 text-xs text-surface-400 dark:text-surface-500 font-medium">
+            {visibleRowLimit < sortedRenewals.length && (
+              <button
+                type="button"
+                onClick={() => setVisibleRowLimit((prev) => prev + 250)}
+                className="px-3 py-1 rounded-lg bg-brand-600/15 hover:bg-brand-600/25 text-brand-600 dark:text-brand-300 font-semibold transition cursor-pointer"
+              >
+                Load 250 more
+              </button>
+            )}
+            <span>Full List • Scroll to view all records</span>
           </div>
         </div>
       </div>

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
+import useVisiblePoll from '../lib/useVisiblePoll';
 import { useAuth } from '../context/AuthContext';
 import toast from 'react-hot-toast';
 import { 
@@ -108,7 +109,10 @@ function CSTVisitModule({ token, user }) {
   const [gpsError, setGpsError] = useState(null); // user-facing error/retry message when real GPS is unavailable
 
   const watchIdRef = useRef(null);
-  const syncIntervalRef = useRef(null);
+  const { authFetch } = useAuth();
+  const activeRequest = useRef(null);
+  const gpsTimeoutRef = useRef(null);
+  const syncRef = useRef(null);
   const autoSaveTimerRef = useRef(null);
 
   // Monitor connectivity
@@ -116,7 +120,7 @@ function CSTVisitModule({ token, user }) {
     const goOnline = () => {
       setIsOnline(true);
       toast.success('System Online — Syncing coordinates');
-      syncOfflineQueue();
+      syncRef.current?.();
     };
     const goOffline = () => {
       setIsOnline(false);
@@ -131,70 +135,65 @@ function CSTVisitModule({ token, user }) {
     };
   }, []);
 
-  const fetchRenewals = useCallback(async () => {
-    if (!token) return;
+  const fetchRenewals = useCallback(async (signal) => {
     try {
-      const res = await fetch('/api/renewals?limit=100', {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      if (res.ok) {
-        const data = await res.json();
-        // CST only tracks active or pending renewals
-        const filtered = data.data.filter(r => r.status === 'Active' || r.status === 'Pending Renewal');
-        setRenewals(filtered);
+      const res = await authFetch('/api/renewals?limit=100', { signal });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!signal.aborted) {
+        setRenewals(data.data.filter(r => r.status === 'Active' || r.status === 'Pending Renewal'));
       }
-    } catch (err) {
-      console.error(err);
+    } catch (error) {
+      if (!signal.aborted) console.error(error);
     }
-  }, [token]);
+  }, [authFetch]);
 
   const fetchActiveVisit = useCallback(async () => {
-    if (!token) return;
+    activeRequest.current?.abort();
+    const controller = new AbortController();
+    const { signal } = controller;
+    activeRequest.current = controller;
     try {
-      const res = await fetch('/api/visits/active', {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setActiveVisit(data);
-        if (data) {
-          setNotes(data.notes || '');
-          setPhotoData(data.photo_data || null);
-        }
+      const res = await authFetch('/api/visits/active', { signal });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (signal.aborted) return;
+      setActiveVisit(data);
+      if (data) {
+        setNotes(data.notes || '');
+        setPhotoData(data.photo_data || null);
       }
-    } catch (err) {
-      console.error(err);
+    } catch (error) {
+      if (!signal.aborted) console.error(error);
     }
-  }, [token]);
+  }, [authFetch]);
 
-  // Fetch initial data
   useEffect(() => {
-    fetchRenewals();
+    const controller = new AbortController();
+    fetchRenewals(controller.signal);
     fetchActiveVisit();
-
-    const handleVisitEvent = (e) => {
-      if (e.detail?.data?.cst_id === user?.id) {
-        fetchActiveVisit();
-      }
+    const handleVisitEvent = (event) => {
+      if (event.detail?.data?.cst_id === user?.id) fetchActiveVisit();
     };
-
     window.addEventListener('rmt_visit_event', handleVisitEvent);
-
     return () => {
+      controller.abort();
+      activeRequest.current?.abort();
       stopGpsTracking();
-      if (syncIntervalRef.current) clearInterval(syncIntervalRef.current);
+      clearTimeout(autoSaveTimerRef.current);
       window.removeEventListener('rmt_visit_event', handleVisitEvent);
     };
-  }, [user, token, fetchRenewals, fetchActiveVisit]);
+  }, [user?.id, fetchRenewals, fetchActiveVisit]);
 
   // Sync details whenever active visit loads
   useEffect(() => {
-    if (activeVisit) {
-      startGpsTracking(activeVisit.id);
-    } else {
+    if (!activeVisit) {
       stopGpsTracking();
+      return;
     }
-  }, [activeVisit]);
+    startGpsTracking(activeVisit.id);
+    return stopGpsTracking;
+  }, [activeVisit?.id]);
 
   // Offline queue syncing
   const syncOfflineQueue = async () => {
@@ -228,9 +227,11 @@ function CSTVisitModule({ token, user }) {
     }
   };
 
+  syncRef.current = syncOfflineQueue;
+
   // Live GPS tracking
   const startGpsTracking = (visitId) => {
-    if (watchIdRef.current) return;
+    if (watchIdRef.current !== null) return;
 
     if (!navigator.geolocation) {
       const msg = 'Geolocation is not supported by this browser. Unable to verify your location — check-in is unavailable.';
@@ -244,7 +245,7 @@ function CSTVisitModule({ token, user }) {
     // If real GPS doesn't respond within a few seconds, surface a clear error
     // instead of silently spoofing the client's coordinates. Check-in stays
     // disabled (currentCoords remains null) until a genuine GPS fix arrives.
-    const gpsTimeoutTimer = setTimeout(() => {
+    gpsTimeoutRef.current = setTimeout(() => {
       if (!currentCoords) {
         const msg = 'Unable to get your location. Please enable GPS and try again.';
         setGpsError(msg);
@@ -256,7 +257,7 @@ function CSTVisitModule({ token, user }) {
     const startWatch = (highAccuracy) => {
       watchIdRef.current = navigator.geolocation.watchPosition(
         (pos) => {
-          clearTimeout(gpsTimeoutTimer);
+          clearTimeout(gpsTimeoutRef.current);
           setGpsError(null);
           const lat = pos.coords.latitude;
           const lon = pos.coords.longitude;
@@ -296,7 +297,7 @@ function CSTVisitModule({ token, user }) {
             watchIdRef.current = null;
             startWatch(false);
           } else {
-            clearTimeout(gpsTimeoutTimer);
+            clearTimeout(gpsTimeoutRef.current);
             let errMsg = 'Unable to retrieve GPS coordinates.';
             if (err.code === 1) {
               errMsg = 'Location permission denied. Please allow location access in your browser settings (click lock icon next to URL).';
@@ -321,7 +322,8 @@ function CSTVisitModule({ token, user }) {
   };
 
   const stopGpsTracking = () => {
-    if (watchIdRef.current) {
+    clearTimeout(gpsTimeoutRef.current);
+    if (watchIdRef.current !== null) {
       navigator.geolocation.clearWatch(watchIdRef.current);
       watchIdRef.current = null;
     }
@@ -417,12 +419,9 @@ function CSTVisitModule({ token, user }) {
     }
 
     try {
-      await fetch(`/api/visits/${visitId}/location`, {
+      await authFetch(`/api/visits/${visitId}/location`, {
         method: 'POST',
-        headers: { 
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json'
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
     } catch (err) {
@@ -437,6 +436,11 @@ function CSTVisitModule({ token, user }) {
   const handleStartVisit = async () => {
     if (!selectedRenewalId) {
       toast.error('Please select a client from the renewals list.');
+      return;
+    }
+
+    if (!navigator.geolocation) {
+      toast.error('Geolocation is unavailable. Enable location access to start a visit.');
       return;
     }
 
@@ -658,11 +662,11 @@ function CSTVisitModule({ token, user }) {
           {!activeVisit ? (
             <div className="space-y-4">
               <p className="text-sm text-surface-500">
-                To begin a client visit, select a customer from your pending or active renewals list. Starting a visit records your departure coordinate and timestamp.
+                To begin a client visit, select a client from your pending or active renewals list. Starting a visit records your departure coordinate and timestamp.
               </p>
               <div>
                 <label className="block text-xs font-semibold uppercase tracking-wider text-surface-500 dark:text-surface-400 mb-1.5">
-                  Select Customer Renewal
+                  Select Client Renewal
                 </label>
                 <GlassSelect
                   value={selectedRenewalId}
@@ -911,120 +915,50 @@ function AdminVisitModule({ token, user }) {
   const mapContainerRef = useRef(null);
   const detailMapRef = useRef(null);
 
-  const fetchLoginLogs = async () => {
-    if (!token) return;
+  const { authFetch } = useAuth();
+  const loadLive = useCallback(async (signal) => {
+    const get = async (url, update) => {
+      const response = await authFetch(url, { signal });
+      if (!response.ok) return;
+      const data = await response.json();
+      if (!signal.aborted) update(data);
+    };
     setLoadingLogins(true);
-    try {
-      const res = await fetch('/api/visits/user-logins', {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      if (res.ok) {
-        setLoginLogs(await res.json());
-      }
-    } catch (err) {
-      console.error('Error fetching login logs:', err);
-    } finally {
-      setLoadingLogins(false);
-    }
-  };
+    await Promise.allSettled([
+      get('/api/visits/admin/active', setActiveVisits),
+      get('/api/visits/admin/metrics', setMetrics),
+      get('/api/visits/user-logins', setLoginLogs).finally(() => {
+        if (!signal.aborted) setLoadingLogins(false);
+      }),
+    ]);
+  }, [authFetch]);
 
+  const loadHistory = useCallback(async (signal) => {
+    const query = new URLSearchParams();
+    if (filterCST) query.set('cst_id', filterCST);
+    if (filterStatus !== 'all') query.set('status', filterStatus);
+    if (filterDate) {
+      query.set('start_date', filterDate);
+      query.set('end_date', filterDate);
+    }
+    const response = await authFetch(`/api/visits/admin/history?${query}`, { signal });
+    if (!response.ok) return;
+    const visits = await response.json();
+    if (signal.aborted) return;
+    const customer = filterCustomer.toLowerCase();
+    setHistoryVisits(customer ? visits.filter(visit => visit.client_name?.toLowerCase().includes(customer)) : visits);
+  }, [authFetch, filterCST, filterStatus, filterDate, filterCustomer]);
+
+  const refreshLive = useVisiblePoll(loadLive, 5000, Boolean(token), 'rmt_renewals_updated');
+  const refreshHistory = useVisiblePoll(loadHistory, 0, Boolean(token));
   useEffect(() => {
-    if (!token) return;
-    fetchActiveVisits();
-    fetchHistoryVisits();
-    fetchMetrics();
-    fetchLoginLogs();
-
-    // Set auto-polling interval to keep live field monitoring synced seamlessly
-    const pollInterval = setInterval(() => {
-      fetchActiveVisits();
-      fetchMetrics();
-      fetchLoginLogs();
-    }, 5000);
-
-    // Listen to real-time events broadcasted from backend
-    const handleRealTimeEvent = () => {
-      fetchActiveVisits();
-      fetchMetrics();
-      fetchLoginLogs();
+    const handleVisit = (event) => {
+      refreshLive();
+      if (event.detail?.type === 'visit_completed') refreshHistory();
     };
-
-    const handleVisitEvent = (e) => {
-      fetchActiveVisits();
-      fetchMetrics();
-      if (e.detail?.type === 'visit_completed') {
-        fetchHistoryVisits();
-      }
-    };
-
-    window.addEventListener('rmt_renewals_updated', handleRealTimeEvent);
-    window.addEventListener('rmt_visit_event', handleVisitEvent);
-    return () => {
-      clearInterval(pollInterval);
-      window.removeEventListener('rmt_renewals_updated', handleRealTimeEvent);
-      window.removeEventListener('rmt_visit_event', handleVisitEvent);
-    };
-  }, [token]);
-
-  // Update history list when filters change
-  useEffect(() => {
-    if (!token) return;
-    fetchHistoryVisits();
-  }, [filterCST, filterCustomer, filterDate, filterStatus, token]);
-
-  const fetchActiveVisits = async () => {
-    if (!token) return;
-    try {
-      const res = await fetch('/api/visits/admin/active', {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      if (res.ok) {
-        setActiveVisits(await res.json());
-      }
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
-  const fetchHistoryVisits = async () => {
-    if (!token) return;
-    try {
-      let url = `/api/visits/admin/history?1=1`;
-      if (filterCST) url += `&cst_id=${filterCST}`;
-      if (filterStatus !== 'all') url += `&status=${filterStatus}`;
-      if (filterDate) {
-        url += `&start_date=${filterDate}&end_date=${filterDate}`;
-      }
-
-      const res = await fetch(url, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      if (res.ok) {
-        let data = await res.json();
-        // Client side search matching for customer name
-        if (filterCustomer) {
-          data = data.filter(v => v.client_name?.toLowerCase().includes(filterCustomer.toLowerCase()));
-        }
-        setHistoryVisits(data);
-      }
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
-  const fetchMetrics = async () => {
-    if (!token) return;
-    try {
-      const res = await fetch('/api/visits/admin/metrics', {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      if (res.ok) {
-        setMetrics(await res.json());
-      }
-    } catch (err) {
-      console.error(err);
-    }
-  };
+    window.addEventListener('rmt_visit_event', handleVisit);
+    return () => window.removeEventListener('rmt_visit_event', handleVisit);
+  }, [refreshLive, refreshHistory]);
 
   const closeDetailsModal = () => {
     try {
@@ -1392,8 +1326,8 @@ function AdminVisitModule({ token, user }) {
 
         <button
           onClick={() => {
-            if (adminTab === 'login_geo') fetchLoginLogs();
-            else { fetchActiveVisits(); fetchHistoryVisits(); fetchMetrics(); }
+            refreshLive();
+            if (adminTab !== 'login_geo') refreshHistory();
             toast.success('Live records refreshed');
           }}
           className="p-2 rounded-lg bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-surface-600 dark:text-surface-300 transition-colors flex items-center gap-1.5 text-xs font-semibold self-start sm:self-auto"
@@ -1516,7 +1450,7 @@ function AdminVisitModule({ token, user }) {
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-bold uppercase tracking-wider text-surface-450 mb-1">Customer Name</label>
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-surface-450 mb-1">Client Name</label>
                 <input 
                   type="text" 
                   placeholder="Search..." 
@@ -1558,7 +1492,7 @@ function AdminVisitModule({ token, user }) {
                   <tr className="border-b border-surface-200 dark:border-surface-700 text-surface-450 uppercase font-bold tracking-wider">
                     <th className="py-3 px-4">Visit ID</th>
                     <th className="py-3 px-4">CST Executive</th>
-                    <th className="py-3 px-4">Customer Client</th>
+                    <th className="py-3 px-4">Client</th>
                     <th className="py-3 px-4">Start Visit</th>
                     <th className="py-3 px-4">Duration</th>
                     <th className="py-3 px-4 text-center">Status</th>

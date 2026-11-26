@@ -1,9 +1,10 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { Send, Target, TrendingDown, ListChecks, Gauge } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
-import { TierChip, PRIORITY, dueLabel } from './intelUi';
+import useResource from '../../lib/useResource';
+import ResourceError from '../common/ResourceError';
+import { useIntelApi, TierChip, PRIORITY, dueLabel } from './intelUi';
 import RollingNumber from '../common/RollingNumber';
 
 const inr = (n) => `₹${Math.round(Number(n) || 0).toLocaleString('en-IN')}`;
@@ -12,17 +13,19 @@ const inputCls = 'text-xs rounded-lg border border-slate-300 dark:border-white/1
 const BAR = { critical: 'bg-rose-500', high: 'bg-orange-500', medium: 'bg-amber-500', low: 'bg-emerald-500' };
 
 export default function ExecutiveSummary({ base = '/renewals', canEdit = false, linkable = true }) {
-  const { token, getValidToken } = useAuth(); const navigate = useNavigate(); const nav = (p) => { if (linkable) navigate(p); };
-  const [days, setDays] = useState(30); const [s, setS] = useState(null); const [edit, setEdit] = useState(null);
-  const api = useCallback(async (path, method = 'GET', body) => { const t = (await getValidToken?.()) || token; const r = await fetch(`/api${path}`, { method, headers: { Authorization: `Bearer ${t}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined }); const d = await r.json().catch(() => null); if (!r.ok) throw new Error(d?.error || 'Request failed'); return d; }, [token, getValidToken]);
-  useEffect(() => { api(`/intel/executive-summary?days=${days}`).then(setS).catch(e => toast.error(e.message)); }, [api, days]);
+  const api = useIntelApi();
+  const navigate = useNavigate(); const nav = (p) => { if (linkable) navigate(p); };
+  const [days, setDays] = useState(30); const [edit, setEdit] = useState(null);
+  const getSummary = useCallback((signal) => api(`/intel/executive-summary?days=${days}`, { signal }), [api, days]);
+  const { data: s, error, reload } = useResource(getSummary);
+  if (error) return <ResourceError error={error} onRetry={reload} />;
   if (!s) return <p className="text-xs text-slate-500">Building the summary…</p>;
   const ex = s.exposure, maxTier = Math.max(1, ...ex.tiers.map(t => t.value));
-  const saveTargets = async () => { try { await api('/intel/executive-summary/targets', 'PUT', edit); setEdit(null); setS(await api(`/intel/executive-summary?days=${days}`)); toast.success('Targets saved.'); } catch (e) { toast.error(e.message); } };
+  const saveTargets = async () => { try { await api('/intel/executive-summary/targets', { method: 'PUT', json: edit }); setEdit(null); await reload(); toast.success('Targets saved.'); } catch (e) { toast.error(e.message); } };
   return (
     <div className="space-y-5">
       <div className="card p-5 space-y-2 border-l-4 border-brand-500">
-        <div className="flex items-center gap-2"><p className="text-sm font-bold text-slate-900 dark:text-white">{s.headline}</p><div className="ml-auto flex gap-1">{[7, 30, 90].map(d => <button key={d} onClick={() => setDays(d)} className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border ${days === d ? 'bg-brand-500 text-white border-brand-500' : 'border-slate-300 dark:border-white/15 text-slate-500'}`}>{d} days</button>)}</div>{canEdit && <button onClick={async () => { try { const r = await api('/intel/executive-summary/send', 'POST'); toast.success(`Sent to ${r.delivered.inapp} admin(s).`); } catch (e) { toast.error(e.message); } }} className="btn-secondary text-xs py-1 px-3 flex items-center gap-1"><Send className="w-3 h-3" /> Send to admins</button>}</div>
+        <div className="flex items-center gap-2"><p className="text-sm font-bold text-slate-900 dark:text-white">{s.headline}</p><div className="ml-auto flex gap-1">{[7, 30, 90].map(d => <button key={d} onClick={() => setDays(d)} className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border ${days === d ? 'bg-brand-500 text-white border-brand-500' : 'border-slate-300 dark:border-white/15 text-slate-500'}`}>{d} days</button>)}</div>{canEdit && <button onClick={async () => { try { const r = await api('/intel/executive-summary/send', { method: 'POST' }); toast.success(`Sent to ${r.delivered.inapp} admin(s).`); } catch (e) { toast.error(e.message); } }} className="btn-secondary text-xs py-1 px-3 flex items-center gap-1"><Send className="w-3 h-3" /> Send to admins</button>}</div>
         <ul className="list-disc ml-5 space-y-1 text-sm text-slate-700 dark:text-slate-200">{s.narrative.map((l, i) => <li key={i}>{l}</li>)}</ul>
       </div>
 

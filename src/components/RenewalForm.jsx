@@ -159,11 +159,13 @@ export default function RenewalForm({
 
   // Fetch departments list
   useEffect(() => {
-    if (!token) return;
+    if (!token) { setDepartmentsLoading(false); return; }
+    const controller = new AbortController();
     let isMounted = true;
     setDepartmentsLoading(true);
     fetch('/api/departments', {
-      headers: { Authorization: `Bearer ${token}` }
+      headers: { Authorization: `Bearer ${token}` },
+      signal: controller.signal,
     })
       .then(res => res.ok ? res.json() : [])
       .then(data => {
@@ -171,14 +173,15 @@ export default function RenewalForm({
       })
       .catch(() => {})
       .finally(() => {
-        if (isMounted) setDepartmentsLoading(false);
+        if (isMounted && !controller.signal.aborted) setDepartmentsLoading(false);
       });
-    return () => { isMounted = false; };
+    return () => { isMounted = false; controller.abort(); };
   }, [token]);
 
   // Fetch services: either for specific department, or all department services for tenant
   useEffect(() => {
-    if (!token) return;
+    if (!token) { setServicesLoading(false); return; }
+    const controller = new AbortController();
     let isMounted = true;
     setServicesLoading(true);
 
@@ -187,7 +190,8 @@ export default function RenewalForm({
       : '/api/services';
 
     fetch(url, {
-      headers: { Authorization: `Bearer ${token}` }
+      headers: { Authorization: `Bearer ${token}` },
+      signal: controller.signal,
     })
       .then(res => res.ok ? res.json() : [])
       .then(data => {
@@ -218,9 +222,9 @@ export default function RenewalForm({
       })
       .catch(() => {})
       .finally(() => {
-        if (isMounted) setServicesLoading(false);
+        if (isMounted && !controller.signal.aborted) setServicesLoading(false);
       });
-    return () => { isMounted = false; };
+    return () => { isMounted = false; controller.abort(); };
   }, [formData.department_id, token, isUser, user]);
 
   // Users add the services they renew themselves (no pre-assigned service).

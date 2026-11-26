@@ -40,6 +40,7 @@ export default function ExecutiveDetailDrawer() {
       return;
     }
 
+    const controller = new AbortController();
     let isMounted = true;
     setLoading(true);
     setActiveTab('overview');
@@ -48,21 +49,26 @@ export default function ExecutiveDetailDrawer() {
 
     fetch(`/api/ceo/drilldown/${type}/${encodeURIComponent(id)}`, {
       headers: { Authorization: `Bearer ${token}` },
+      signal: controller.signal,
     })
       .then((res) => (res.ok ? res.json() : null))
       .then((resData) => {
         if (isMounted) {
           setData(resData);
-          setLoading(false);
         }
       })
       .catch((err) => {
-        console.error('Failed to load drilldown data:', err);
-        if (isMounted) setLoading(false);
+        if (err?.name !== 'AbortError') {
+          console.error('Failed to load drilldown data:', err);
+        }
+      })
+      .finally(() => {
+        if (isMounted && !controller.signal.aborted) setLoading(false);
       });
 
     return () => {
       isMounted = false;
+      controller.abort();
     };
   }, [isOpen, type, id, token]);
 

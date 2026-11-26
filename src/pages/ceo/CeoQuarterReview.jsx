@@ -1,3 +1,5 @@
+import useResource from '../../lib/useResource';
+import ResourceError from '../../components/common/ResourceError';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
@@ -77,9 +79,14 @@ function Tile({ t, onOpen }) {
 }
 
 function ContractsDrawer({ spec, token, onClose }) {
-  const [rows, setRows] = useState(null);
+  const { authFetch } = useAuth();
   const q = useMemo(() => new URLSearchParams(Object.entries(spec.query).filter(([, v]) => v != null && v !== '')).toString(), [spec]);
-  useEffect(() => { fetch(`/api/ceo/compare/contracts?${q}`, { cache: 'no-store', headers: { Authorization: `Bearer ${token}` } }).then((r) => r.json()).then((d) => setRows(d.rows || [])).catch(() => { toast.error('Could not load the contracts.'); setRows([]); }); }, [q, token]);
+  const getContracts = useCallback(async (signal) => {
+    const response = await authFetch(`/api/ceo/compare/contracts?${q}`, { cache: 'no-store', signal });
+    if (!response.ok) throw new Error('Could not load the contracts.');
+    return (await response.json()).rows || [];
+  }, [authFetch, q]);
+  const { data: rows, error, reload } = useResource(getContracts);
   useEffect(() => { const k = (e) => e.key === 'Escape' && onClose(); document.addEventListener('keydown', k); return () => document.removeEventListener('keydown', k); }, [onClose]);
   const exportCsv = async () => {
     try {
@@ -94,11 +101,11 @@ function ContractsDrawer({ spec, token, onClose }) {
       <aside onMouseDown={(e) => e.stopPropagation()} className="w-full max-w-3xl h-full bg-white dark:bg-surface-950 border-l border-surface-200 dark:border-white/10 flex flex-col shadow-2xl">
         <div className="p-4 border-b border-surface-200 dark:border-white/10 flex items-start justify-between gap-3">
           <div><p className="text-[11px] font-black uppercase tracking-wider text-brand-600 dark:text-brand-400">The contracts behind this number</p><h2 className="text-lg font-black text-surface-950 dark:text-white">{spec.title}</h2>
-            <p className="text-xs text-surface-500">{rows ? `${rows.length} contract${rows.length === 1 ? '' : 's'} · ${inr(total)}` : 'Loading…'}</p></div>
+            <p className="text-xs text-surface-500">{error ? '' : rows ? `${rows.length} contract${rows.length === 1 ? '' : 's'} · ${inr(total)}` : 'Loading…'}</p></div>
           <div className="flex gap-2"><button onClick={exportCsv} disabled={!rows?.length} className="btn-secondary !py-1.5 !px-3 text-xs flex items-center gap-1.5 disabled:opacity-50"><Download className="w-3.5 h-3.5" /> Export CSV</button><button onClick={onClose} className="p-2 rounded-xl hover:bg-surface-100 dark:hover:bg-white/10 cursor-pointer" aria-label="Close"><X className="w-4 h-4" /></button></div>
         </div>
         <div className="flex-1 overflow-auto custom-scrollbar">
-          {rows === null ? <div className="p-10 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-brand-500" /></div> : rows.length === 0 ? <p className="p-10 text-center text-sm text-surface-500">No contracts here.</p> : (
+          {error ? <ResourceError error={error} onRetry={reload} /> : rows === null ? <div className="p-10 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-brand-500" /></div> : rows.length === 0 ? <p className="p-10 text-center text-sm text-surface-500">No contracts here.</p> : (
             <table className="w-full text-xs"><thead className="sticky top-0 bg-surface-50 dark:bg-surface-900 text-surface-500 text-left"><tr>{['RMT-ID', 'Client', 'Service', 'Vendor', 'Owner', 'Date', 'Value', 'Outcome'].map((h) => <th key={h} className="px-3 py-2 font-bold whitespace-nowrap">{h}</th>)}</tr></thead>
               <tbody className="divide-y divide-surface-100 dark:divide-white/5">{rows.map((r) => (
                 <tr key={r.id} className="hover:bg-surface-50 dark:hover:bg-white/5"><td className="px-3 py-2 font-mono font-bold whitespace-nowrap">{r.rmtId}</td><td className="px-3 py-2 font-semibold max-w-[160px] truncate" title={r.client}>{r.client}</td><td className="px-3 py-2 max-w-[130px] truncate">{r.service}</td><td className="px-3 py-2">{r.vendor || '—'}</td><td className="px-3 py-2 whitespace-nowrap">{r.owner || '—'}</td><td className="px-3 py-2 whitespace-nowrap">{r.renewalDate}</td><td className="px-3 py-2 tabular-nums whitespace-nowrap">{inr(r.value)}</td><td className={`px-3 py-2 font-bold capitalize ${OUT[r.outcome]}`}>{r.outcome}{r.lossReason ? <span className="block font-normal text-[10px] text-surface-500">{r.lossReason}</span> : null}</td></tr>
@@ -139,26 +146,34 @@ function SettingsDrawer({ data, token, onClose, onSaved }) {
 }
 
 export default function CeoQuarterReview({ embedded = false }) {
-  const { token } = useAuth();
+  const { token, authFetch } = useAuth();
   const { isDarkMode } = useTheme();
   const [params, setParams] = useSearchParams();
   const mode = params.get('mode') || 'yoy'; const measure = params.get('measure') || 'rate'; const slice = params.get('slice') || 'department';
   const dept = params.get('dept') || ''; const quarter = params.get('q') || '';
-  const [data, setData] = useState(null); const [error, setError] = useState(''); const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState('outcomes'); const [drill, setDrill] = useState(null); const [showSettings, setShowSettings] = useState(false); const [showHow, setShowHow] = useState(false); const [printing, setPrinting] = useState(false); const [depts, setDepts] = useState([]);
 
   const setParam = (k, v) => setParams((p) => { const n = new URLSearchParams(p); if (v) n.set(k, v); else n.delete(k); return n; }, { replace: true });
-  const load = useCallback(async () => {
-    setLoading(true); setError('');
-    try {
-      const qs = new URLSearchParams({ mode, measure, slice }); if (dept) qs.set('dept', dept); if (quarter) qs.set('quarter', quarter);
-      const r = await fetch(`/api/ceo/compare?${qs}`, { cache: 'no-store', headers: { Authorization: `Bearer ${token}` } }); const d = await r.json();
-      if (!r.ok) throw new Error(d.error || 'Could not load the review.');
-      setData(d);
-    } catch (e) { setError(e.message); } finally { setLoading(false); }
-  }, [mode, measure, slice, dept, quarter, token]);
-  useEffect(() => { load(); }, [load]);
-  useEffect(() => { fetch('/api/ceo/departments', { headers: { Authorization: `Bearer ${token}` } }).then((r) => r.json()).then((d) => setDepts((Array.isArray(d) ? d : d.departments || []).map((x) => ({ id: x.id ?? x.departmentId, name: x.name ?? x.departmentName })).filter((x) => x.id))).catch(() => {}); }, [token]);
+  const getReview = useCallback(async (signal) => {
+    const query = new URLSearchParams({ mode, measure, slice });
+    if (dept) query.set('dept', dept);
+    if (quarter) query.set('quarter', quarter);
+    const response = await authFetch(`/api/ceo/compare?${query}`, { cache: 'no-store', signal });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'Could not load the review.');
+    return result;
+  }, [mode, measure, slice, dept, quarter, authFetch]);
+  const { data, error, loading, reload: load } = useResource(getReview);
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    authFetch('/api/ceo/departments', { signal }).then(r => r.json()).then(result => {
+      if (signal.aborted) return;
+      const departments = Array.isArray(result) ? result : result.departments || [];
+      setDepts(departments.map(x => ({ id: x.id ?? x.departmentId, name: x.name ?? x.departmentName })).filter(x => x.id));
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [authFetch]);
 
   const openDrill = (d, title) => { if (!d) return; setDrill({ title, query: { ...d, dept, slice: d.slice, sliceValue: d.sliceValue } }); };
   const stepQuarter = (by) => { const [fy, q] = data.meta.focus.key.split('-').map(Number); const n = fy * 4 + (q - 1) + by; setParam('q', `${Math.floor(n / 4)}-${(n % 4) + 1}`); };
@@ -305,7 +320,7 @@ export default function CeoQuarterReview({ embedded = false }) {
           <div className={`${card} p-4`}><h3 className="text-sm font-black text-surface-950 dark:text-white mb-2">Invoiced vs collected</h3><p className="text-[11px] text-surface-500 mb-2">{data.risk.invoicedVsCollected.period}</p>
             <div className="flex h-4 rounded-full overflow-hidden bg-surface-200/70 dark:bg-white/10"><div className="bg-emerald-500" style={{ width: `${Math.min(100, data.risk.invoicedVsCollected.share || 0)}%` }} /></div>
             <div className="flex justify-between text-xs mt-1.5"><span>Collected <b>{inr(data.risk.invoicedVsCollected.collected)}</b></span><span>Invoiced <b>{inr(data.risk.invoicedVsCollected.invoiced)}</b></span></div>
-            <p className="text-xs mt-2 text-surface-600 dark:text-surface-300">{data.risk.daysToCollect == null ? 'Days to collect: not enough paid invoices yet.' : `Customers take about ${data.risk.daysToCollect} days to pay (${data.risk.daysToCollectSample} invoices).`}</p></div>
+            <p className="text-xs mt-2 text-surface-600 dark:text-surface-300">{data.risk.daysToCollect == null ? 'Days to collect: not enough paid invoices yet.' : `Clients take about ${data.risk.daysToCollect} days to pay (${data.risk.daysToCollectSample} invoices).`}</p></div>
         </div>
       )}
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -105,9 +105,10 @@ function DetailStat({ icon: Icon, label, value, tone = 'brand', valueClass, chil
 export default function ClientDetails() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { token, user } = useAuth();
+  const { token, user, authFetch } = useAuth();
   const [client, setClient] = useState(null);
   const [loading, setLoading] = useState(true);
+  const requestRef = useRef(null);
   const [copiedEmail, setCopiedEmail] = useState(false);
   const [copiedSecondaryEmail, setCopiedSecondaryEmail] = useState(false);
   const [isFormOpen, setIsFormOpen] = useState(false);
@@ -117,24 +118,24 @@ export default function ClientDetails() {
   const canEdit = user?.role === 'user' || user?.role === 'super_admin' || user?.role === 'dept_admin';
 
   const fetchClient = useCallback(async () => {
-    if (!token) return;
+    requestRef.current?.abort();
+    const controller = new AbortController();
+    const { signal } = controller;
+    requestRef.current = controller;
+    setLoading(true);
     try {
-      const res = await fetch(`/api/renewals/${id}`, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setClient(data);
-      } else {
-        toast.error('Client details not found');
-      }
-    } catch (err) {
-      console.error('Failed to fetch client details', err);
-      toast.error('Error fetching client details');
+      const response = await authFetch(`/api/renewals/${id}`, { signal });
+      if (!response.ok) throw new Error('Client details could not be loaded.');
+      const data = await response.json();
+      if (!signal.aborted) setClient(data);
+    } catch (error) {
+      if (signal.aborted) return;
+      setClient(null);
+      toast.error(error.message || 'Error fetching client details');
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
-  }, [id, token]);
+  }, [id, authFetch]);
 
   useEffect(() => {
     if (id && (id.startsWith('dateRange=') || id.includes('='))) {
@@ -142,6 +143,7 @@ export default function ClientDetails() {
       return;
     }
     fetchClient();
+    return () => requestRef.current?.abort();
   }, [id, fetchClient, navigate]);
 
   const handleCopyEmail = (email, type) => {

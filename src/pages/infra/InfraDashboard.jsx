@@ -13,33 +13,34 @@ const greeting = () => {
 
 /** Infra Manager dashboard — same building blocks as the other profiles (MetricCard, glass cards). Counts and dates only. */
 export default function InfraDashboard() {
-  const { token, user } = useAuth();
+  const { authFetch, user } = useAuth();
   const navigate = useNavigate();
   const [data, setData] = useState(null);
   const [upcoming, setUpcoming] = useState([]);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    let alive = true;
-    const headers = { Authorization: `Bearer ${token}` };
+    const controller = new AbortController();
+    const { signal } = controller;
     (async () => {
       try {
         const [dash, list] = await Promise.all([
-          fetch('/api/infra/dashboard', { headers }),
-          fetch('/api/infra/renewals?status=yet_to_renew&limit=200', { headers }),
+          authFetch('/api/infra/dashboard', { signal }),
+          authFetch('/api/infra/renewals?status=yet_to_renew&limit=200', { signal }),
         ]);
         const dj = await dash.json();
-        if (!alive) return;
+        if (signal.aborted) return;
         if (!dash.ok) { setError(dj.error || 'Could not load the dashboard.'); return; }
         setData(dj);
         if (list.ok) {
           const lj = await list.json();
+          if (signal.aborted) return;
           setUpcoming((lj.data || []).filter((r) => daysUntil(r.renewal_date) >= 0).slice(0, 6));
         }
-      } catch { if (alive) setError('Could not reach the server.'); }
+      } catch { if (!signal.aborted) setError('Could not reach the server.'); }
     })();
-    return () => { alive = false; };
-  }, [token]);
+    return () => controller.abort();
+  }, [authFetch]);
 
   const colorFor = useMemo(() => buildDeptColors(data?.departments || []), [data]);
 

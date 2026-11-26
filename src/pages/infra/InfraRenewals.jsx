@@ -50,7 +50,7 @@ function ClientDrawer({ renewal, token, color, onClose }) {
   const handleOpenEmailModal = () => {
     setEmailSubject(`Regarding Service Renewal - ${renewal.client_name} (${renewal.unique_id})`);
     setEmailMessage(
-      `Dear ${client?.contactPerson || client?.name || 'Customer'},\n\nWe are following up regarding your renewal for ${renewal.service || 'service'} (Reference ID: ${renewal.unique_id}).\n\nPlease let us know if you have any questions or require an updated quotation.\n\nBest regards,\nOperations Team`
+      `Dear ${client?.contactPerson || client?.name || 'Client'},\n\nWe are following up regarding your renewal for ${renewal.service || 'service'} (Reference ID: ${renewal.unique_id}).\n\nPlease let us know if you have any questions or require an updated quotation.\n\nBest regards,\nOperations Team`
     );
     setShowEmailModal(true);
   };
@@ -327,7 +327,7 @@ function ColumnFilter({ options, selected, onChange, range, onRange }) {
 
 /** Infra Manager renewal list: colour-coded by department, client name opens the client details. */
 export default function InfraRenewals() {
-  const { token } = useAuth();
+  const { token, authFetch } = useAuth();
   const [params, setParams] = useSearchParams();
   const dept = params.get('dept') || 'all';
   const status = params.get('status') || '';
@@ -345,15 +345,18 @@ export default function InfraRenewals() {
   const [error, setError] = useState('');
   const [open, setOpen] = useState(null);
 
-  const headers = useMemo(() => ({ Authorization: `Bearer ${token}` }), [token]);
   const colorFor = useMemo(() => buildDeptColors(departments), [departments]);
 
   useEffect(() => {
-    (async () => {
-      const res = await fetch('/api/infra/dashboard', { headers });
-      if (res.ok) setDepartments((await res.json()).departments);
-    })();
-  }, [headers]);
+    const controller = new AbortController();
+    const { signal } = controller;
+    authFetch('/api/infra/dashboard', { signal }).then(response => response.ok ? response.json() : null).then(data => {
+      if (!signal.aborted && data) setDepartments(data.departments || []);
+    }).catch(error => {
+      if (!signal.aborted) console.error('Could not load department counts:', error);
+    });
+    return () => controller.abort();
+  }, [authFetch]);
 
   useEffect(() => { const t = setTimeout(() => { setDebounced(search.trim()); }, 300); return () => clearTimeout(t); }, [search]);
   useEffect(() => {
@@ -366,8 +369,12 @@ export default function InfraRenewals() {
 
   const grouped = view === 'grouped' && dept === 'all';
 
+  const infraAbortRef = useRef(null);
   // Everything is fetched once (500 per request) so column filters and fit-to-screen paging work on the full set.
   const load = useCallback(async () => {
+    if (infraAbortRef.current) infraAbortRef.current.abort();
+    const controller = new AbortController();
+    infraAbortRef.current = controller;
     setLoading(true); setError('');
     const base = new URLSearchParams({ limit: '500' });
     if (dept !== 'all') base.set('department', dept);
@@ -377,16 +384,24 @@ export default function InfraRenewals() {
       let all = []; let pg = 1; let count = 0;
       do {
         base.set('page', String(pg));
-        const res = await fetch(`/api/infra/renewals?${base}`, { headers });
+        const res = await authFetch(`/api/infra/renewals?${base}`, { signal: controller.signal });
         const json = await res.json();
+        if (controller.signal.aborted) return;
         if (!res.ok) { setError(json.error || 'Could not load renewals.'); all = []; break; }
         all = all.concat(json.data); count = json.total; pg += 1;
       } while (all.length < count && pg <= 20);
-      setRows(all);
-    } catch { setError('Could not reach the server.'); }
-    setLoading(false);
-  }, [dept, status, debounced, headers]);
-  useEffect(() => { load(); }, [load]);
+      if (!controller.signal.aborted) setRows(all);
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      setError('Could not reach the server.');
+    } finally {
+      if (!controller.signal.aborted) setLoading(false);
+    }
+  }, [dept, status, debounced, authFetch]);
+  useEffect(() => {
+    load();
+    return () => infraAbortRef.current?.abort();
+  }, [load]);
 
   const setFilter = (key, value) => {
     const next = new URLSearchParams(params);

@@ -424,7 +424,7 @@ export default function ZohoQuoteSplitView({
                 <button
                   onClick={() => setShowInvoiceSender(true)}
                   className="px-3 py-1.5 bg-brand-600 hover:bg-brand-700 text-white rounded-lg flex items-center gap-1 transition-colors shadow-sm font-bold cursor-pointer"
-                  title="Send Invoice to Customer"
+                  title="Send Invoice to Client"
                 >
                   <Send className="w-3.5 h-3.5" /> Send Invoice
                 </button>
@@ -603,7 +603,7 @@ export default function ZohoQuoteSplitView({
                 onClick={() => setShowInvoiceSender(true)}
                 className="px-3 py-1 bg-brand-600 hover:bg-brand-700 text-white font-bold rounded-lg text-xs transition-colors shadow-xs cursor-pointer flex items-center gap-1"
               >
-                <Send className="w-3 h-3" /> Send to Customer
+                <Send className="w-3 h-3" /> Send to Client
               </button>
             </div>
           </div>

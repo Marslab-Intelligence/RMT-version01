@@ -137,7 +137,7 @@ export default function ThemeChangerStudio({ onClose }) {
           <div className="sn-fila">
             <div className="sn-txt">
               <label className="sn-t" htmlFor="sn-space-name">Workspace Name</label>
-              <p className="sn-d">Shown on headers, exports, and customer reports.</p>
+              <p className="sn-d">Shown on headers, exports, and client reports.</p>
             </div>
             <input
               id="sn-space-name"

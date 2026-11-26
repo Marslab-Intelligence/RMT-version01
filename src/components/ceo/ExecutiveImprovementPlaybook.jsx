@@ -86,7 +86,7 @@ export default function ExecutiveImprovementPlaybook({
       steps: [
         'Target 15 enterprise clients due for renewal in upcoming quarters',
         'Bundle cloud firewall with managed backup monitoring',
-        'Increase average contract value (ACV) by 28% without increasing customer acquisition cost',
+        'Increase average contract value (ACV) by 28% without increasing client acquisition cost',
       ],
       buttonLabel: 'Deploy Growth Playbook',
       successMessage: 'High-margin cross-sell bundle dispatched to Sales Specialists.',

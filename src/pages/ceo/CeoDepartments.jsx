@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
-import { useAuth } from '../../context/AuthContext';
+import useCeoResource from '../../lib/useCeoResource';
+import ResourceError from '../../components/common/ResourceError';
+import React from 'react';
 import { useCeo } from '../../context/CeoContext';
 import { formatCurrency } from '../../utils/formatters';
 import {
@@ -20,23 +21,15 @@ import {
 import ExecutivePageHeader from '../../components/ceo/ExecutivePageHeader';
 
 export default function CeoDepartments() {
-  const { token } = useAuth();
   const { selectedPeriod, openDrawer } = useCeo();
 
-  const [departments, setDepartments] = useState([]);
-  const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    if (!token) return;
-    setLoading(true);
-    fetch(`/api/ceo/departments?period=${encodeURIComponent(selectedPeriod)}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then((res) => (res.ok ? res.json() : []))
-      .then((data) => setDepartments(Array.isArray(data) ? data : (data.departments || [])))
-      .catch((err) => console.error(err))
-      .finally(() => setLoading(false));
-  }, [token, selectedPeriod]);
+  const period = encodeURIComponent(selectedPeriod);
+  const departmentDataRequest = useCeoResource(`departments?period=${period}`);
+  const departmentData = departmentDataRequest.data;
+  const loading = departmentDataRequest.loading;
+  const failedRequest = departmentDataRequest;
+  const departments = Array.isArray(departmentData) ? departmentData : departmentData?.departments || [];
 
   // Sort departments by health score
   const sortedDepts = [...departments].sort((a, b) => b.healthScore - a.healthScore);
@@ -45,6 +38,7 @@ export default function CeoDepartments() {
 
   return (
     <div className="space-y-6 animate-fade-in pb-12">
+      {failedRequest?.error && <ResourceError error={failedRequest.error} onRetry={failedRequest.reload} />}
       {/* Executive Page Header with Explicit Back Navigation & Breadcrumbs */}
       <ExecutivePageHeader
         title="Department Performance & Intelligence"

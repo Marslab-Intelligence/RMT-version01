@@ -1,4 +1,6 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import useResource from '../lib/useResource';
+import ResourceError from '../components/common/ResourceError';
+import React, { useState, useCallback } from 'react';
 import toast from 'react-hot-toast';
 import { ShieldCheck, Plus, Trash2, FlaskConical, Copy, X, Loader2, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -9,23 +11,22 @@ const inputCls = 'text-xs rounded-lg border border-slate-300 dark:border-white/1
 const TYPE_LABEL = { oidc: 'OpenID Connect', saml: 'SAML 2.0', ldap: 'LDAP / Active Directory' };
 
 function useSsoApi() {
-  const { token, getValidToken } = useAuth();
-  return useCallback(async (path, method = 'GET', body) => {
-    const t = (await getValidToken?.()) || token;
-    const r = await fetch(`/api/sso${path}`, { method, headers: { Authorization: `Bearer ${t}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const { authFetch } = useAuth();
+  return useCallback(async (path, method = 'GET', body, signal) => {
+    const r = await authFetch(`/api/sso${path}`, { method, signal, headers: { ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
     const d = await r.json().catch(() => null);
     if (!r.ok) throw new Error(d?.error || 'Request failed');
     return d;
-  }, [token, getValidToken]);
+  }, [authFetch]);
 }
 
 export default function SsoSettings() {
   const api = useSsoApi();
-  const [list, setList] = useState(null);
   const [add, setAdd] = useState(null); // 'oidc' | 'saml' | 'ldap'
   const [busy, setBusy] = useState(null);
-  const load = useCallback(() => api('/').then(setList).catch(e => toast.error(e.message)), [api]);
-  useEffect(() => { load(); }, [load]);
+  const getList = useCallback((signal) => api('/', 'GET', undefined, signal), [api]);
+  const { data: list, error, reload: load } = useResource(getList);
+  if (error) return <ResourceError error={error} onRetry={load} />;
   if (!list) return <p className="text-sm text-slate-500 p-6">Loading…</p>;
   const act = async (id, fn, ok) => { setBusy(id); try { const r = await fn(); if (ok) toast.success(typeof ok === 'function' ? ok(r) : ok); await load(); } catch (e) { toast.error(e.message); } finally { setBusy(null); } };
   return (

@@ -1,3 +1,5 @@
+import useResource from '../lib/useResource';
+import ResourceError from '../components/common/ResourceError';
 import React, { useEffect, useState, useCallback } from 'react';
 import toast from 'react-hot-toast';
 import { Bell, Mail, SlidersHorizontal, FileText, ListChecks, Send, Eye } from 'lucide-react';
@@ -7,12 +9,11 @@ import AppSelect from '../components/AppSelect';
 
 const inputCls = 'text-xs rounded-lg border border-slate-300 dark:border-white/15 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-brand-400';
 function useNApi() {
-  const { token, getValidToken } = useAuth();
-  return useCallback(async (path, method = 'GET', body) => {
-    const t = (await getValidToken?.()) || token;
-    const r = await fetch(`/api/notify${path}`, { method, headers: { Authorization: `Bearer ${t}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const { authFetch } = useAuth();
+  return useCallback(async (path, method = 'GET', body, signal) => {
+    const r = await authFetch(`/api/notify${path}`, { method, signal, headers: { ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
     const d = await r.json().catch(() => null); if (!r.ok) throw new Error(d?.error || 'Request failed'); return d;
-  }, [token, getValidToken]);
+  }, [authFetch]);
 }
 
 export default function NotificationSettings() {
@@ -33,10 +34,18 @@ export default function NotificationSettings() {
 }
 
 function Prefs() {
-  const api = useNApi(); const [ev, setEv] = useState(null); const [pr, setPr] = useState(null);
-  useEffect(() => { Promise.all([api('/events'), api('/prefs')]).then(([a, b]) => { setEv(a.events); setPr(b); }).catch(e => toast.error(e.message)); }, [api]);
+  const api = useNApi();
+  const getPreferences = useCallback(async (signal) => {
+    const [events, preferences] = await Promise.all([api('/events', 'GET', undefined, signal), api('/prefs', 'GET', undefined, signal)]);
+    return { ev: events.events, pr: preferences };
+  }, [api]);
+  const { data, error, reload: load } = useResource(getPreferences);
+  const ev = data?.ev;
+  const [savedPreferences, setPr] = useState(null);
+  const pr = savedPreferences ?? data?.pr;
+  if (error) return <ResourceError error={error} onRetry={load} />;
   if (!ev || !pr) return <p className="text-xs text-slate-500">Loading…</p>;
-  const save = async (event, patch) => { setPr(p => ({ ...p, [event]: { ...p[event], ...patch } })); try { setPr(await api('/prefs', 'PUT', { event, ...patch })); } catch (e) { toast.error(e.message); } };
+  const save = async (event, patch) => { setPr(p => ({ ...pr, ...p, [event]: { ...(p ?? pr)[event], ...patch } })); try { setPr(await api('/prefs', 'PUT', { event, ...patch })); } catch (e) { toast.error(e.message); } };
   const test = async (event) => { try { const r = await api('/test', 'POST', { event }); toast.success(`Sent a test: ${r.delivered.inapp} in-app, ${r.delivered.email} email, ${r.delivered.queued} queued`); } catch (e) { toast.error(e.message); } };
   return (
     <div className="card overflow-hidden"><table className="w-full text-xs"><thead className="bg-black/[0.04] dark:bg-white/5 text-left text-slate-500"><tr><th className="px-3 py-2">When this happens</th><th className="px-2">In the app</th><th className="px-2">Email</th><th className="px-2">Email timing</th><th /></tr></thead>
@@ -51,8 +60,10 @@ function Prefs() {
 }
 
 function Log({ isOwner }) {
-  const api = useNApi(); const [d, setD] = useState(null); const [f, setF] = useState({ channel: '', status: '' });
-  useEffect(() => { api(`/log?limit=100${f.channel ? `&channel=${f.channel}` : ''}${f.status ? `&status=${f.status}` : ''}`).then(setD).catch(e => toast.error(e.message)); }, [api, f]);
+  const api = useNApi(); const [f, setF] = useState({ channel: '', status: '' });
+  const getLogs = useCallback((signal) => api(`/log?limit=100${f.channel ? `&channel=${f.channel}` : ''}${f.status ? `&status=${f.status}` : ''}`, 'GET', undefined, signal), [api, f]);
+  const { data: d, error, reload: load } = useResource(getLogs);
+  if (error) return <ResourceError error={error} onRetry={load} />;
   if (!d) return <p className="text-xs text-slate-500">Loading…</p>;
   const tone = { sent: 'text-emerald-600', failed: 'text-rose-600', queued: 'text-amber-600', skipped: 'text-slate-400' };
   return (
@@ -65,9 +76,10 @@ function Log({ isOwner }) {
 }
 
 function Channels() {
-  const api = useNApi(); const [c, setC] = useState(null); const [url, setUrl] = useState('');
-  const load = useCallback(() => api('/channels').then(setC).catch(e => toast.error(e.message)), [api]);
-  useEffect(() => { load(); }, [load]);
+  const api = useNApi(); const [url, setUrl] = useState('');
+  const getData = useCallback((signal) => api('/channels', 'GET', undefined, signal), [api]);
+  const { data: c, error, reload: load } = useResource(getData);
+  if (error) return <ResourceError error={error} onRetry={load} />;
   if (!c) return <p className="text-xs text-slate-500">Loading…</p>;
   const save = async (body, ok) => { try { await api('/channels', 'PUT', body); if (ok) toast.success(ok); setUrl(''); load(); } catch (e) { toast.error(e.message); } };
   return (
@@ -83,10 +95,11 @@ function Channels() {
 }
 
 function Templates() {
-  const api = useNApi(); const [t, setT] = useState(null); const [ev, setEv] = useState('approval_requested'); const [ch, setCh] = useState('email'); const [f, setF] = useState({ subject: '', body: '' }); const [pv, setPv] = useState(null);
-  const load = useCallback(() => api('/templates').then(setT).catch(e => toast.error(e.message)), [api]);
-  useEffect(() => { load(); }, [load]);
+  const api = useNApi(); const [ev, setEv] = useState('approval_requested'); const [ch, setCh] = useState('email'); const [f, setF] = useState({ subject: '', body: '' }); const [pv, setPv] = useState(null);
+  const getData = useCallback((signal) => api('/templates', 'GET', undefined, signal), [api]);
+  const { data: t, error, reload: load } = useResource(getData);
   useEffect(() => { if (t) { setF({ subject: t[ev][ch].subject || '', body: t[ev][ch].body }); setPv(null); } }, [t, ev, ch]);
+  if (error) return <ResourceError error={error} onRetry={load} />;
   if (!t) return <p className="text-xs text-slate-500">Loading…</p>;
   const save = async () => { try { await api(`/templates/${ev}/${ch}`, 'PUT', f); toast.success('Template saved.'); load(); } catch (e) { toast.error(e.message); } };
   const reset = async () => { await api(`/templates/${ev}/${ch}`, 'DELETE'); toast.success('Back to the default.'); load(); };

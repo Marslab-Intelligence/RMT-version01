@@ -1,3 +1,4 @@
+import ResourceError from '../components/common/ResourceError';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import AppSelect from '../components/AppSelect';
 import { useSearchParams, useNavigate } from 'react-router-dom';
@@ -84,7 +85,7 @@ function computeRenewalDate(startDateStr, period) {
 }
 
 export default function QuotationsPage() {
-  const { user, token, getValidToken, isAdmin, isSales } = useAuth();
+  const { user, token, getValidToken, authFetch, isAdmin, isSales } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
 
@@ -96,7 +97,7 @@ export default function QuotationsPage() {
   const [selectedQuoteForView, setSelectedQuoteForView] = useState(null);
   const [isNewQuoteModalOpen, setIsNewQuoteModalOpen] = useState(false);
   const [editingQuote, setEditingQuote] = useState(null);
-  const [apiAuthToken, setApiAuthToken] = useState(token || localStorage.getItem('rmt_token'));
+  const apiAuthToken = token || localStorage.getItem('rmt_token');
   const [builderEngine, setBuilderEngine] = useState('classic'); // 'classic' (original primary builder) | 'zoho'
 
   // Ledger state & Admin Scoping
@@ -114,7 +115,8 @@ export default function QuotationsPage() {
     supersededCount: 0,
     activeSendersCount: 0,
   });
-  const [loadingLedger, setLoadingLedger] = useState(false);
+  const [loadingLedger, setLoadingLedger] = useState(true);
+  const [ledgerError, setLedgerError] = useState(null);
   const [statusFilter, setStatusFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -203,30 +205,37 @@ export default function QuotationsPage() {
     return t || token || localStorage.getItem('rmt_token');
   }, [getValidToken, token]);
 
+  const hasToken = Boolean(token);
+
   // Fetch Admin Filters (Departments, Team Members in Scope, Services)
   useEffect(() => {
+    if (!hasToken) return;
+    const controller = new AbortController();
+    const { signal } = controller;
     const fetchAdminFilters = async () => {
       try {
-        const activeToken = await getAuthToken();
-        const res = await fetch('/api/quotations/admin-filters', {
-          headers: activeToken ? { Authorization: `Bearer ${activeToken}` } : {},
-        });
+        const res = await authFetch('/api/quotations/admin-filters', { signal });
         const data = await res.json();
-        if (res.ok) {
+        if (res.ok && !signal.aborted) {
           setAdminFilterData(data);
         }
       } catch (err) {
-        console.warn('Failed to load admin filters', err);
+        if (!signal.aborted) console.warn('Failed to load admin filters', err);
       }
     };
     fetchAdminFilters();
-  }, [getAuthToken]);
+    return () => controller.abort();
+  }, [authFetch, hasToken]);
 
+  const ledgerAbortRef = useRef(null);
   // Fetch Quotes List & Stats
   const fetchQuotations = useCallback(async () => {
+    if (ledgerAbortRef.current) ledgerAbortRef.current.abort();
+    const controller = new AbortController();
+    ledgerAbortRef.current = controller;
     setLoadingLedger(true);
+    setLedgerError(null);
     try {
-      const activeToken = await getAuthToken();
       const params = new URLSearchParams();
       if (statusFilter !== 'all') params.append('status', statusFilter);
       if (searchQuery.trim()) params.append('search', searchQuery.trim());
@@ -235,32 +244,26 @@ export default function QuotationsPage() {
       if (selectedDateRange !== 'all') params.append('dateRange', selectedDateRange);
       if (selectedService !== 'all') params.append('service', selectedService);
 
-      const res = await fetch(`/api/quotations?${params.toString()}`, {
-        headers: activeToken ? { Authorization: `Bearer ${activeToken}` } : {},
+      const res = await authFetch(`/api/quotations?${params.toString()}`, {
+        signal: controller.signal,
       });
       const data = await res.json();
-      if (res.ok) {
-        setQuotations(data.quotations || []);
-        if (data.stats) setStats(data.stats);
-        if (data.scopeLabel) setScopeLabel(data.scopeLabel);
-      }
+      if (controller.signal.aborted) return;
+      if (!res.ok) throw new Error(data.error || 'Failed to load quotations ledger');
+      setQuotations(data.quotations || []);
+      if (data.stats) setStats(data.stats);
+      if (data.scopeLabel) setScopeLabel(data.scopeLabel);
     } catch (err) {
-      toast.error('Failed to load quotations ledger');
+      if (!controller.signal.aborted) setLedgerError(err.message || 'Failed to load quotations ledger');
     } finally {
-      setLoadingLedger(false);
+      if (!controller.signal.aborted) setLoadingLedger(false);
     }
-  }, [getAuthToken, statusFilter, searchQuery, selectedDepartment, selectedCreatedBy, selectedDateRange, selectedService]);
+  }, [authFetch, statusFilter, searchQuery, selectedDepartment, selectedCreatedBy, selectedDateRange, selectedService]);
 
   useEffect(() => {
     fetchQuotations();
+    return () => ledgerAbortRef.current?.abort();
   }, [fetchQuotations]);
-
-  // Keep apiAuthToken updated
-  useEffect(() => {
-    getAuthToken().then((t) => {
-      if (t) setApiAuthToken(t);
-    });
-  }, [getAuthToken]);
 
   // Deep-link to specific quote via ?quoteId= or ?id=
   useEffect(() => {
@@ -296,40 +299,46 @@ export default function QuotationsPage() {
 
   // Fetch Clients list for composer
   useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
     const fetchClients = async () => {
       setLoadingClients(true);
       try {
-        const activeToken = await getAuthToken();
-        const res = await fetch('/api/quotations/clients', {
-          headers: activeToken ? { Authorization: `Bearer ${activeToken}` } : {},
-        });
+        const res = await authFetch('/api/quotations/clients', { signal });
         const data = await res.json();
+        if (signal.aborted) return;
         if (res.ok && Array.isArray(data.clients)) {
           setClients(data.clients);
         }
       } catch (err) {
+        if (signal.aborted) return;
         console.error(err);
       } finally {
-        setLoadingClients(false);
+        if (!signal.aborted) setLoadingClients(false);
       }
     };
 
     fetchClients();
-  }, [getAuthToken]);
+    return () => controller.abort();
+  }, [authFetch]);
 
   // Fetch services for selected client
   useEffect(() => {
-    if (!selectedClientName || isNewClient) return;
+    if (!selectedClientName || isNewClient) {
+      setLoadingServices(false);
+      return;
+    }
 
+    const controller = new AbortController();
+    const { signal } = controller;
     const fetchClientServices = async () => {
       setLoadingServices(true);
       try {
-        const activeToken = await getAuthToken();
-        const res = await fetch(`/api/quotations/client-services/${encodeURIComponent(selectedClientName)}`, {
-          headers: activeToken ? { Authorization: `Bearer ${activeToken}` } : {},
-        });
+        const res = await authFetch(`/api/quotations/client-services/${encodeURIComponent(selectedClientName)}`, { signal });
         const data = await res.json();
-        if (res.ok) {
+        if (signal.aborted) return;
+        if (!res.ok) throw new Error('Could not load client services');
+        if (data) {
           const svcs = data.services || [];
           setAvailableServices(svcs);
           if (data.latestQuote) {
@@ -351,36 +360,40 @@ export default function QuotationsPage() {
           }
         }
       } catch (err) {
+        if (signal.aborted) return;
         toast.error('Failed to load services for ' + selectedClientName);
       } finally {
-        setLoadingServices(false);
+        if (!signal.aborted) setLoadingServices(false);
       }
     };
 
     fetchClientServices();
-  }, [selectedClientName, isNewClient, getAuthToken]);
+    return () => controller.abort();
+  }, [selectedClientName, isNewClient, authFetch]);
 
   // Fetch all department catalog services for prospect quoting
   useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
     const fetchCatalog = async () => {
       setLoadingCatalog(true);
       try {
-        const activeToken = await getAuthToken();
-        const res = await fetch('/api/services', {
-          headers: activeToken ? { Authorization: `Bearer ${activeToken}` } : {},
-        });
+        const res = await authFetch('/api/services', { signal });
         const data = await res.json();
+        if (signal.aborted) return;
         if (res.ok && Array.isArray(data)) {
           setCatalogServices(data.filter((s) => s.is_active));
         }
       } catch (err) {
+        if (signal.aborted) return;
         console.warn('Failed to load services catalog', err);
       } finally {
-        setLoadingCatalog(false);
+        if (!signal.aborted) setLoadingCatalog(false);
       }
     };
     fetchCatalog();
-  }, [getAuthToken]);
+    return () => controller.abort();
+  }, [authFetch]);
 
   // Build line items helper from services
   const buildLineItems = (services, selectedIds) => {
@@ -1349,7 +1362,15 @@ export default function QuotationsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-surface-100 dark:divide-surface-700/60">
-                {quotations.length === 0 ? (
+                {ledgerError || (loadingLedger && quotations.length === 0) ? (
+                  <tr>
+                    <td colSpan={8} className="p-6">
+                      {ledgerError
+                        ? <ResourceError error={ledgerError} onRetry={fetchQuotations} />
+                        : <p role="status" className="text-center text-surface-500">Loading quotations…</p>}
+                    </td>
+                  </tr>
+                ) : quotations.length === 0 ? (
                   <tr>
                     <td colSpan={8} className="py-12 text-center text-surface-400">
                       <FileSpreadsheet className="w-8 h-8 mx-auto mb-2 text-surface-300 dark:text-surface-600" />

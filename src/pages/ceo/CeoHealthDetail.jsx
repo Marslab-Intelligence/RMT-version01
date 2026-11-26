@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
-import { useAuth } from '../../context/AuthContext';
+import useCeoResource from '../../lib/useCeoResource';
+import ResourceError from '../../components/common/ResourceError';
+import React from 'react';
 import { useCeo } from '../../context/CeoContext';
 import ExecutivePageHeader from '../../components/ceo/ExecutivePageHeader';
 import ExecutiveHealthDriversSection from '../../components/ceo/ExecutiveHealthDriversSection';
@@ -18,37 +19,23 @@ import {
 } from 'lucide-react';
 
 export default function CeoHealthDetail() {
-  const { token } = useAuth();
   const { selectedPeriod } = useCeo();
 
-  const [healthData, setHealthData] = useState(null);
-  const [intelBrief, setIntelBrief] = useState(null);
-  const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    if (!token) return;
-    setLoading(true);
-
-    const periodParam = `?period=${encodeURIComponent(selectedPeriod)}`;
-    const headers = { Authorization: `Bearer ${token}` };
-
-    Promise.all([
-      fetch(`/api/ceo/health-score${periodParam}`, { headers }),
-      fetch(`/api/ceo/intelligence/brief`, { headers }),
-    ])
-      .then(async ([hRes, bRes]) => {
-        if (hRes.ok) setHealthData(await hRes.json());
-        if (bRes.ok) setIntelBrief(await bRes.json());
-      })
-      .catch((err) => console.error(err))
-      .finally(() => setLoading(false));
-  }, [token, selectedPeriod]);
+  const period = encodeURIComponent(selectedPeriod);
+  const healthDataRequest = useCeoResource(`health-score?period=${period}`);
+  const healthData = healthDataRequest.data;
+  const intelBriefRequest = useCeoResource('intelligence/brief');
+  const intelBrief = intelBriefRequest.data;
+  const loading = healthDataRequest.loading || intelBriefRequest.loading;
+  const failedRequest = [healthDataRequest, intelBriefRequest].find(request => request.error);
 
   const attribution = intelBrief?.attribution;
   const overallScore = healthData?.overallScore || healthData?.score || 0;
 
   return (
     <div className="space-y-6 animate-fade-in pb-12">
+      {failedRequest?.error && <ResourceError error={failedRequest.error} onRetry={failedRequest.reload} />}
       {/* Executive Page Header with Explicit Back Button & Breadcrumbs */}
       <ExecutivePageHeader
         title="Corporate Operating Health & Methodology"

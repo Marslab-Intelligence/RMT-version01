@@ -31,14 +31,13 @@ export const dueLabel = (d) => {
 };
 
 export function useIntelApi() {
-  const { token, getValidToken } = useAuth();
+  const { authFetch } = useAuth();
   return useCallback(async (path, init = {}) => {
-    const t = (await getValidToken?.()) || token;
-    const res = await fetch(`/api${path}`, { ...init, headers: { Authorization: `Bearer ${t}`, ...(init.json ? { 'Content-Type': 'application/json' } : {}) }, body: init.json ? JSON.stringify(init.json) : undefined, method: init.method });
+    const res = await authFetch(`/api${path}`, { ...init, headers: { ...init.headers, ...(init.json ? { 'Content-Type': 'application/json' } : {}) }, body: init.json ? JSON.stringify(init.json) : undefined, method: init.method });
     const data = await res.json().catch(() => null);
     if (!res.ok) throw new Error(data?.error || `Request failed (${res.status})`);
     return data;
-  }, [token, getValidToken]);
+  }, [authFetch]);
 }
 
 export function RiskRing({ score, tier, size = 88 }) {

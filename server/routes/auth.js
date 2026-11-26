@@ -34,7 +34,7 @@ const REFRESH_SECRET = process.env.REFRESH_SECRET;
 // REFRESH TOKEN & SESSION HELPERS
 // ==========================================
 
-export async function issueRefreshToken(userId, tenantId = null, req = null) {
+export async function issueRefreshToken(userId, tenantId = null, req = null, database = db) {
   let resolvedTenantId = tenantId;
   if (!resolvedTenantId) {
     try {
@@ -43,7 +43,7 @@ export async function issueRefreshToken(userId, tenantId = null, req = null) {
     } catch (_) {}
   }
   if (!resolvedTenantId) {
-    const { rows } = await db.query('SELECT tenant_id FROM users WHERE id = $1', [userId]);
+    const { rows } = await database.query('SELECT tenant_id FROM users WHERE id = $1', [userId]);
     resolvedTenantId = rows[0]?.tenant_id || 'a1cec6b9-e5cc-407c-a7ef-b1ab1c2f3954';
   }
 
@@ -62,7 +62,7 @@ export async function issueRefreshToken(userId, tenantId = null, req = null) {
   const expiresAt = new Date();
   expiresAt.setDate(expiresAt.getDate() + 30);
 
-  await db.query(
+  await database.query(
     `INSERT INTO refresh_tokens (user_id, token_hash, expires_at, tenant_id)
      VALUES ($1, $2, $3, $4)`,
     [userId, tokenHash, expiresAt, resolvedTenantId]
@@ -73,12 +73,14 @@ export async function issueRefreshToken(userId, tenantId = null, req = null) {
   const userAgent = req?.headers?.['user-agent'] || null;
 
   try {
-    await db.query(`
+    await database.query(`
       INSERT INTO user_sessions (tenant_id, user_id, session_token_hash, user_agent, ip_address, expires_at)
       VALUES ($1, $2, $3, $4, $5, $6)
       ON CONFLICT (session_token_hash) DO NOTHING
     `, [resolvedTenantId, userId, tokenHash, userAgent, ipAddress, expiresAt]);
-  } catch (_) {}
+  } catch (error) {
+    if (database !== db) throw error;
+  }
 
   return refreshToken;
 }
@@ -1288,8 +1290,16 @@ router.post('/refresh', async (req, res) => {
     return res.status(401).json({ error: 'No refresh token provided.' });
   }
 
+  let decoded;
   try {
-    const decoded = jwt.verify(incomingRefreshToken, REFRESH_SECRET);
+    decoded = jwt.verify(incomingRefreshToken, REFRESH_SECRET);
+  } catch (error) {
+    if (!(error instanceof jwt.JsonWebTokenError)) throw error;
+    res.clearCookie(REFRESH_COOKIE, { path: '/api/auth' });
+    return res.status(401).json({ error: 'Refresh token is invalid or expired.' });
+  }
+
+  try {
     const tokenHash = crypto.createHash('sha256').update(incomingRefreshToken).digest('hex');
 
     const { rows } = await db.query(
@@ -1322,15 +1332,30 @@ router.post('/refresh', async (req, res) => {
       return res.status(401).json({ error: 'User not found or deactivated.' });
     }
 
-    // Revoke old refresh token
-    await db.query(`UPDATE refresh_tokens SET revoked = 1 WHERE token_hash = $1`, [tokenHash]);
-
-    // Issue new access and refresh tokens
-    const newAccessToken = issueSession(user);
-    const newRefreshToken = await issueRefreshToken(user.id, user.tenant_id, req);
-    setRefreshCookie(res, newRefreshToken, req);
-
     const scopeNames = await fetchScopeNames(user.department_id, user.category_id);
+    const newAccessToken = issueSession(user);
+    const client = await db.connect();
+    let newRefreshToken;
+    try {
+      await client.query('BEGIN');
+      const claim = await client.query(
+        'UPDATE refresh_tokens SET revoked = 1 WHERE token_hash = $1 AND revoked = 0 AND expires_at > NOW()',
+        [tokenHash]
+      );
+      if (claim.rowCount === 0) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({ error: 'The session changed during refresh. Please try again.' });
+      }
+      newRefreshToken = await issueRefreshToken(user.id, user.tenant_id, req, client);
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      await client.release();
+    }
+
+    setRefreshCookie(res, newRefreshToken, req);
     return res.json({
       token: newAccessToken,
       user: {
@@ -1349,8 +1374,7 @@ router.post('/refresh', async (req, res) => {
     });
   } catch (err) {
     console.error('[Refresh Token Error]:', err.message);
-    res.clearCookie(REFRESH_COOKIE, { path: '/api/auth' });
-    return res.status(401).json({ error: 'Refresh token is invalid or expired.' });
+    return res.status(503).json({ error: 'Could not refresh the session. Please try again.' });
   }
 });
 

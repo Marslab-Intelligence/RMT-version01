@@ -1928,10 +1928,10 @@ html.dark .master-console-container header {
 .ask-dock:hover .ask-dock-label, .ask-dock:focus-visible .ask-dock-label { opacity: 1; transform: none; }
 
 /* the window */
-.ask-window { position: fixed; top: 0; right: 0; bottom: 0; z-index: 9990; width: min(500px, 100vw); height: 100dvh; display: flex; flex-direction: column; overflow: hidden; border-left: 1px solid var(--ask-border); border-radius: 28px 0 0 28px;
+.ask-window { position: fixed; top: 0; right: 0; bottom: 0; z-index: 9990; width: min(var(--ask-drawer-width), 100vw); height: 100dvh; display: flex; flex-direction: column; overflow: hidden; border-left: 1px solid var(--ask-border); border-radius: 28px 0 0 28px;
   color: var(--ask-ink); background: var(--ask-window); box-shadow: inset 0 1px 0 var(--ask-edge), var(--ask-shadow);
   transform-origin: 100% 50%; animation: ask-open .4s var(--ask-curve) both; }
-/* sections keep their natural height (header, learning strip, nudge, composer); the thread takes the rest */
+/* sections keep their natural height (header, learning strip, composer); the thread takes the rest */
 .ask-window > * { flex: none; min-width: 0; }
 .ask-window > .ask-body { flex: 1 1 auto; min-height: 0; }
 .ask-window.is-closing { animation: ask-close .22s cubic-bezier(.5, 0, .75, 0) forwards; }
@@ -1946,6 +1946,11 @@ html.dark .master-console-container header {
 .ask-window svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .ask-window :focus-visible { outline: 2px solid var(--ask-ink); outline-offset: 2px; }
 .ask-window button { font-family: inherit; cursor: pointer; }
+
+.ask-resize { position: absolute; z-index: 6; inset: 0 auto 0 0; width: 12px; cursor: ew-resize; touch-action: none; user-select: none; }
+.ask-resize::after { content: ""; position: absolute; top: 50%; left: 4px; width: 3px; height: 36px; border-radius: 3px; background: var(--ask-faint); transform: translateY(-50%); }
+.ask-resize:is(:hover, :active, :focus-visible)::after { background: var(--ask-you); }
+.ask-window .ask-resize:focus-visible { outline-offset: -2px; }
 
 .ask-head { position: relative; z-index: 2; display: flex; align-items: center; gap: 10px; height: 68px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--ask-line); }
 .ask-avatar { --globe-dot: 97, 28, 105; --ask-dock-bg: var(--ask-window); position: relative; display: block; flex: none; width: 40px; height: 40px; border-radius: 50%; background: var(--ask-raised); box-shadow: inset 0 0 0 1px var(--ask-line); }
@@ -1973,30 +1978,6 @@ html.dark .master-console-container header {
 .ask-full svg { width: 13px; height: 13px; }
 .ask-learning { display: flex; align-items: center; gap: 7px; padding: 7px 16px; border-bottom: 1px solid var(--ask-line); font-size: 11px; color: var(--ask-soft); background: var(--ask-raised); }
 .ask-learning svg { width: 13px; height: 13px; color: #a559a5; }
-/* proactive "renewal due without a quote" nudge under the learning strip */
-.ask-nudge { --nudge: #a559a5; flex: none; display: flex; align-items: center; gap: 10px; margin: 10px 12px 2px; padding: 9px 8px 9px 10px; border-radius: 14px; background: var(--ask-raised); box-shadow: inset 0 0 0 1px var(--ask-border); animation: ask-nudge-in .35s var(--ask-curve) both; }
-.ask-nudge.is-soon { --nudge: #d97706; }
-.ask-nudge.is-over { --nudge: #e11d48; }
-.dark .ask-nudge.is-soon { --nudge: #fbbf24; }
-.dark .ask-nudge.is-over { --nudge: #fb7185; }
-.ask-nudge-icon { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; color: #a559a5; background: color-mix(in srgb, #a559a5 14%, transparent); }
-.ask-nudge-icon svg { width: 15px; height: 15px; }
-.ask-nudge-text { flex: 1; min-width: 0; }
-.ask-nudge-title { margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12.5px; font-weight: 600; line-height: 1.3; color: var(--ask-ink); }
-.ask-nudge-id { margin-left: 6px; font-size: 10.5px; font-weight: 500; color: var(--ask-faint); font-variant-numeric: tabular-nums; }
-.ask-nudge-meta { display: flex; align-items: center; gap: 5px; margin: 2px 0 0; overflow: hidden; white-space: nowrap; font-size: 11px; color: var(--ask-soft); }
-.ask-nudge-due { font-weight: 700; color: var(--nudge); }
-.ask-nudge-go { flex: none; height: 28px; padding: 0 11px; border: 0; border-radius: 8px; font-size: 11.5px; font-weight: 600; color: var(--ask-you-ink); background: var(--ask-you); cursor: pointer; transition: filter .15s, transform .15s var(--ask-curve); }
-.ask-nudge-go:hover { filter: brightness(1.1); }
-.ask-nudge-go:active { transform: scale(.96); }
-.ask-nudge-x { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border: 0; border-radius: 7px; color: var(--ask-faint); background: transparent; cursor: pointer; transition: color .15s, background .15s; }
-.ask-nudge-x:hover { color: var(--ask-ink); background: var(--ask-over); }
-.ask-nudge-x svg { width: 14px; height: 14px; }
-.ask-nudge-go:focus-visible, .ask-nudge-x:focus-visible { outline: 2px solid var(--ask-you); outline-offset: 2px; }
-@keyframes ask-nudge-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .ask-nudge { animation: none; } }
-.ask-learning-up { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; font-weight: 700; color: var(--ask-ok); }
-
 /* the thread: scrolls by itself, and messages slide under the header with a fade */
 .ask-body { position: relative; min-height: 0; }
 .ask-thread { height: 100%; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding: 0 16px 16px; scrollbar-width: thin; scrollbar-color: var(--ask-border) transparent;
@@ -2064,13 +2045,6 @@ html.dark .master-console-container header {
 .ask-card { width: 380px; max-width: 100%; padding: 4px 14px; }
 .ask-card-part { padding: 10px 0; border-top: 1px solid var(--ask-line); }
 .ask-card-part:first-child { border-top: 0; }
-.ask-steps-toggle { display: flex; align-items: center; gap: 7px; width: 100%; padding: 0; border: 0; background: none; font-size: 12px; font-weight: 700; color: #611c69; text-align: left; }
-.dark .ask-steps-toggle { color: #d4add9; }
-.ask-steps-toggle svg { width: 15px; height: 15px; flex: none; }
-.ask-chev { margin-left: auto; transition: transform .35s var(--ask-curve); }
-.ask-steps-toggle[aria-expanded="true"] .ask-chev { transform: rotate(180deg); }
-.ask-steps { margin: 8px 0 0; padding: 0 0 0 18px; display: grid; gap: 4px; font-size: 11.5px; line-height: 1.45; color: var(--ask-soft); animation: ask-fade .35s var(--ask-curve) both; }
-.ask-steps li::marker { color: #a559a5; font-weight: 700; }
 .ask-table-wrap { overflow-x: auto; }
 .ask-table { width: 100%; border-collapse: collapse; font-size: 11.5px; font-variant-numeric: tabular-nums; }
 .ask-table th { padding: 4px 8px 6px 0; text-align: left; font-weight: 700; color: var(--ask-soft); white-space: nowrap; }
@@ -2162,6 +2136,7 @@ html.dark .master-console-container header {
 /* phones: the window fills the screen; chips scroll sideways */
 @media (max-width: 560px) {
   .ask-window { width: 100%; border: 0; border-radius: 0; box-shadow: none; }
+  .ask-resize { display: none; }
   .ask-scrim { display: none; }
   .ask-full { display: none; }
   .ask-thread { padding: 0 12px 14px; }
@@ -2171,7 +2146,7 @@ html.dark .master-console-container header {
 }
 @media (prefers-reduced-motion: reduce) {
   .ask-window, .ask-window.is-closing, .ask-scrim, .ask-scrim.is-closing, .ask-dock, .ask-dock-orb, .ask-dock-label, .ask-row.is-fresh .ask-block, .ask-row.is-fresh .ask-text, .ask-row.is-fresh .ask-card-part, .ask-row.is-fresh .ask-av, .ask-row.is-fresh .ask-meta,
-  .ask-dots, .ask-typing .ask-av, .ask-chip, .ask-rate, .ask-rate button, .ask-pill, .ask-pill::after, .ask-send.is-launch svg, .ask-steps { animation: none !important; }
+  .ask-dots, .ask-typing .ask-av, .ask-chip, .ask-rate, .ask-rate button, .ask-pill, .ask-pill::after, .ask-send.is-launch svg { animation: none !important; }
   .ask-online::after { animation: none; opacity: 0; }
   .ask-dots i { animation: none; opacity: .6; }
   .ask-drum .is-in, .ask-drum .is-out { animation: none; }

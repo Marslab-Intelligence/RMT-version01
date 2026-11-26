@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { Search, X, Building2, Link2, Merge } from 'lucide-react';
@@ -13,18 +13,65 @@ const inr = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 const tierOf = (s) => (s === null || s === undefined ? 'closed' : s >= 85 ? 'critical' : s >= 60 ? 'high' : s >= 30 ? 'medium' : 'low');
 
 export default function Clients() {
-  const { token, getValidToken, user } = useAuth();
+  const { token, authFetch, user } = useAuth();
   const { terms } = useDomain();
   const nav = useNavigate();
   const [q, setQ] = useState(''); const [sort, setSort] = useState('value');
   const [data, setData] = useState(null); const [sel, setSel] = useState(null);
-  const api = useCallback(async (path, method = 'GET', body) => {
-    const t = (await getValidToken?.()) || token;
-    const r = await fetch(`/api/clients${path}`, { method, headers: { Authorization: `Bearer ${t}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
-    const d = await r.json().catch(() => null); if (!r.ok) throw new Error(d?.error || 'Request failed'); return d;
-  }, [token, getValidToken]);
-  useEffect(() => { const t = setTimeout(() => api(`/?limit=100&sort=${sort}${q ? `&q=${encodeURIComponent(q)}` : ''}`).then(setData).catch(e => toast.error(e.message)), 250); return () => clearTimeout(t); }, [api, q, sort]);
-  const open = async (id) => { try { setSel(await api(`/${id}`)); } catch (e) { toast.error(e.message); } };
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
+  const detailRequest = useRef(null);
+  const api = useCallback(async (path, method = 'GET', body, signal) => {
+    const r = await authFetch(`/api/clients${path}`, {
+      method,
+      signal,
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const d = await r.json().catch(() => null);
+    if (!r.ok || d === null) throw new Error(d?.error || 'Request failed');
+    return d;
+  }, [authFetch]);
+  const hasToken = Boolean(token);
+  useEffect(() => {
+    if (!hasToken) { setLoading(false); return; }
+    const controller = new AbortController();
+    let active = true;
+    const t = setTimeout(async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        const res = await api(`/?limit=100&sort=${sort}${q ? `&q=${encodeURIComponent(q)}` : ''}`, 'GET', undefined, controller.signal);
+        if (active && !controller.signal.aborted) setData(res);
+      } catch (e) {
+        if (e?.name === 'AbortError' || controller.signal.aborted) return;
+        if (active) {
+          setError(e.message || 'Failed to load clients');
+          toast.error(e.message);
+        }
+      } finally {
+        if (active && !controller.signal.aborted) setLoading(false);
+      }
+    }, 250);
+    return () => { active = false; clearTimeout(t); controller.abort(); };
+  }, [api, hasToken, q, sort, reloadNonce]);
+  useEffect(() => () => detailRequest.current?.abort(), []);
+  const closeDetail = () => {
+    detailRequest.current?.abort();
+    setSel(null);
+  };
+  const open = async (id) => {
+    detailRequest.current?.abort();
+    const controller = new AbortController();
+    detailRequest.current = controller;
+    try {
+      const client = await api(`/${id}`, 'GET', undefined, controller.signal);
+      if (!controller.signal.aborted) setSel(client);
+    } catch (error) {
+      if (!controller.signal.aborted) toast.error(error.message);
+    }
+  };
   return (
     <div className="space-y-5">
       <PageHeader title={terms.clients} subtitle={`One record per ${terms.client.toLowerCase()}, across all their ${terms.renewals.toLowerCase()} and connected systems`} />
@@ -37,12 +84,17 @@ export default function Clients() {
           <option value="name">Name</option>
         </AppSelect>
       </div>
-      {!data ? <p className="text-xs text-slate-500">Loading…</p> : (
+      {loading && !data ? <p className="text-xs text-slate-500">Loading…</p> : error && !data ? (
+        <div className="card p-6 text-center space-y-2">
+          <p className="text-xs text-red-500">{error}</p>
+          <button type="button" onClick={() => setReloadNonce((n) => n + 1)} className="btn-secondary text-xs px-3 py-1.5">Retry</button>
+        </div>
+      ) : !data ? <p className="text-xs text-slate-500">No data available.</p> : (
         <div className="card overflow-hidden"><table className="w-full text-xs"><thead className="bg-black/[0.04] dark:bg-white/5 text-left text-slate-500"><tr><th className="px-3 py-2">{terms.client}</th><th>{terms.renewals}</th><th>Open</th><th className="text-right">Total value</th><th>Risk</th><th>Next due</th></tr></thead>
           <tbody>{data.rows.map(c => <tr key={c.id} onClick={() => open(c.id)} className="border-t border-slate-100 dark:border-white/5 hover:bg-brand-50/50 dark:hover:bg-white/5 cursor-pointer"><td className="px-3 py-2"><p className="font-semibold text-slate-800 dark:text-slate-100">{c.name}</p><p className="text-slate-500">{c.email || c.phone || ''}</p></td><td>{c.renewals}</td><td>{c.open_renewals}</td><td className="text-right tabular-nums">{inr(c.total_value)}</td><td>{c.open_renewals ? <TierChip tier={tierOf(c.max_risk)} score={c.max_risk} /> : '—'}</td><td>{c.next_renewal ? String(c.next_renewal).slice(0, 10) : '—'}</td></tr>)}
             {data.rows.length === 0 && <tr><td colSpan="6" className="px-3 py-8 text-center text-slate-500">No {terms.clients.toLowerCase()} yet.</td></tr>}</tbody></table>
           <p className="px-3 py-2 text-[11px] text-slate-400">{data.total} {terms.clients.toLowerCase()}</p></div>)}
-      {sel && <Profile sel={sel} api={api} terms={terms} user={user} nav={nav} onClose={() => setSel(null)} onChanged={() => { open(sel.client.id); }} />}
+      {sel && <Profile sel={sel} api={api} terms={terms} user={user} nav={nav} onClose={closeDetail} onChanged={() => { open(sel.client.id); }} />}
     </div>
   );
 }

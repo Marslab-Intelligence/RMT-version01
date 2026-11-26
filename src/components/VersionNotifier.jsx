@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useCallback } from 'react';
 import { Sparkles, RefreshCw, X } from 'lucide-react';
+import useVisiblePoll from '../lib/useVisiblePoll';
 import { APP_VERSION } from '../version';
 
 export default function VersionNotifier() {
@@ -7,14 +8,14 @@ export default function VersionNotifier() {
   const [isDismissed, setIsDismissed] = useState(false);
   const [isReloading, setIsReloading] = useState(false);
 
-  const checkVersion = useCallback(async () => {
+  const checkVersion = useCallback(async (signal) => {
     try {
       const res = await fetch(`/api/version?t=${Date.now()}`, {
-        headers: { 'Cache-Control': 'no-cache, no-store, must-revalidate', 'Pragma': 'no-cache' }
+        cache: 'no-store', signal,
       });
       if (res.ok) {
         const data = await res.json();
-        if (data.version && data.version !== APP_VERSION) {
+        if (!signal.aborted && data.version && data.version !== APP_VERSION) {
           setNewVersionInfo(data);
         }
       }
@@ -23,18 +24,7 @@ export default function VersionNotifier() {
     }
   }, []);
 
-  useEffect(() => {
-    checkVersion();
-    const interval = setInterval(checkVersion, 30000); // Poll every 30 seconds
-
-    const handleFocus = () => checkVersion();
-    window.addEventListener('focus', handleFocus);
-
-    return () => {
-      clearInterval(interval);
-      window.removeEventListener('focus', handleFocus);
-    };
-  }, [checkVersion]);
+  useVisiblePoll(checkVersion, 30000, true, 'focus');
 
   const handleUpdate = async () => {
     setIsReloading(true);

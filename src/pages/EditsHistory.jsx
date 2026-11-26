@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import useResource from '../lib/useResource';
+import React, { useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { jsPDF } from 'jspdf';
 import { useAuth } from '../context/AuthContext';
@@ -9,36 +10,18 @@ import EmptyState from '../components/common/EmptyState';
 import ViewState from '../components/common/ViewState';
 
 export default function EditsHistory() {
-  const { token, user } = useAuth();
-  const [logs, setLogs] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const { user, authFetch } = useAuth();
   const [selectedLog, setSelectedLog] = useState(null);
 
-  const fetchLogs = async () => {
-    if (!token) return;
-    setLoading(true);
-    try {
-      const res = await fetch('/api/renewals/edits-history', {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setLogs(data);
-      } else {
-        toast.error('Failed to load record history');
-      }
-    } catch (err) {
-      toast.error('Network error');
-    } finally {
-      setLoading(false);
-    }
-  };
+  const load = useCallback(async (signal) => {
+    const response = await authFetch('/api/renewals/edits-history', { signal });
+    if (!response.ok) throw new Error('Could not load record history.');
+    const data = await response.json();
+    return data;
+  }, [authFetch]);
+  const { data: result, loading, error, reload: fetchLogs } = useResource(load);
+  const logs = result || [];
 
-  useEffect(() => {
-    if (token) {
-      fetchLogs();
-    }
-  }, [token]);
 
   const getCreatedDetails = (log) => {
     if (!log || !log.new_data) return null;
@@ -417,6 +400,8 @@ export default function EditsHistory() {
                     <ViewState kind="loading" compact title="Loading audit history…" description="" />
                   </td>
                 </tr>
+              ) : error ? (
+                <tr><td colSpan="5"><ViewState kind="error" compact title={error} actionText="Retry" onAction={fetchLogs} /></td></tr>
               ) : logs.length === 0 ? (
                 <tr>
                   <td colSpan="5" className="p-4">
@@ -581,7 +566,7 @@ export default function EditsHistory() {
                     </span>
                     <div>
                       <p className="text-sm font-semibold text-surface-900 dark:text-white">{selectedLog.performed_by_name}</p>
-                      <p className="text-[10px] text-surface-400 capitalize">{(selectedLog.performed_by_role === 'sales' || selectedLog.performed_by_role === 'user') ? 'Customer Success Team / Sales' : selectedLog.performed_by_role + ' Team'}</p>
+                      <p className="text-[10px] text-surface-400 capitalize">{(selectedLog.performed_by_role === 'sales' || selectedLog.performed_by_role === 'user') ? 'Client Success Team / Sales' : selectedLog.performed_by_role + ' Team'}</p>
                     </div>
                   </div>
                 </div>

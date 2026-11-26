@@ -176,7 +176,7 @@ export default function ZohoAllQuotesTable({
 
   // Export to CSV
   const handleExportCSV = () => {
-    const headers = ['Quote Number', 'Date', 'Branch', 'Reference Number', 'Customer Name', 'Status', 'Amount'];
+    const headers = ['Quote Number', 'Date', 'Branch', 'Reference Number', 'Client Name', 'Status', 'Amount'];
     const rows = filtered.map(q => [
       q.quotation_number,
       q.quote_date || q.created_at,
@@ -380,7 +380,7 @@ export default function ZohoAllQuotesTable({
                     <div className="flex items-center gap-1.5">
                       <span>{q.quotation_number}</span>
                       {isSent && (
-                        <Mail className="w-3 h-3 text-slate-400" title="Sent to customer" />
+                        <Mail className="w-3 h-3 text-slate-400" title="Sent to client" />
                       )}
                     </div>
                   </td>

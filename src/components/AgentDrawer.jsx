@@ -1,6 +1,6 @@
-import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useId } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { X, ArrowRight, ArrowUp, ArrowDown, BrainCircuit, ChevronDown, Database, ThumbsUp, ThumbsDown, SquarePen, Link2, Sparkles } from 'lucide-react';
+import { X, ArrowRight, ArrowUp, ArrowDown, Database, ThumbsUp, ThumbsDown, SquarePen, Link2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import ActionCard from './common/ActionCard';
 import DotGlobe from './assistant/DotGlobe';
@@ -14,22 +14,16 @@ import DotGlobe from './assistant/DotGlobe';
  *    bubble (the bubble's colour fades in on the way and it lands with a little squash). Typed messages rise
  *    the same way. ✓ sent and ✓✓ read draw themselves.
  *  · While Ask RMT works, three dots wave and the header subtitle turns over like a drum ("Thinking…").
- *  · Answers arrive growing from their corner; reasoning steps, tables and evidence come as a card below.
+ *  · Answers arrive growing from their corner, with tables and evidence in a card below.
  *  · Hover (or Enter on) an answer to rate it: Helpful / Not helpful sends feedback and a pill lands on the bubble.
  *  · The thread never jumps: every row is measured before a change and springs to its new place (FLIP).
  *  · Keyboard: Enter sends, Shift+Enter breaks the line; ↑ ↓ move through messages, Enter rates, Esc closes.
  *  · Colours follow the app theme (light / dark). With reduced motion nothing flies; everything just appears.
  */
 
-const QUICK_PROMPTS = [
-  'Watch overdue payments above ₹5 lakh',
-  'What dots do I have?',
-  'What needs my approval?',
-  'Which renewals are at high risk?',
-  'Think and analyze system health',
-  'How do I create a quotation?',
-  'What is due in the next 30 days?',
-];
+const DEFAULT_DRAWER_WIDTH = 500;
+const DRAWER_VIEWPORT_GAP = 24;
+const DRAWER_RESIZE_STEP = 24;
 
 const reduced = () => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 const wait = (ms) => new Promise(r => setTimeout(r, ms));
@@ -149,7 +143,7 @@ function FormattedText({ text }) {
 }
 
 /* One message row. Fresh answers grow from their corner (CSS); a fresh message of yours flies up from the field. */
-function Row({ m, first, last, layer, onLanded, onToggleSteps, onEvidence, rate }) {
+function Row({ m, first, last, layer, onLanded, onEvidence, rate }) {
   const ref = useRef(null);
   const mine = m.role === 'user';
   useLayoutEffect(() => {
@@ -183,7 +177,7 @@ function Row({ m, first, last, layer, onLanded, onToggleSteps, onEvidence, rate 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const hasCard = !mine && (m.steps?.length || m.table?.rows?.length || m.evidence?.length || m.actionCard);
+  const hasCard = !mine && (m.table?.rows?.length || m.evidence?.length || m.actionCard);
   return (
     <div ref={ref} className={`ask-row ${first ? 'is-first' : ''} ${last ? 'is-last' : ''} ${m.fresh && !mine ? 'is-fresh' : ''} ${m.reaction ? 'is-rated' : ''}`} data-from={mine ? 'you' : 'bot'} data-flip={m.id}>
       {!mine && <p className="ask-name" aria-hidden="true">Remi</p>}
@@ -197,14 +191,6 @@ function Row({ m, first, last, layer, onLanded, onToggleSteps, onEvidence, rate 
             {m.actionCard && (
               <div className="ask-card-part">
                 <ActionCard card={m.actionCard} />
-              </div>
-            )}
-            {m.steps?.length > 0 && (
-              <div className="ask-card-part">
-                <button type="button" className="ask-steps-toggle" aria-expanded={!!m.stepsOpen} onClick={() => onToggleSteps(m.id)}>
-                  <BrainCircuit /><span>Reasoning · {m.steps.length} steps{m.durationMs ? ` · ${m.durationMs} ms` : ''}</span><ChevronDown className="ask-chev" />
-                </button>
-                {m.stepsOpen && <ol className="ask-steps">{m.steps.map((s, i) => <li key={i}>{s}</li>)}</ol>}
               </div>
             )}
             {m.table?.rows?.length > 0 && (
@@ -235,25 +221,29 @@ export default function AgentDrawer() {
   const navigate = useNavigate();
   const firstName = (user?.name || user?.fullName || '').split(' ')[0] || 'there';
   const welcome = useCallback(() => ([
-    { id: 'welcome-1', role: 'assistant', time: now(), text: `Hello ${firstName}! I’m Remi, your renewal agent.` },
-    { id: 'welcome-2', role: 'assistant', time: now(), text: 'I analyse your renewal contracts, forecast portfolio health, and guide you through renewals, quotations, risk, and pricing. How can I help today?' },
+    { id: 'welcome-1', role: 'assistant', time: now(), text: `Hi ${firstName}! How can I help?` },
   ]), [firstName]);
 
   const [open, setOpen] = useState(false);
   const [closing, setClosing] = useState(false);
+  const [drawerWidth, setDrawerWidth] = useState(DEFAULT_DRAWER_WIDTH);
+  const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
   const [messages, setMessages] = useState(welcome);
-  const [chips, setChips] = useState(QUICK_PROMPTS);
+  const [chips, setChips] = useState([]);
   const [input, setInput] = useState('');
   const [thinking, setThinking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [context, setContext] = useState({});
   const [learningStats, setLearningStats] = useState(null);
-  const [briefingDone, setBriefingDone] = useState(false);
   const [newBelow, setNewBelow] = useState(false);
   const [bar, setBar] = useState(null);           // the rating bar: { id, x, y, above }
   const [announce, setAnnounce] = useState('');
 
   const winRef = useRef(null), threadRef = useRef(null), fieldRef = useRef(null), fieldBoxRef = useRef(null), sendRef = useRef(null), chipsRef = useRef(null);
+  const resizeDrag = useRef(null);
+  const chatBodyId = useId();
+  const maxDrawerWidth = Math.max(DEFAULT_DRAWER_WIDTH, viewportWidth - DRAWER_VIEWPORT_GAP);
+  const visibleDrawerWidth = Math.min(drawerWidth, maxDrawerWidth);
   const layerRef = useRef(null);
   const flipBefore = useRef(null), stickToEnd = useRef(false);
   const gen = useRef(0), flying = useRef(false);
@@ -278,9 +268,6 @@ export default function AgentDrawer() {
     setMessages(prev => (prev.every(m => m.id.startsWith('welcome')) ? welcome() : prev));
   }, [welcome]);
 
-  const [proactiveAlerts, setProactiveAlerts] = useState([]);
-  const [dismissProactive, setDismissProactive] = useState(false);
-
   const fetchLearningStats = useCallback(async () => {
     try {
       const t = (await getValidToken?.()) || token;
@@ -289,51 +276,9 @@ export default function AgentDrawer() {
     } catch (_) { /* the banner is optional */ }
   }, [token, getValidToken]);
 
-  const fetchProactiveAlerts = useCallback(async () => {
-    try {
-      const t = (await getValidToken?.()) || token;
-      const res = await fetch('/api/assistant/proactive-alerts', { headers: { Authorization: `Bearer ${t}` } });
-      if (res.ok) {
-        const d = await res.json();
-        setProactiveAlerts(d.alerts || []);
-      }
-    } catch (_) {}
-  }, [token, getValidToken]);
-
   useEffect(() => {
-    if (open) {
-      fetchLearningStats();
-      fetchProactiveAlerts();
-    }
-  }, [open, fetchLearningStats, fetchProactiveAlerts]);
-
-  useEffect(() => {
-    if (!open || briefingDone) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const t = (await getValidToken?.()) || token;
-        const res = await fetch('/api/assistant/briefing', { headers: { Authorization: `Bearer ${t}` } });
-        const data = await res.json();
-        if (cancelled) return;
-        setBriefingDone(true);
-        if (data?.text) {
-          setMessages(prev => [
-            ...prev,
-            {
-              id: 'briefing-1',
-              role: 'assistant',
-              time: now(),
-              text: `💡 **Remi · noticed this on its own:**\n${data.text}`,
-            }
-          ]);
-        }
-      } catch {
-        if (!cancelled) setBriefingDone(true);
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [open, briefingDone, token, getValidToken]);
+    if (open) fetchLearningStats();
+  }, [open, fetchLearningStats]);
 
   /* ── the thread never jumps (FLIP) ── */
   const nearEnd = () => { const t = threadRef.current; return !t || t.scrollHeight - t.scrollTop - t.clientHeight < 56; };
@@ -394,6 +339,43 @@ export default function AgentDrawer() {
 
   useEffect(() => {
     if (!open) return undefined;
+    const measureViewport = () => setViewportWidth(window.innerWidth);
+    measureViewport();
+    window.addEventListener('resize', measureViewport);
+    return () => {
+      window.removeEventListener('resize', measureViewport);
+      resizeDrag.current = null;
+    };
+  }, [open]);
+
+  const startDrawerResize = (event) => {
+    if (closing || !event.isPrimary || event.button !== 0) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    resizeDrag.current = { pointerId: event.pointerId, x: event.clientX, width: visibleDrawerWidth };
+    setBar(null);
+  };
+
+  const moveDrawerResize = (event) => {
+    const drag = resizeDrag.current;
+    if (closing || drag?.pointerId !== event.pointerId) return;
+    setDrawerWidth(clamp(drag.width + drag.x - event.clientX, DEFAULT_DRAWER_WIDTH, maxDrawerWidth));
+  };
+
+  const resizeDrawerWithKey = (event) => {
+    const widths = {
+      ArrowLeft: visibleDrawerWidth + DRAWER_RESIZE_STEP,
+      ArrowRight: visibleDrawerWidth - DRAWER_RESIZE_STEP,
+      Home: DEFAULT_DRAWER_WIDTH,
+      End: maxDrawerWidth,
+    };
+    if (closing || !Object.hasOwn(widths, event.key)) return;
+    event.preventDefault();
+    setBar(null);
+    setDrawerWidth(clamp(widths[event.key], DEFAULT_DRAWER_WIDTH, maxDrawerWidth));
+  };
+
+  useEffect(() => {
+    if (!open) return undefined;
     const onKey = (e) => {
       if (e.key !== 'Escape') return;
       if (bar) { setBar(null); document.querySelector(`[data-msg="${bar.id}"]`)?.focus({ preventScroll: true }); return; }
@@ -411,7 +393,7 @@ export default function AgentDrawer() {
     const h = f.scrollHeight, max = 120;
     f.style.height = `${Math.min(h, max)}px`;
     f.style.overflowY = h > max ? 'auto' : 'hidden';
-  }, [input, open]);
+  }, [input, open, visibleDrawerWidth, viewportWidth]);
   const fieldOrigin = () => {
     const f = fieldRef.current, r = f.getBoundingClientRect(), cs = getComputedStyle(f);
     return { x: r.left + parseFloat(cs.paddingLeft), y: r.top + parseFloat(cs.paddingTop) - f.scrollTop };
@@ -457,15 +439,16 @@ export default function AgentDrawer() {
     let answer;
     try {
       const [data] = await Promise.all([request, wait(650)]);
+      if (g !== gen.current) return;
       setContext(data.context || {});
       answer = {
-        text: data.answer, steps: data.thinking?.steps, durationMs: data.thinking?.durationMs, stepsOpen: (data.thinking?.steps?.length || 0) > 0,
+        text: data.answer,
         table: data.table, evidence: data.evidence, actionCard: data.actionCard, query: question, followUps: data.followUps,
       };
       fetchLearningStats();
     } catch (err) {
       await wait(0);
-      answer = { text: err.message || 'I ran into a problem with that request. Please try again.', followUps: ['How do I create a quotation?', 'Which renewals are at high risk?'] };
+      answer = { text: err.message || 'I ran into a problem with that request. Please try again.' };
     }
     if (g !== gen.current) return;
     const below = !nearEnd();
@@ -572,7 +555,7 @@ export default function AgentDrawer() {
     all.forEach((x, i) => { x.tabIndex = i === all.length - 1 ? 0 : -1; });
   }, [messages, open]);
 
-  /* ── a new conversation: what came after the welcome leaves bottom-up, then the starter chips return ── */
+  /* ── a new conversation: what came after the welcome leaves bottom-up ── */
   const restart = async () => {
     gen.current++;
     setBar(null);
@@ -585,7 +568,7 @@ export default function AgentDrawer() {
     flipBefore.current = new Map();
     stickToEnd.current = false;
     setMessages(welcome());
-    setChips(QUICK_PROMPTS);
+    setChips([]);
     setThinking(false); setBusy(false); setContext({}); setInput(''); setNewBelow(false);
     if (t) t.scrollTop = 0;
     say('New conversation.');
@@ -620,7 +603,24 @@ export default function AgentDrawer() {
       {open && <div className={`ask-scrim ${closing ? 'is-closing' : ''}`} onClick={hide} aria-hidden="true" />}
 
       {open && (
-        <section ref={winRef} className={`ask-window ${closing ? 'is-closing' : ''}`} role="dialog" aria-label="Remi renewal agent">
+        <section ref={winRef} className={`ask-window ${closing ? 'is-closing' : ''}`} role="dialog" aria-label="Remi renewal agent" style={{ '--ask-drawer-width': `${visibleDrawerWidth}px` }}>
+          <div
+            className="ask-resize"
+            role="separator"
+            tabIndex={0}
+            aria-label="Chat width"
+            aria-orientation="vertical"
+            aria-controls={chatBodyId}
+            aria-valuemin={DEFAULT_DRAWER_WIDTH}
+            aria-valuemax={maxDrawerWidth}
+            aria-valuenow={visibleDrawerWidth}
+            aria-valuetext={`${visibleDrawerWidth} pixels`}
+            title="Drag to resize chat"
+            onPointerDown={startDrawerResize}
+            onPointerMove={moveDrawerResize}
+            onLostPointerCapture={() => { resizeDrag.current = null; }}
+            onKeyDown={resizeDrawerWithKey}
+          />
           <header className="ask-head">
             <span className="ask-avatar" aria-hidden="true"><DotGlobe points={240} orbit={false} radius={.44} /><img className="ask-dock-logo ask-logo-light" src="/Marslab_RLogo_Alpha_BG.svg" alt="" /><img className="ask-dock-logo ask-logo-dark" src="/Marslab_RLogo_White.svg" alt="" /><i className="ask-online" /></span>
             <div className="ask-who">
@@ -632,37 +632,7 @@ export default function AgentDrawer() {
             <button type="button" className="ask-icon-btn" onClick={hide} aria-label="Close Remi"><X /></button>
           </header>
 
-          {!dismissProactive && proactiveAlerts.length > 0 && (() => {
-            const a = proactiveAlerts[0];
-            const d = Number(a.daysLeft);
-            const tone = d < 0 ? 'is-over' : d <= 7 ? 'is-soon' : '';
-            const due = d < 0 ? `Overdue ${Math.abs(d)}d` : d === 0 ? 'Due today' : d === 1 ? 'Due tomorrow' : `Due in ${d}d`;
-            const more = proactiveAlerts.length - 1;
-            return (
-              <div className={`ask-nudge ${tone}`} role="status">
-                <span className="ask-nudge-icon" aria-hidden="true"><Sparkles /></span>
-                <div className="ask-nudge-text">
-                  <p className="ask-nudge-title" title={`${a.clientName} (${a.uniqueId})`}>
-                    {a.clientName}<span className="ask-nudge-id">{a.uniqueId}</span>
-                  </p>
-                  <p className="ask-nudge-meta">
-                    <span className="ask-nudge-due">{due}</span>
-                    <span aria-hidden="true">·</span>
-                    <span>No quote yet</span>
-                    {more > 0 && <><span aria-hidden="true">·</span><span>+{more} more</span></>}
-                  </p>
-                </div>
-                <button type="button" className="ask-nudge-go" onClick={() => send(`build quote for ${a.uniqueId}`)}>
-                  Draft quote
-                </button>
-                <button type="button" className="ask-nudge-x" onClick={() => setDismissProactive(true)} aria-label="Dismiss alert" title="Dismiss">
-                  <X />
-                </button>
-              </div>
-            );
-          })()}
-
-          <div className="ask-body">
+          <div className="ask-body" id={chatBodyId}>
             <div ref={threadRef} className="ask-thread" onPointerOver={onThreadOver} onPointerOut={onThreadOut} onKeyDown={onThreadKey}
               onScroll={() => { if (nearEnd()) setNewBelow(false); if (bar && !winRef.current?.querySelector('.ask-rate:focus-within')) setBar(null); }}>
               <div className="ask-log" role="log" aria-label="Conversation" aria-busy={thinking}>
@@ -675,7 +645,6 @@ export default function AgentDrawer() {
                     last={messages[i + 1]?.role !== m.role && !(thinking && i === messages.length - 1 && m.role === 'assistant')}
                     layer={layerRef.current}
                     onLanded={landed}
-                    onToggleSteps={(id) => setMessages(prev => prev.map(x => (x.id === id ? { ...x, stepsOpen: !x.stepsOpen } : x)))}
                     onEvidence={(rid) => { hide(); navigate(`/renewals/${rid}`); }}
                     rate={m.role === 'assistant' && !!m.query}
                   />

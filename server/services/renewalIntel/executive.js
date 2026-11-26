@@ -13,7 +13,7 @@ export async function loadTargets() {
   return { ...DEFAULT_TARGETS, ...(rows[0]?.features?.kpiTargets || {}) };
 }
 
-export const DRIVER_LABEL = { engagement: 'No recent customer contact', history: 'Past renewals lapsed', quotation: 'Quotation not sent or not accepted', payment: 'Unpaid invoices', market: 'Service-level churn / high value', time: 'Renewal date close or passed' };
+export const DRIVER_LABEL = { engagement: 'No recent client contact', history: 'Past renewals lapsed', quotation: 'Quotation not sent or not accepted', payment: 'Unpaid invoices', market: 'Service-level churn / high value', time: 'Renewal date close or passed' };
 
 export function narrative(s) {
   const lines = [];

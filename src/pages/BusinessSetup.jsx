@@ -1,4 +1,6 @@
-import React, { useState, useCallback, useEffect } from 'react';
+import useResource from '../lib/useResource';
+import ResourceError from '../components/common/ResourceError';
+import React, { useState, useCallback } from 'react';
 import toast from 'react-hot-toast';
 import { Building2, Type, ListPlus, Layers, Workflow, ShieldCheck, Trash2, Plus, ArrowUp, ArrowDown, Check, Database, RefreshCw, Download, Upload } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -10,16 +12,13 @@ const inputCls = 'text-xs rounded-lg border border-slate-300 dark:border-white/1
 const TABS = [['industry', 'Industry', Building2], ['ownership', 'Data ownership', Database], ['sync', 'Sync health', RefreshCw], ['terms', 'Terminology', Type], ['fields', 'Attributes', ListPlus], ['types', 'Types & pricing', Layers], ['workflow', 'Workflow', Workflow], ['rules', 'Approvals & escalation', ShieldCheck]];
 
 export function useDomainApi() {
-  const { token, getValidToken } = useAuth();
-  const { refresh } = useDomain();
-  return useCallback(async (path, method = 'GET', body) => {
-    const t = (await getValidToken?.()) || token;
-    const r = await fetch(`/api/domain${path}`, { method, headers: { Authorization: `Bearer ${t}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const { authFetch } = useAuth();
+  return useCallback(async (path, method = 'GET', body, signal) => {
+    const r = await authFetch(`/api/domain${path}`, { method, signal, headers: { ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
     const d = await r.json().catch(() => null);
     if (!r.ok) throw new Error(d?.error || `Request failed (${r.status})`);
-    if (method !== 'GET') refresh();
     return d;
-  }, [token, getValidToken, refresh]);
+  }, [authFetch]);
 }
 
 const Row = ({ children, onDelete, dim }) => <li className={`flex flex-wrap items-center gap-2 text-xs rounded-lg border border-slate-200 dark:border-white/10 px-3 py-2 ${dim ? 'opacity-50' : ''}`}>{children}{onDelete && <button onClick={onDelete} className="ml-auto text-slate-400 hover:text-rose-500"><Trash2 className="w-3.5 h-3.5" /></button>}</li>;
@@ -27,10 +26,11 @@ const Chip = ({ children }) => <span className="px-1.5 py-0.5 rounded bg-slate-1
 
 export default function BusinessSetup() {
   const api = useDomainApi();
-  const { config, refresh } = useDomain();
+  const { config, error, refresh } = useDomain();
   const [tab, setTab] = useState(() => new URLSearchParams(window.location.search).get('tab') || 'industry');
-  const [templates, setTemplates] = useState(null);
-  useEffect(() => { api('/templates').then(setTemplates).catch(() => {}); }, [api]);
+  const getTemplates = useCallback((signal) => api('/templates', 'GET', undefined, signal), [api]);
+  const { data: templates, error: templatesError, reload: retryTemplates } = useResource(getTemplates, 0, tab === 'industry');
+  if (error) return <ResourceError error={error} onRetry={refresh} />;
   if (!config) return <p className="text-sm text-slate-500 p-6">Loading…</p>;
   const run = async (fn, ok) => { try { await fn(); if (ok) toast.success(ok); await refresh(); } catch (e) { toast.error(e.message); } };
   return (
@@ -39,7 +39,7 @@ export default function BusinessSetup() {
       <div className="flex flex-wrap gap-1 border-b border-slate-200 dark:border-white/10">
         {TABS.map(([k, l, Icon]) => <button key={k} onClick={() => setTab(k)} className={`px-3 py-2 text-sm font-semibold flex items-center gap-1.5 border-b-2 -mb-px ${tab === k ? 'border-brand-500 text-brand-600 dark:text-brand-300' : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'}`}><Icon className="w-4 h-4" />{l}</button>)}
       </div>
-      {tab === 'industry' && <IndustryTab api={api} config={config} templates={templates} run={run} />}
+      {tab === 'industry' && (templatesError ? <ResourceError error={templatesError} onRetry={retryTemplates} /> : <IndustryTab api={api} config={config} templates={templates} run={run} />)}
       {tab === 'ownership' && <OwnershipTab />}
       {tab === 'sync' && <SyncTab />}
       {tab === 'terms' && <TermsTab api={api} config={config} run={run} />}
@@ -75,7 +75,7 @@ function IndustryTab({ api, config, templates, run }) {
 
 function TermsTab({ api, config, run }) {
   const [t, setT] = useState(config.terminology);
-  const keys = [['client', 'A customer is called'], ['clients', '…plural'], ['renewal', 'A renewal is called'], ['renewals', '…plural'], ['service', 'A service is called'], ['services', '…plural'], ['owner', 'The responsible person is'], ['value', 'The value is'], ['vendor', 'The supplier is']];
+  const keys = [['client', 'A client is called'], ['clients', '…plural'], ['renewal', 'A renewal is called'], ['renewals', '…plural'], ['service', 'A service is called'], ['services', '…plural'], ['owner', 'The responsible person is'], ['value', 'The value is'], ['vendor', 'The supplier is']];
   return (
     <div className="card p-6 space-y-4">
       <p className="text-xs text-slate-500">Change the words RMT uses in menus, headings and forms.</p>
@@ -150,14 +150,13 @@ function RulesTab({ api, config, run }) {
 }
 
 function useSyncApi() {
-  const { token, getValidToken } = useAuth();
-  return useCallback(async (path, method = 'GET', body) => {
-    const t = (await getValidToken?.()) || token;
-    const r = await fetch(`/api/config/data-sync${path}`, { method, headers: { Authorization: `Bearer ${t}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const { authFetch } = useAuth();
+  return useCallback(async (path, method = 'GET', body, signal) => {
+    const r = await authFetch(`/api/config/data-sync${path}`, { method, signal, headers: { ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
     const d = await r.json().catch(() => null);
     if (!r.ok) throw new Error(d?.error || 'Request failed');
     return d;
-  }, [token, getValidToken]);
+  }, [authFetch]);
 }
 const OWNER_LABEL = { rmt: 'RMT', erp: 'ERP', crm: 'CRM', finance: 'Finance tool', contract: 'Contract repository', custom: 'Other system' };
 const DIR_LABEL = { none: 'No sync', inbound: 'Into RMT', outbound: 'Out of RMT', bidirectional: 'Both ways' };
@@ -165,11 +164,11 @@ const RULE_LABEL = { source_wins: 'Source wins', rmt_wins: 'RMT wins', last_writ
 
 function OwnershipTab() {
   const api = useSyncApi();
-  const [d, setD] = useState(null);
   const [test, setTest] = useState({ source: 'finance', unique_id: '', field: 'invoice_value', value: '' });
   const [res, setRes] = useState(null);
-  const load = useCallback(() => api('/').then(setD).catch(e => toast.error(e.message)), [api]);
-  useEffect(() => { load(); }, [load]);
+  const getData = useCallback((signal) => api('/', 'GET', undefined, signal), [api]);
+  const { data: d, error, reload: load } = useResource(getData);
+  if (error) return <ResourceError error={error} onRetry={load} />;
   if (!d) return <p className="text-xs text-slate-500">Loading…</p>;
   const save = async (el, patch) => { try { await api(`/${el}`, 'PUT', patch); await load(); } catch (e) { toast.error(e.message); } };
   const groups = [...new Set(d.elements.map(e => e.group))];
@@ -199,9 +198,16 @@ function OwnershipTab() {
 
 function SyncTab() {
   const api = useSyncApi();
-  const [st, setSt] = useState(null), [conf, setConf] = useState([]), [aud, setAud] = useState([]);
-  const load = useCallback(async () => { try { const [a, b, c] = await Promise.all([api('/status'), api('/conflicts'), api('/audit?limit=40')]); setSt(a); setConf(b); setAud(c); } catch (e) { toast.error(e.message); } }, [api]);
-  useEffect(() => { load(); }, [load]);
+  const getSync = useCallback(async (signal) => {
+    const [st, conf, aud] = await Promise.all(
+      ['/status', '/conflicts', '/audit?limit=40'].map(path => api(path, 'GET', undefined, signal))
+    );
+    if (!st) throw new Error('Could not load sync health.');
+    return { st, conf, aud };
+  }, [api]);
+  const { data, error, reload: load } = useResource(getSync);
+  const { st, conf, aud } = data || {};
+  if (error) return <ResourceError error={error} onRetry={load} />;
   if (!st) return <p className="text-xs text-slate-500">Loading…</p>;
   const tone = { healthy: 'text-emerald-600', stale: 'text-amber-600', degraded: 'text-amber-600', failing: 'text-rose-600' };
   const resolve = async (id, use) => { try { await api(`/conflicts/${id}/resolve`, 'POST', { use }); toast.success('Resolved.'); load(); } catch (e) { toast.error(e.message); } };

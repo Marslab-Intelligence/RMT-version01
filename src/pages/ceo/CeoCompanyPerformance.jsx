@@ -1,5 +1,6 @@
-import React, { useEffect, useState, useMemo } from 'react';
-import { useAuth } from '../../context/AuthContext';
+import useCeoResource from '../../lib/useCeoResource';
+import ResourceError from '../../components/common/ResourceError';
+import React, { useState, useMemo } from 'react';
 import { useCeo } from '../../context/CeoContext';
 import { formatCurrency } from '../../utils/formatters';
 import ExecutivePageHeader from '../../components/ceo/ExecutivePageHeader';
@@ -26,36 +27,20 @@ import {
 } from 'lucide-react';
 
 export default function CeoCompanyPerformance() {
-  const { token } = useAuth();
   const { selectedPeriod, openDrawer } = useCeo();
 
-  const [overview, setOverview] = useState(null);
-  const [departments, setDepartments] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [selectedDepartmentId, setSelectedDepartmentId] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState('revenue'); // 'revenue' | 'profit' | 'margin' | 'health'
 
-  useEffect(() => {
-    if (!token) return;
-    setLoading(true);
-    const headers = { Authorization: `Bearer ${token}` };
-    const periodParam = `?period=${encodeURIComponent(selectedPeriod)}`;
-
-    Promise.all([
-      fetch(`/api/ceo/overview${periodParam}`, { headers }),
-      fetch(`/api/ceo/departments${periodParam}`, { headers }),
-    ])
-      .then(async ([ovRes, deptRes]) => {
-        if (ovRes.ok) setOverview(await ovRes.json());
-        if (deptRes.ok) {
-          const d = await deptRes.json();
-          setDepartments(Array.isArray(d) ? d : (d.departments || []));
-        }
-      })
-      .catch((err) => console.error(err))
-      .finally(() => setLoading(false));
-  }, [token, selectedPeriod]);
+  const period = encodeURIComponent(selectedPeriod);
+  const overviewRequest = useCeoResource(`overview?period=${period}`);
+  const overview = overviewRequest.data;
+  const departmentDataRequest = useCeoResource(`departments?period=${period}`);
+  const departmentData = departmentDataRequest.data;
+  const loading = overviewRequest.loading || departmentDataRequest.loading;
+  const failedRequest = [overviewRequest, departmentDataRequest].find(request => request.error);
+  const departments = Array.isArray(departmentData) ? departmentData : departmentData?.departments || [];
 
   const kpis = overview?.kpis || {};
   const revenue = kpis.revenue?.value || 0;
@@ -136,6 +121,7 @@ export default function CeoCompanyPerformance() {
 
   return (
     <div className="space-y-6 animate-fade-in pb-16">
+      {failedRequest?.error && <ResourceError error={failedRequest.error} onRetry={failedRequest.reload} />}
       {/* Executive Page Header with Explicit Back Navigation & Breadcrumbs */}
       <ExecutivePageHeader
         title="Company Performance & Financial Architecture"

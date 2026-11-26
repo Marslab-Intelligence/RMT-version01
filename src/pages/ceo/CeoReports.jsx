@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
-import { useAuth } from '../../context/AuthContext';
+import useCeoResource from '../../lib/useCeoResource';
+import ResourceError from '../../components/common/ResourceError';
+import React from 'react';
 import { useCeo } from '../../context/CeoContext';
 import { formatCurrency } from '../../utils/formatters';
 import ExecutivePageHeader from '../../components/ceo/ExecutivePageHeader';
@@ -17,39 +18,20 @@ import {
 import toast from 'react-hot-toast';
 
 export default function CeoReports() {
-  const { token } = useAuth();
   const { selectedPeriod } = useCeo();
 
-  const [overview, setOverview] = useState(null);
-  const [departments, setDepartments] = useState([]);
-  const [vendors, setVendors] = useState([]);
-  const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    if (!token) return;
-    setLoading(true);
-    const headers = { Authorization: `Bearer ${token}` };
-    const periodParam = `?period=${encodeURIComponent(selectedPeriod)}`;
-
-    Promise.all([
-      fetch(`/api/ceo/overview${periodParam}`, { headers }),
-      fetch(`/api/ceo/departments${periodParam}`, { headers }),
-      fetch(`/api/ceo/vendors${periodParam}`, { headers }),
-    ])
-      .then(async ([ovRes, deptRes, vRes]) => {
-        if (ovRes.ok) setOverview(await ovRes.json());
-        if (deptRes.ok) {
-          const d = await deptRes.json();
-          setDepartments(Array.isArray(d) ? d : (d.departments || []));
-        }
-        if (vRes.ok) {
-          const vData = await vRes.json();
-          setVendors(vData.vendors || []);
-        }
-      })
-      .catch((err) => console.error(err))
-      .finally(() => setLoading(false));
-  }, [token, selectedPeriod]);
+  const period = encodeURIComponent(selectedPeriod);
+  const overviewRequest = useCeoResource(`overview?period=${period}`);
+  const overview = overviewRequest.data;
+  const departmentDataRequest = useCeoResource(`departments?period=${period}`);
+  const departmentData = departmentDataRequest.data;
+  const vendorDataRequest = useCeoResource(`vendors?period=${period}`);
+  const vendorData = vendorDataRequest.data;
+  const loading = overviewRequest.loading || departmentDataRequest.loading || vendorDataRequest.loading;
+  const failedRequest = [overviewRequest, departmentDataRequest, vendorDataRequest].find(request => request.error);
+  const departments = Array.isArray(departmentData) ? departmentData : departmentData?.departments || [];
+  const vendors = vendorData?.vendors || [];
 
   const handleExportExecutiveSummary = () => {
     const lines = [
@@ -94,6 +76,7 @@ export default function CeoReports() {
 
   return (
     <div className="space-y-6 animate-fade-in pb-12">
+      {failedRequest?.error && <ResourceError error={failedRequest.error} onRetry={failedRequest.reload} />}
       {/* Executive Page Header with Explicit Back Navigation, Breadcrumbs & Report Actions */}
       <ExecutivePageHeader
         title="Executive Reports & Audit Statements"

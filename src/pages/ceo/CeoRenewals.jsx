@@ -1,5 +1,6 @@
-import React, { Suspense, lazy, useEffect, useState } from 'react';
-import { useAuth } from '../../context/AuthContext';
+import useCeoResource from '../../lib/useCeoResource';
+import ResourceError from '../../components/common/ResourceError';
+import React, { Suspense, lazy } from 'react';
 import { useCeo } from '../../context/CeoContext';
 import { formatCurrency } from '../../utils/formatters';
 import ExecutiveKpiCard from '../../components/ceo/ExecutiveKpiCard';
@@ -22,23 +23,14 @@ import ViewState from '../../components/common/ViewState';
 const RenewalsList = lazy(() => import('../RenewalsList'));
 
 export default function CeoRenewals() {
-  const { token } = useAuth();
   const { selectedPeriod, openDrawer } = useCeo();
 
-  const [pipeline, setPipeline] = useState(null);
-  const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    if (!token) return;
-    setLoading(true);
-    fetch(`/api/ceo/renewals-command?period=${encodeURIComponent(selectedPeriod)}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((resData) => setPipeline(resData))
-      .catch((err) => console.error(err))
-      .finally(() => setLoading(false));
-  }, [token, selectedPeriod]);
+  const period = encodeURIComponent(selectedPeriod);
+  const pipelineRequest = useCeoResource(`renewals-command?period=${period}`);
+  const pipeline = pipelineRequest.data;
+  const loading = pipelineRequest.loading;
+  const failedRequest = pipelineRequest;
 
   const horizons = pipeline?.horizons || pipeline?.timeline || {};
   const atRisk = pipeline?.atRiskRenewals || pipeline?.atRisk || [];
@@ -46,6 +38,7 @@ export default function CeoRenewals() {
 
   return (
     <div className="space-y-6 animate-fade-in pb-12">
+      {failedRequest?.error && <ResourceError error={failedRequest.error} onRetry={failedRequest.reload} />}
       {/* Executive Page Header with Explicit Back Navigation & Breadcrumbs */}
       <ExecutivePageHeader
         title="Renewal Command Center & Expiration Runway"

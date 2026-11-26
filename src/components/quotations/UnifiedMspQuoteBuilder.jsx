@@ -1777,10 +1777,10 @@ export default function UnifiedMspQuoteBuilder({
             <div className="lg:col-span-7 space-y-4">
               <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-surface-800/90 border border-surface-200 dark:border-surface-700/80 shadow-xs space-y-4">
                 
-                {/* Customer Notes */}
+                {/* Client Notes */}
                 <div>
                   <label className="block text-[11px] font-bold text-surface-700 dark:text-surface-300 mb-1">
-                    Customer Notes
+                    Client Notes
                   </label>
                   <textarea
                     rows={3}

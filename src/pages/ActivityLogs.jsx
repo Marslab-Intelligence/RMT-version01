@@ -1,3 +1,4 @@
+import useResource from '../lib/useResource';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -116,13 +117,10 @@ function categorizeAction(log) {
 }
 
 export default function ActivityLogs() {
-  const { token, user: currentUser } = useAuth();
+  const { authFetch, user: currentUser } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const [logs, setLogs] = useState([]);
-  const [usersList, setUsersList] = useState([]);
-  const [loading, setLoading] = useState(true);
 
   // Filters
   const [searchQuery, setSearchQuery] = useState(searchParams.get('q') || '');
@@ -135,40 +133,19 @@ export default function ActivityLogs() {
   const [activeLogDetail, setActiveLogDetail] = useState(null);
   const [showAnalyticsDrawer, setShowAnalyticsDrawer] = useState(false);
 
-  // Fetch Activity Logs & Users Roster in parallel
-  const fetchData = useCallback(async () => {
-    if (!token) return;
-    setLoading(true);
-    try {
-      const [logsRes, usersRes] = await Promise.all([
-        fetch('/api/dashboard/activity-logs?limit=400', {
-          headers: { Authorization: `Bearer ${token}` }
-        }),
-        fetch('/api/auth/demo/users').catch(() => ({ ok: false }))
-      ]);
-
-      if (logsRes.ok) {
-        const logsData = await logsRes.json();
-        setLogs(Array.isArray(logsData) ? logsData : []);
-      } else {
-        toast.error('Failed to load activity logs');
-      }
-
-      if (usersRes && usersRes.ok) {
-        const uData = await usersRes.json();
-        setUsersList(Array.isArray(uData) ? uData : []);
-      }
-    } catch (err) {
-      console.error('Activity logs load error:', err);
-      toast.error('Network error loading audit logs');
-    } finally {
-      setLoading(false);
-    }
-  }, [token]);
-
-  useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+  const loadLogs = useCallback(async (signal) => {
+    const response = await authFetch('/api/dashboard/activity-logs?limit=400', { signal });
+    if (!response.ok) throw new Error('Could not load activity logs.');
+    return response.json();
+  }, [authFetch]);
+  const loadUsers = useCallback(async (signal) => {
+    const response = await fetch('/api/auth/demo/users', { signal });
+    return response.ok ? response.json() : [];
+  }, []);
+  const { data: activity, loading, error, reload: fetchData } = useResource(loadLogs);
+  const { data: users } = useResource(loadUsers);
+  const logs = Array.isArray(activity) ? activity : [];
+  const usersList = Array.isArray(users) ? users : [];
 
   // Extract list of unique departments from users and logs
   const departments = useMemo(() => {
@@ -762,6 +739,8 @@ export default function ActivityLogs() {
             <div className="glass rounded-2xl">
               <ViewState kind="loading" title="Loading system audit trail…" description="" />
             </div>
+          ) : error ? (
+            <ViewState kind="error" title={error} actionText="Retry" onAction={fetchData} />
           ) : filteredLogs.length === 0 ? (
             <div className="glass p-12 rounded-2xl">
               <EmptyState

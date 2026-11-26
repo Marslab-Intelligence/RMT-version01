@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
-import { useAuth } from '../../context/AuthContext';
+import useCeoResource from '../../lib/useCeoResource';
+import ResourceError from '../../components/common/ResourceError';
+import React, { useState } from 'react';
 import { useCeo } from '../../context/CeoContext';
 import { formatCurrency } from '../../utils/formatters';
 import ExecutivePageHeader from '../../components/ceo/ExecutivePageHeader';
@@ -30,36 +31,19 @@ import {
 } from 'recharts';
 
 export default function CeoServices() {
-  const { token } = useAuth();
   const { selectedPeriod, openDrawer } = useCeo();
 
-  const [serviceData, setServiceData] = useState(null);
-  const [productData, setProductData] = useState(null);
-  const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [showSearch, setShowSearch] = useState(false);
   const [activeTab, setActiveTab] = useState('all'); // 'all', 'services', 'products'
 
-  useEffect(() => {
-    if (!token) return;
-    setLoading(true);
-
-    const fetchServices = fetch(`/api/ceo/services?period=${encodeURIComponent(selectedPeriod)}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    }).then((res) => (res.ok ? res.json() : null));
-
-    const fetchProducts = fetch(`/api/ceo/products?period=${encodeURIComponent(selectedPeriod)}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    }).then((res) => (res.ok ? res.json() : null));
-
-    Promise.all([fetchServices, fetchProducts])
-      .then(([svcRes, prodRes]) => {
-        setServiceData(svcRes);
-        setProductData(prodRes);
-      })
-      .catch((err) => console.error(err))
-      .finally(() => setLoading(false));
-  }, [token, selectedPeriod]);
+  const period = encodeURIComponent(selectedPeriod);
+  const serviceDataRequest = useCeoResource(`services?period=${period}`);
+  const serviceData = serviceDataRequest.data;
+  const productDataRequest = useCeoResource(`products?period=${period}`);
+  const productData = productDataRequest.data;
+  const loading = serviceDataRequest.loading || productDataRequest.loading;
+  const failedRequest = [serviceDataRequest, productDataRequest].find(request => request.error);
 
   // Service data
   const services = serviceData?.services || [];
@@ -143,6 +127,7 @@ export default function CeoServices() {
 
   return (
     <div className="space-y-6 animate-fade-in pb-12">
+      {failedRequest?.error && <ResourceError error={failedRequest.error} onRetry={failedRequest.reload} />}
       {/* Executive Page Header */}
       <ExecutivePageHeader
         title="Products & Services Portfolio"

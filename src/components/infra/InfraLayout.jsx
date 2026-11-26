@@ -5,6 +5,7 @@ import ChatGptSidebar from '../common/ChatGptSidebar';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import InfraNotificationDrawer from './InfraNotificationDrawer';
+import useVisiblePoll from '../../lib/useVisiblePoll';
 import InfraMailboxDrawer from './InfraMailboxDrawer';
 
 /**
@@ -22,7 +23,7 @@ const NAV_SECTIONS = [
 ];
 
 export default function InfraLayout({ children }) {
-  const { user, logout, token } = useAuth();
+  const { user, logout, token, authFetch } = useAuth();
   const { isDarkMode, toggleTheme } = useTheme();
   const navigate = useNavigate();
   const [isSidebarPinned, setIsSidebarPinned] = useState(() => localStorage.getItem('sidebar_pinned') === 'true');
@@ -40,26 +41,19 @@ export default function InfraLayout({ children }) {
   const [mailboxMessage, setMailboxMessage] = useState('');
 
   // Fetch quick unread counts
-  const fetchCounts = useCallback(async () => {
-    if (!token) return;
+  const fetchCounts = useCallback(async (signal) => {
     try {
-      const res = await fetch('/api/infra/notifications', {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const res = await authFetch('/api/infra/notifications', { signal });
       const data = await res.json();
-      if (res.ok) {
+      if (res.ok && !signal.aborted) {
         setUnreadNotifCount(data.unreadCount || 0);
       }
     } catch {
       // quiet fallback
     }
-  }, [token]);
+  }, [authFetch]);
 
-  useEffect(() => {
-    fetchCounts();
-    const interval = setInterval(fetchCounts, 60000);
-    return () => clearInterval(interval);
-  }, [fetchCounts]);
+  useVisiblePoll(fetchCounts, 60000, Boolean(token));
 
   // Listen for global event to open mailbox directly with client context
   useEffect(() => {

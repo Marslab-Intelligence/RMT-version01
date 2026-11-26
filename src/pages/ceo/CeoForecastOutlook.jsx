@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
-import { useAuth } from '../../context/AuthContext';
+import useCeoResource from '../../lib/useCeoResource';
+import ResourceError from '../../components/common/ResourceError';
+import React, { useState } from 'react';
 import { useCeo } from '../../context/CeoContext';
 import { formatCurrency } from '../../utils/formatters';
 import CompanyOutlookSection from '../../components/ceo/CompanyOutlookSection';
@@ -27,37 +28,14 @@ import {
 } from 'recharts';
 
 export default function CeoForecastOutlook() {
-  const { token, getValidToken } = useAuth();
   const { selectedPeriod } = useCeo();
 
-  const [forecast, setForecast] = useState(null);
-  const [loading, setLoading] = useState(true);
   const [isRegistryOpen, setIsRegistryOpen] = useState(false);
 
-  useEffect(() => {
-    let active = true;
-    const loadForecast = async () => {
-      setLoading(true);
-      try {
-        const authToken = token || (getValidToken ? await getValidToken() : null);
-        if (!authToken) return;
-        const res = await fetch('/api/ceo/intelligence/forecast', {
-          headers: { Authorization: `Bearer ${authToken}` },
-        });
-        if (res.ok && active) {
-          const data = await res.json();
-          setForecast(data);
-        }
-      } catch (err) {
-        if (active) console.error('Failed to load forecast:', err);
-      } finally {
-        if (active) setLoading(false);
-      }
-    };
-
-    loadForecast();
-    return () => { active = false; };
-  }, [token, selectedPeriod, getValidToken]);
+  const forecastRequest = useCeoResource('intelligence/forecast');
+  const forecast = forecastRequest.data;
+  const loading = forecastRequest.loading;
+  const failedRequest = forecastRequest;
 
   const history = forecast?.historicalBaseline || [];
   const baseForecast = forecast?.scenarios?.baseCase;
@@ -96,6 +74,7 @@ export default function CeoForecastOutlook() {
 
   return (
     <div className="space-y-6 animate-fade-in pb-12">
+      {failedRequest?.error && <ResourceError error={failedRequest.error} onRetry={failedRequest.reload} />}
       {/* Executive Page Header with Explicit Back Navigation & Breadcrumbs */}
       <ExecutivePageHeader
         title="Forecast & Corporate Outlook Command"

@@ -1,5 +1,7 @@
+import useResource from '../../lib/useResource';
+import ResourceError from '../common/ResourceError';
 import { createPortal } from 'react-dom';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import { Landmark, Plus, RefreshCw, Plug, Trash2, Pencil, X, CheckCircle2, AlertTriangle, Link2, Loader2, ArrowUpRight, ArrowDownLeft, Power, BookOpen } from 'lucide-react';
 import AppSelect from '../AppSelect';
@@ -176,32 +178,28 @@ function IntegrationModal({ meta, existing, onClose, onSaved, call }) {
 }
 
 export default function FinanceIntegrationsTab({ token, onOpenManual }) {
-  const [meta, setMeta] = useState(null);
-  const [items, setItems] = useState([]);
-  const [summary, setSummary] = useState(null);
-  const [invoices, setInvoices] = useState([]);
-  const [logs, setLogs] = useState([]);
   const [filter, setFilter] = useState('all');
   const [modal, setModal] = useState(null);   // null | 'new' | integration
   const [busy, setBusy] = useState({});
-  const [loading, setLoading] = useState(true);
 
-  const call = useCallback(async (path, { method = 'GET', body } = {}) => {
-    const res = await fetch(`/api/finance${path}`, { method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: body ? JSON.stringify(body) : undefined });
+  const call = useCallback(async (path, { method = 'GET', body, signal } = {}) => {
+    const res = await fetch(`/api/finance${path}`, { method, signal, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: body ? JSON.stringify(body) : undefined });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || 'Request failed.');
     return data;
   }, [token]);
 
-  const reload = useCallback(async (f = filter) => {
-    try {
-      const [i, s, inv, l] = await Promise.all([call('/integrations'), call('/summary'), call(`/invoices${f !== 'all' ? `?filter=${f}` : ''}`), call('/logs')]);
-      setItems(i); setSummary(s); setInvoices(inv); setLogs(l);
-    } catch (e) { toast.error(e.message); } finally { setLoading(false); }
+  const getMeta = useCallback((signal) => call('/providers', { signal }), [call]);
+  const { data: meta, error: metaError, reload: retryMeta } = useResource(getMeta);
+  const getData = useCallback(async (signal) => {
+    const [items, summary, invoices, logs] = await Promise.all([
+      call('/integrations', { signal }), call('/summary', { signal }),
+      call(`/invoices${filter !== 'all' ? `?filter=${filter}` : ''}`, { signal }), call('/logs', { signal }),
+    ]);
+    return { items, summary, invoices, logs };
   }, [call, filter]);
-
-  useEffect(() => { call('/providers').then(setMeta).catch((e) => toast.error(e.message)); }, [call]);
-  useEffect(() => { reload(filter); }, [filter]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { data, loading, error, reload } = useResource(getData);
+  const { items = [], summary, invoices = [], logs = [] } = data ?? {};
 
   const run = async (id, kind, fn) => {
     setBusy((b) => ({ ...b, [id + kind]: true }));
@@ -233,7 +231,8 @@ export default function FinanceIntegrationsTab({ token, onOpenManual }) {
   };
   const link = (inv) => { setLinking(inv); setLinkQn(''); };
 
-  if (!meta || loading) return <div className="py-16 flex justify-center"><Loader2 className="w-6 h-6 animate-spin text-brand-500" /></div>;
+  if (metaError || error) return <ResourceError error={metaError || error} onRetry={metaError ? retryMeta : reload} />;
+  if (!meta || (loading && !data)) return <div className="py-16 flex justify-center"><Loader2 className="w-6 h-6 animate-spin text-brand-500" /></div>;
 
   const kpi = [
     ['Invoiced', inr(summary?.invoiced), 'text-slate-900 dark:text-surface-100'],

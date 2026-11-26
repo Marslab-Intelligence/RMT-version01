@@ -8,35 +8,49 @@ import PageHeader from '../components/common/PageHeader';
 import AppSelect from '../components/AppSelect';
 
 const inputCls = 'text-xs rounded-lg border border-slate-300 dark:border-white/15 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-brand-400';
-const GROUPS = [['customer', 'Customer & account details', 'Names, emails, phones, addresses'], ['contract', 'Contract details', 'Renewal dates, values, products, quantities'], ['commercial', 'Quotes & costs', 'Quotation numbers, purchase and sales costs'], ['finance', 'Invoices & payments', 'Invoice numbers, amounts, payment status'], ['workflow', 'Renewal workflow & follow-ups', 'Stages, follow-up history']];
+const GROUPS = [['customer', 'Client & account details', 'Names, emails, phones, addresses'], ['contract', 'Contract details', 'Renewal dates, values, products, quantities'], ['commercial', 'Quotes & costs', 'Quotation numbers, purchase and sales costs'], ['finance', 'Invoices & payments', 'Invoice numbers, amounts, payment status'], ['workflow', 'Renewal workflow & follow-ups', 'Stages, follow-up history']];
 const OWNERS = [['rmt', 'RMT'], ['erp', 'Our ERP'], ['crm', 'Our CRM'], ['finance', 'Finance / accounting tool'], ['contract', 'Contract repository']];
 
 export default function Onboarding() {
-  const { token, getValidToken } = useAuth();
+  const { authFetch } = useAuth();
   const { refresh } = useDomain();
   const nav = useNavigate();
   const [st, setSt] = useState(null);
   const [d, setD] = useState(null);
   const [view, setView] = useState(1);
   const [busy, setBusy] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [attempt, setAttempt] = useState(0);
 
-  const api = useCallback(async (path, method = 'GET', body) => {
-    const t = (await getValidToken?.()) || token;
-    const r = await fetch(`/api/onboarding${path}`, { method, headers: { Authorization: `Bearer ${t}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const api = useCallback(async (path, method = 'GET', body, signal) => {
+    const r = await authFetch(`/api/onboarding${path}`, { method, signal, headers: body ? { 'Content-Type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined });
     const j = await r.json().catch(() => null);
-    if (!r.ok) throw new Error(j?.error || 'Request failed');
+    if (!r.ok || j === null) throw new Error(j?.error || 'Could not load your setup.');
     return j;
-  }, [token, getValidToken]);
+  }, [authFetch]);
 
   useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    setLoadError('');
     (async () => {
       try {
-        const cur = await api('/current');
-        const s = cur.session && cur.session.status === 'active' ? cur.session : (cur.session?.status === 'completed' ? cur.session : await api('/start', 'POST'));
-        setSt(s); setD(s.data); setView(s.status === 'completed' ? 7 : s.step);
-      } catch (e) { toast.error(e.message); }
+        const current = await api('/current', 'GET', undefined, signal);
+        signal.throwIfAborted();
+        const session = ['active', 'completed'].includes(current.session?.status)
+          ? current.session
+          : await api('/start', 'POST', undefined, signal);
+        if (signal.aborted) return;
+        if (!session?.data) throw new Error('Could not load your setup.');
+        setSt(session);
+        setD(session.data);
+        setView(session.status === 'completed' ? 7 : session.step);
+      } catch (error) {
+        if (!signal.aborted) setLoadError(error.message);
+      }
     })();
-  }, [api]);
+    return () => controller.abort();
+  }, [api, attempt]);
 
   const save = async (step, extra = {}) => {
     setBusy(true);
@@ -49,6 +63,12 @@ export default function Onboarding() {
     catch (e) { toast.error(e.message); } finally { setBusy(false); }
   };
 
+  if (loadError) return (
+    <div className="card p-6 space-y-3" role="alert">
+      <p className="text-sm text-rose-600">{loadError}</p>
+      <button type="button" className="btn-secondary" onClick={() => setAttempt(x => x + 1)}>Retry</button>
+    </div>
+  );
   if (!st || !d) return <div className="p-8 text-sm text-slate-500 flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Loading your setup…</div>;
   const tpl = st.templates[d.industry];
   const set = (patch) => setD(x => ({ ...x, ...patch }));
