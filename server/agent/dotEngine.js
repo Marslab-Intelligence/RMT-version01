@@ -6,6 +6,8 @@ import db from '../db.js';
 import { runWithTenantContext } from '../context/tenantContext.js';
 import { plan, GOALS } from './cognitive/planner.js';
 import { TOOLS, detectEmailScenario, buildEmailDraft } from './tools/registry.js';
+import { buildScopeClause } from '../utils/scope.js';
+import { canViewCostAndMargin } from '../auth/permissions.js';
 
 const HEARTBEAT_MINUTES = 15;
 
@@ -49,13 +51,27 @@ export async function createDot(tenantId, userId, title, goalText) {
   return { dot, understood: parsed.understood };
 }
 
-export async function setDotStatus(tenantId, dotId, userId, status, reason) {
+export async function listUserDots(tenantId, userId, limit = 20) {
+  const { rows } = await db.query(`SELECT id, title, status, authority_level, blocked_reason, last_heartbeat_at,
+      next_wake_at, created_at
+    FROM agent_dots WHERE tenant_id = $1 AND created_by = $2
+    ORDER BY created_at DESC, id DESC LIMIT $3`, [tenantId, userId, limit]);
+  return rows;
+}
+
+export async function setDotStatus(tenantId, dotId, userId, status, reason, expectedStatus = null) {
   if (!['active', 'paused', 'cancelled'].includes(status)) throw Object.assign(new Error('Invalid status.'), { status: 400 });
-  const { rows: [dot] } = await db.query('SELECT * FROM agent_dots WHERE id = $1 AND tenant_id = $2', [dotId, tenantId]);
-  if (!dot) throw Object.assign(new Error('Dot not found.'), { status: 404 });
-  const { rows: [updated] } = await db.query('UPDATE agent_dots SET status = $2::text, blocked_reason = $3, updated_at = NOW(), next_wake_at = CASE WHEN $2::text = \'active\' THEN NOW() ELSE next_wake_at END WHERE id = $1 RETURNING *',
-    [dotId, status, status === 'paused' ? (reason || null) : null]);
-  return updated;
+  const { rows: [updated] } = await db.query(`UPDATE agent_dots
+    SET status = $4::text, blocked_reason = $5, updated_at = NOW(),
+      next_wake_at = CASE WHEN $4::text = 'active' THEN NOW() ELSE next_wake_at END
+    WHERE tenant_id = $1 AND id = $2 AND created_by = $3 AND ($6::text IS NULL OR status = $6)
+    RETURNING *`, [tenantId, dotId, userId, status, status === 'paused' ? (reason || null) : null, expectedStatus]);
+  if (updated) return updated;
+  if (expectedStatus) {
+    const found = await db.query('SELECT 1 FROM agent_dots WHERE tenant_id = $1 AND id = $2 AND created_by = $3', [tenantId, dotId, userId]);
+    if (found.rowCount) throw Object.assign(new Error('Task status changed. Refresh the list and try again.'), { status: 409 });
+  }
+  throw Object.assign(new Error('Dot not found.'), { status: 404 });
 }
 
 async function queueStep(dot, toolName, args, explanation) {
@@ -65,7 +81,9 @@ async function queueStep(dot, toolName, args, explanation) {
   const dup = await db.query(`SELECT 1 FROM agent_dot_steps WHERE dot_id = $1 AND tool = $2 AND (status = 'pending' OR (status IN ('done','approved','rejected') AND requested_at > NOW() - INTERVAL '7 days')) AND args = $3::jsonb`, [dot.id, toolName, JSON.stringify(args)]);
   if (dup.rowCount) return null; // never queue the same proposed step twice (or re-propose one that was just approved or rejected, which would otherwise repeat every heartbeat)
   const { rows: [count] } = await db.query('SELECT COALESCE(MAX(step_index),0)::int + 1 AS n FROM agent_dot_steps WHERE dot_id = $1', [dot.id]);
-  const { rows: [step] } = await db.query(`INSERT INTO agent_dot_steps (tenant_id, dot_id, step_index, tool, args, risk, explanation) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+  const { rows: [step] } = await db.query(`INSERT INTO agent_dot_steps (tenant_id, dot_id, step_index, tool, args, risk, explanation)
+    SELECT tenant_id, id, $3, $4, $5, $6, $7
+    FROM agent_dots WHERE tenant_id = $1 AND id = $2 AND status = 'active' RETURNING *`,
     [dot.tenant_id, dot.id, count.n, toolName, JSON.stringify(args), tool.risk, explanation]);
   return step;
 }
@@ -74,10 +92,24 @@ async function queueStep(dot, toolName, args, explanation) {
  * read-only+reversible steps. External/destructive tools are ALWAYS proposed, never auto-run, regardless of
  * authority_level (§0.5 / v3 §0.5) — the dot cannot grant itself permission to send or delete. */
 async function tickDot(dot) {
+  const { rows: [owner] } = await db.query(`SELECT u.id, u.role, u.email, u.full_name AS "fullName",
+      u.department_id AS "departmentId", u.tenant_id AS "tenantId", t.user_visibility, t.allow_user_view_cost
+    FROM users u JOIN tenants t ON t.id = u.tenant_id
+    WHERE u.tenant_id = $1 AND u.id = $2 AND u.is_active`, [dot.tenant_id, dot.created_by]);
+  if (!owner || !['super_admin', 'dept_admin', 'user'].includes(owner.role)) {
+    await db.query(`UPDATE agent_dots SET status = 'blocked', blocked_reason = $2, updated_at = NOW()
+      WHERE id = $1 AND status = 'active'`, [dot.id, 'The task owner no longer has monitoring access.']);
+    return 0;
+  }
+
+  const { user_visibility, allow_user_view_cost, ...user } = owner;
+  const tenant = { user_visibility, allow_user_view_cost };
+  const ctx = { user, tenant };
+  const canReadFinance = canViewCostAndMargin(user, tenant);
   const scope = dot.monitoring_scope || {};
   const notices = [];
-  if (scope.watch === 'overdue_payments' || scope.watch === 'both') {
-    const res = await TOOLS.list_overdue_payments.run({ minValue: dot.standards.minOverdueValue || 0 }, { user: { id: dot.created_by, role: 'super_admin', tenantId: dot.tenant_id }, tenant: null });
+  if (canReadFinance && (scope.watch === 'overdue_payments' || scope.watch === 'both')) {
+    const res = await TOOLS.list_overdue_payments.run({ minValue: dot.standards.minOverdueValue || 0 }, ctx);
     for (const r of res.rows.slice(0, 10)) {
       const step = await queueStep(dot, 'add_note', { renewalId: r.id, note: `Dot "${dot.title}": overdue payment of ${r.outstanding} crossed the watch threshold.` },
         `Overdue payment ${r.outstanding} on ${r.client_name} is above the ₹${Number(dot.standards.minOverdueValue || 0).toLocaleString('en-IN')} threshold you set.`);
@@ -85,7 +117,10 @@ async function tickDot(dot) {
     }
   }
   if (scope.watch === 'renewal_rate' || scope.watch === 'both') {
-    const sc = await db.query(`SELECT COUNT(*) FILTER (WHERE renewal_confirmation = 'renewed')::int AS won, COUNT(*) FILTER (WHERE renewal_confirmation IN ('lost','cancelled'))::int AS lost FROM renewals WHERE is_deleted = false AND renewal_date <= CURRENT_DATE`);
+    const { clause, params } = buildScopeClause(user, 1, 'r', tenant);
+    const sc = await db.query(`SELECT COUNT(*) FILTER (WHERE r.renewal_confirmation = 'renewed')::int AS won,
+        COUNT(*) FILTER (WHERE r.renewal_confirmation IN ('lost','cancelled'))::int AS lost
+      FROM renewals r WHERE r.is_deleted = false AND r.renewal_date <= CURRENT_DATE${clause}`, params);
     const { won, lost } = sc.rows[0];
     const rate = won + lost > 0 ? (won / (won + lost)) * 100 : 100;
     if (rate < (dot.standards.minPct || 0)) {
@@ -95,6 +130,7 @@ async function tickDot(dot) {
   }
   if (scope.outreach) {
     const windowDays = dot.standards.outreachWindowDays || 14;
+    const { clause, params } = buildScopeClause(user, 3, 'r', tenant);
     // Renewals that genuinely need a human touchpoint right now: an overdue invoice, a renewal date
     // closing in fast with nothing confirmed, or one that just lapsed in the last 30 days — the same
     // three "real" scenarios detectEmailScenario() recognizes (standard/thank-you aren't urgent
@@ -104,15 +140,15 @@ async function tickDot(dot) {
       WHERE r.is_deleted = false
         AND r.renewal_confirmation NOT IN ('renewed','lost','cancelled','service_discontinued')
         AND (
-          (r.invoice_status = 'Sent' AND COALESCE(r.payment_status,'No') <> 'Yes')
+          ($2::boolean AND r.invoice_status = 'Sent' AND COALESCE(r.payment_status,'No') <> 'Yes')
           OR r.renewal_date BETWEEN CURRENT_DATE AND CURRENT_DATE + ($1 || ' days')::interval
           OR (r.renewal_date < CURRENT_DATE AND r.renewal_date >= CURRENT_DATE - INTERVAL '30 days')
-        )
+        )${clause}
       ORDER BY r.renewal_date ASC NULLS LAST
       LIMIT 8
-    `, [windowDays]);
+    `, [windowDays, canReadFinance, ...params]);
     for (const r of rows) {
-      const scenario = detectEmailScenario(r);
+      const scenario = detectEmailScenario(canReadFinance ? r : { ...r, invoice_status: null });
       const step = await queueStep(dot, 'draft_client_email', { renewalId: r.id, scenario },
         `"${dot.title}": ${r.client_name}'s renewal (${r.unique_id}) needs outreach — ${scenario.replace(/_/g, ' ')}. Drafted for your review; nothing is sent until you approve it.`);
       if (step) {
@@ -127,7 +163,11 @@ async function tickDot(dot) {
       }
     }
   }
-  await db.query('UPDATE agent_dots SET last_heartbeat_at = NOW(), next_wake_at = NOW() + ($2 || \' minutes\')::interval WHERE id = $1', [dot.id, HEARTBEAT_MINUTES]);
+  const blockedReason = !canReadFinance && ['overdue_payments', 'both'].includes(scope.watch)
+    ? 'Invoice monitoring requires access to invoice figures.'
+    : null;
+  await db.query(`UPDATE agent_dots SET last_heartbeat_at = NOW(), next_wake_at = NOW() + ($2 || ' minutes')::interval,
+    blocked_reason = $3 WHERE id = $1 AND status = 'active'`, [dot.id, HEARTBEAT_MINUTES, blockedReason]);
   return notices.length;
 }
 

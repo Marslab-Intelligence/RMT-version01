@@ -1,12 +1,10 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { 
   Send, 
   Sparkles, 
   Link2, 
   BrainCircuit, 
-  ChevronDown, 
-  ChevronUp, 
   ThumbsUp, 
   ThumbsDown,
   Database,
@@ -32,6 +30,7 @@ import {
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useAuth } from '../context/AuthContext';
+import { useRemiChat } from '../context/RemiChatContext';
 import PageHeader from '../components/common/PageHeader';
 import ActionCard from '../components/common/ActionCard';
 import NotificationBell from '../components/common/NotificationBell';
@@ -105,169 +104,38 @@ function FormattedText({ text, className = '' }) {
 }
 
 export default function Ask() {
-  const { token, getValidToken, user } = useAuth();
+  const { user } = useAuth();
   const nav = useNavigate();
-  
-  // Chat History / Sessions Management (like ChatGPT)
-  const [sessions, setSessions] = useState(() => {
-    try {
-      const saved = localStorage.getItem('rmt_ask_chat_sessions');
-      return saved ? JSON.parse(saved) : [];
-    } catch (_) { return []; }
-  });
-
-  const [activeSessionId, setActiveSessionId] = useState(() => {
-    try {
-      return localStorage.getItem('rmt_ask_active_session_id') || `session-${Date.now()}`;
-    } catch (_) { return `session-${Date.now()}`; }
-  });
-
-  const [msgs, setMsgs] = useState(() => {
-    try {
-      const savedSessions = localStorage.getItem('rmt_ask_chat_sessions');
-      const activeId = localStorage.getItem('rmt_ask_active_session_id');
-      if (savedSessions && activeId) {
-        const parsed = JSON.parse(savedSessions);
-        const cur = parsed.find(s => s.id === activeId);
-        if (cur && Array.isArray(cur.messages)) return cur.messages;
-      }
-    } catch (_) {}
-    return [];
-  });
-
+  const {
+    sessions, activeSessionId, messages: msgs, busy, startChat, selectChat, deleteChat,
+    sendQuestion, rateMessage, profile,
+  } = useRemiChat();
   const [showHistory, setShowHistory] = useState(true);
   const [q, setQ] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [ctx, setCtx] = useState({});
-  const [expandedThinking, setExpandedThinking] = useState({});
-  const [feedbackState, setFeedbackState] = useState({});
-
   const end = useRef(null);
   const inputRef = useRef(null);
-
-  // Sync current conversation into sessions storage
-  useEffect(() => {
-    try {
-      localStorage.setItem('rmt_ask_active_session_id', activeSessionId);
-      if (msgs.length === 0) return;
-
-      setSessions(prev => {
-        const firstUserMsg = msgs.find(m => m.role === 'user')?.text || 'New Conversation';
-        const title = firstUserMsg.length > 42 ? `${firstUserMsg.slice(0, 42)}…` : firstUserMsg;
-        const existingIdx = prev.findIndex(s => s.id === activeSessionId);
-        
-        let updated;
-        if (existingIdx >= 0) {
-          updated = [...prev];
-          updated[existingIdx] = {
-            ...updated[existingIdx],
-            title: updated[existingIdx].title || title,
-            lastUpdated: Date.now(),
-            messages: msgs,
-            context: ctx
-          };
-        } else {
-          updated = [
-            {
-              id: activeSessionId,
-              title,
-              createdAt: Date.now(),
-              lastUpdated: Date.now(),
-              messages: msgs,
-              context: ctx
-            },
-            ...prev
-          ];
-        }
-        localStorage.setItem('rmt_ask_chat_sessions', JSON.stringify(updated.slice(0, 30)));
-        return updated;
-      });
-    } catch (_) {}
-  }, [msgs, activeSessionId, ctx]);
 
   useEffect(() => {
     end.current?.scrollIntoView({ behavior: 'smooth' });
   }, [msgs, busy]);
 
-  // Start a fresh ChatGPT-style conversation
   const handleNewChat = () => {
-    const newId = `session-${Date.now()}`;
-    setActiveSessionId(newId);
-    setMsgs([]);
-    setCtx({});
-    setExpandedThinking({});
-    setFeedbackState({});
-    setTimeout(() => inputRef.current?.focus(), 50);
-  };
-
-  // Switch to an existing past conversation
-  const handleSelectSession = (session) => {
-    setActiveSessionId(session.id);
-    setMsgs(session.messages || []);
-    setCtx(session.context || {});
-    setExpandedThinking({});
-  };
-
-  // Delete a saved conversation
-  const handleDeleteSession = (e, sessionId) => {
-    e.stopPropagation();
-    const updated = sessions.filter(s => s.id !== sessionId);
-    setSessions(updated);
-    try {
-      localStorage.setItem('rmt_ask_chat_sessions', JSON.stringify(updated));
-    } catch (_) {}
-    if (activeSessionId === sessionId) {
-      handleNewChat();
-    }
-  };
-
-  const send = useCallback(async (text) => {
-    const question = (text ?? q).trim();
-    if (!question || busy) return;
+    startChat();
     setQ('');
-    const userMsgId = `user-${Date.now()}`;
-    const botMsgId = `bot-${Date.now()}`;
-    setMsgs((m) => [...m, { id: userMsgId, role: 'user', text: question }]);
-    setBusy(true);
-
-    try {
-      const t = (await getValidToken?.()) || token;
-      const r = await fetch('/api/assistant/ask', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${t}` },
-        body: JSON.stringify({ question, context: ctx })
-      });
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.error || 'Could not answer that.');
-
-      setCtx(d.context || {});
-      setMsgs((m) => [...m, { id: botMsgId, role: 'bot', query: question, ...d }]);
-      if (d.thinking?.steps?.length > 0) {
-        setExpandedThinking((prev) => ({ ...prev, [botMsgId]: true }));
-      }
-    } catch (e) {
-      setMsgs((m) => [...m, { id: botMsgId, role: 'bot', answer: e.message, followUps: [] }]);
-    } finally {
-      setBusy(false);
-      setTimeout(() => inputRef.current?.focus(), 50);
-    }
-  }, [q, busy, ctx, token, getValidToken]);
-
-  const handleFeedback = async (msgId, query, isPositive) => {
-    if (!query || feedbackState[msgId]) return;
-    setFeedbackState((prev) => ({ ...prev, [msgId]: isPositive ? 'up' : 'down' }));
-    try {
-      const t = (await getValidToken?.()) || token;
-      await fetch('/api/assistant/feedback', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${t}` },
-        body: JSON.stringify({ question: query, isPositive })
-      });
-    } catch (_) {}
+    inputRef.current?.focus();
   };
 
-  const toggleThinking = (msgId) => {
-    setExpandedThinking((prev) => ({ ...prev, [msgId]: !prev[msgId] }));
+  const handleDeleteSession = (event, sessionId) => {
+    event.stopPropagation();
+    deleteChat(sessionId);
+  };
+
+  const send = async (text) => {
+    const request = sendQuestion(text ?? q);
+    if (!request) return;
+    setQ('');
+    await request.completion;
+    inputRef.current?.focus();
   };
 
   const canOpen = user?.role !== 'ceo';
@@ -281,7 +149,7 @@ export default function Ask() {
             <SparklesAnimated animateOnHover size={16} />
           </div>
           <div className="flex items-center gap-2">
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white leading-tight">Remi Autonomous Renewal Agent</h2>
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white leading-tight">{profile.displayName}</h2>
             <span className="glass-pill-success">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
               Active
@@ -290,7 +158,10 @@ export default function Ask() {
         </div>
 
         {/* Global Controls */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" disabled={busy} className="glass-tile px-3 py-1.5 text-xs font-semibold disabled:opacity-50" onClick={() => send('Run a portfolio briefing')}>
+            Run portfolio briefing
+          </button>
           <button
             type="button"
             onClick={() => setShowHistory((v) => !v)}
@@ -315,7 +186,6 @@ export default function Ask() {
         </div>
       </div>
 
-      {/* Main 2-Column ChatGPT-Style Workspace */}
       <div className="flex-1 flex gap-3 min-h-0 relative">
         {/* Left Column: Chat History */}
         {showHistory && (
@@ -343,7 +213,7 @@ export default function Ask() {
                 sessions.map((s) => (
                   <div
                     key={s.id}
-                    onClick={() => handleSelectSession(s)}
+                    onClick={() => selectChat(s.id)}
                     className={`w-full text-left p-2.5 rounded-xl flex items-start gap-2 group transition-all cursor-pointer ${
                       s.id === activeSessionId ? 'glass-tile-primary' : 'hover:bg-black/5 dark:hover:bg-white/5'
                     }`}
@@ -385,7 +255,7 @@ export default function Ask() {
                     How can I assist your renewals and contracts today?
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1 max-w-md mx-auto leading-relaxed">
-                    Ask anything in natural language. Remi can draft quotations, move cancelled contracts to trash, audit portfolio risk, or guide you step-by-step.
+                    Ask anything in natural language. {profile.displayName} can draft quotations, move cancelled contracts to trash, audit portfolio risk, or guide you step-by-step.
                   </p>
                 </div>
 
@@ -399,7 +269,7 @@ export default function Ask() {
                     value={q}
                     onChange={(e) => setQ(e.target.value)}
                     maxLength={500}
-                    placeholder="Ask Remi a question (e.g. Draft quote for Galaxy Computers)..."
+                    placeholder={`Ask ${profile.displayName} a question…`}
                     className="w-full bg-transparent text-sm text-slate-800 dark:text-surface-100 placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none px-3 py-3"
                   />
                   <div className="flex items-center justify-between px-1.5 pb-1 pt-1.5 border-t border-[var(--glass-border)]">
@@ -461,43 +331,13 @@ export default function Ask() {
                   <div className="w-7 h-7 mt-0.5 shrink-0 rounded-lg bg-gradient-to-br from-brand-500 via-indigo-600 to-purple-600 text-white flex items-center justify-center shadow-md shadow-brand-500/30" aria-hidden="true"><SparklesAnimated animateOnHover size={14} /></div>
                   <div className="space-y-2 min-w-0 max-w-[92%]">
                     <div className="glass-tile rounded-bl-xs px-4 py-3.5 text-sm text-slate-800 dark:text-surface-100 leading-relaxed">
-                      
-                      {/* Formatted Markdown Assistant Answer */}
-                      <FormattedText text={m.answer} />
-
-                      {/* Expandable Autonomous Reasoning Breakdown */}
-                      {m.thinking?.steps && m.thinking.steps.length > 0 && (
-                        <div className="mt-3 pt-2.5 border-t border-slate-200 dark:border-surface-700">
-                          <button
-                            type="button"
-                            onClick={() => toggleThinking(m.id || i)}
-                            className="flex items-center justify-between w-full text-xs font-bold text-brand-700 dark:text-brand-300 hover:opacity-85 cursor-pointer"
-                          >
-                            <span className="flex items-center gap-1.5">
-                              <BrainCircuit className="w-3.5 h-3.5 text-brand-500" />
-                              {m.thinking.model ? `${m.thinking.model} Reasoning` : 'Autonomous Reasoning'} ({m.thinking.durationMs}ms)
-                            </span>
-                            {expandedThinking[m.id || i] ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                          </button>
-
-                          {expandedThinking[m.id || i] && (
-                            <div className="mt-2 space-y-1.5 pl-3 border-l-2 border-brand-400 text-xs text-slate-600 dark:text-surface-300 animate-in fade-in duration-150">
-                              {m.thinking.steps.map((st, sIdx) => (
-                                <div key={sIdx} className="flex items-start gap-1.5">
-                                  <span className="text-brand-500 font-bold shrink-0">{sIdx + 1}.</span>
-                                  <span>{st}</span>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      )}
+                      <FormattedText text={m.text} />
                     </div>
 
                     {/* Interactive Autonomous Action Card */}
                     {m.actionCard && (
                       <div>
-                        <ActionCard card={m.actionCard} />
+                        <ActionCard message={m} />
                       </div>
                     )}
 
@@ -576,9 +416,9 @@ export default function Ask() {
                         <span>Helpful?</span>
                         <button
                           type="button"
-                          onClick={() => handleFeedback(m.id || i, m.query, true)}
+                          onClick={() => rateMessage(m.id, 'up')}
                           className={`p-1 rounded-md hover:bg-slate-100 dark:hover:bg-surface-800 transition-colors cursor-pointer ${
-                            feedbackState[m.id || i] === 'up' ? 'text-emerald-600 font-bold bg-emerald-50 dark:bg-emerald-950/40' : ''
+                            m.reaction === 'up' ? 'text-emerald-600 font-bold bg-emerald-50 dark:bg-emerald-950/40' : ''
                           }`}
                           title="Accurate & helpful"
                         >
@@ -586,15 +426,15 @@ export default function Ask() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleFeedback(m.id || i, m.query, false)}
+                          onClick={() => rateMessage(m.id, 'down')}
                           className={`p-1 rounded-md hover:bg-slate-100 dark:hover:bg-surface-800 transition-colors cursor-pointer ${
-                            feedbackState[m.id || i] === 'down' ? 'text-rose-600 font-bold bg-rose-50 dark:bg-rose-950/40' : ''
+                            m.reaction === 'down' ? 'text-rose-600 font-bold bg-rose-50 dark:bg-rose-950/40' : ''
                           }`}
                           title="Needs improvement"
                         >
                           <ThumbsDown className="w-3.5 h-3.5" />
                         </button>
-                        {feedbackState[m.id || i] && (
+                        {m.reaction && (
                           <span className="text-brand-600 dark:text-brand-400 font-semibold text-[11px]">
                             Recorded for self-learning
                           </span>

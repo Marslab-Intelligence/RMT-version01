@@ -10,10 +10,11 @@
 import express from 'express';
 import crypto from 'crypto';
 import db from '../db.js';
-import { authenticateToken } from '../middleware/auth.js';
+import { authenticateToken, requireRole } from '../middleware/auth.js';
 import { hashPassword, verifyPassword } from '../utils/passwordPolicy.js';
 import { sendEmail } from '../services/emailService.js';
 import { logAudit } from '../utils/auditLogger.js';
+import { getRemiProfile, saveRemiProfile, validateRemiProfile } from '../services/remiProfile.js';
 
 const router = express.Router();
 router.use(authenticateToken);
@@ -30,6 +31,34 @@ async function notifyMaster(req, user, subject, body) {
   await raisePlatformAlert({ tenantId: tid(req), user, subject, description: body, priority: 'high', category: 'security', ip: req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || null });
 }
 const mail = (to, subject, html) => sendEmail({ to, subject, html }).catch((e) => console.error('[account mail]', e.message));
+
+const remiRole = requireRole('super_admin', 'dept_admin', 'user', 'ceo');
+
+router.get('/remi-profile', remiRole, async (req, res) => {
+  if (!req.user.tenantId) return bad(res, 403, 'Tenant access is required.');
+  try {
+    res.json(await getRemiProfile(req.user));
+  } catch (error) {
+    console.error('[remi profile] read failed', error.message);
+    bad(res, 500, 'Could not load your Remi settings.');
+  }
+});
+
+router.put('/remi-profile', remiRole, async (req, res) => {
+  if (!req.user.tenantId) return bad(res, 403, 'Tenant access is required.');
+  let profile;
+  try {
+    profile = validateRemiProfile(req.body);
+  } catch (error) {
+    return bad(res, 400, error.message);
+  }
+  try {
+    res.json(await saveRemiProfile(req.user, profile));
+  } catch (error) {
+    console.error('[remi profile] save failed', error.message);
+    bad(res, 500, 'Could not save your Remi settings.');
+  }
+});
 
 router.post('/email/request', async (req, res) => {
   try {

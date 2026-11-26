@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useId
 import { useNavigate } from 'react-router-dom';
 import { X, ArrowRight, ArrowUp, ArrowDown, Database, ThumbsUp, ThumbsDown, SquarePen, Link2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useRemiChat } from '../context/RemiChatContext';
 import ActionCard from './common/ActionCard';
 import DotGlobe from './assistant/DotGlobe';
 
@@ -29,9 +30,7 @@ const reduced = () => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').
 const wait = (ms) => new Promise(r => setTimeout(r, ms));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const smooth = (p) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2);
-const now = () => new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-let seq = 0;
-const nextId = (p) => `${p}-${Date.now()}-${++seq}`;
+const formatTime = (timestamp, timeZone) => new Date(timestamp).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: timeZone || undefined });
 
 /* A spring as a curve: linear() for CSS / Web Animations, and a lookup for what moves from JS (the flights). */
 function springCurve(k, c) {
@@ -143,7 +142,7 @@ function FormattedText({ text }) {
 }
 
 /* One message row. Fresh answers grow from their corner (CSS); a fresh message of yours flies up from the field. */
-function Row({ m, first, last, layer, onLanded, onEvidence, rate }) {
+function Row({ m, first, last, layer, onLanded, onEvidence, rate, agentName }) {
   const ref = useRef(null);
   const mine = m.role === 'user';
   useLayoutEffect(() => {
@@ -177,20 +176,21 @@ function Row({ m, first, last, layer, onLanded, onEvidence, rate }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const hasCard = !mine && (m.table?.rows?.length || m.evidence?.length || m.actionCard);
+  const showAction = m.actionCard && !m.actionDismissed;
+  const hasCard = !mine && (m.table?.rows?.length || m.evidence?.length || showAction);
   return (
     <div ref={ref} className={`ask-row ${first ? 'is-first' : ''} ${last ? 'is-last' : ''} ${m.fresh && !mine ? 'is-fresh' : ''} ${m.reaction ? 'is-rated' : ''}`} data-from={mine ? 'you' : 'bot'} data-flip={m.id}>
-      {!mine && <p className="ask-name" aria-hidden="true">Remi</p>}
+      {!mine && <p className="ask-name" aria-hidden="true">{agentName}</p>}
       {!mine && <span className="ask-av" aria-hidden="true"><SupportIcon /></span>}
-      <div className="ask-msg" tabIndex={-1} data-msg={m.id} data-rate={rate ? '' : undefined} aria-label={`${mine ? 'You' : 'Remi'}: ${m.text}`}>
+      <div className={`ask-msg${hasCard ? ' has-card' : ''}`} tabIndex={-1} data-msg={m.id} data-rate={rate ? '' : undefined} aria-label={`${mine ? 'You' : agentName}: ${m.text}`}>
         <div className="ask-block ask-bubble" style={{ '--b': 0 }}><span className="ask-text"><FormattedText text={m.text} /></span>
           {m.reaction && <span className="ask-pill" aria-hidden="true">{m.reaction === 'up' ? <ThumbsUp /> : <ThumbsDown />}</span>}
         </div>
         {hasCard && (
           <div className="ask-block ask-card" style={{ '--b': 1 }}>
-            {m.actionCard && (
+            {showAction && (
               <div className="ask-card-part">
-                <ActionCard card={m.actionCard} />
+                <ActionCard message={m} />
               </div>
             )}
             {m.table?.rows?.length > 0 && (
@@ -220,20 +220,15 @@ export default function AgentDrawer() {
   const { user, token, getValidToken } = useAuth();
   const navigate = useNavigate();
   const firstName = (user?.name || user?.fullName || '').split(' ')[0] || 'there';
-  const welcome = useCallback(() => ([
-    { id: 'welcome-1', role: 'assistant', time: now(), text: `Hi ${firstName}! How can I help?` },
-  ]), [firstName]);
+  const { messages, activeSessionId, busy, sendQuestion, startChat, rateMessage, profile } = useRemiChat();
+  const [welcomeTime] = useState(Date.now);
+  const [landedId, setLandedId] = useState(null);
 
   const [open, setOpen] = useState(false);
   const [closing, setClosing] = useState(false);
   const [drawerWidth, setDrawerWidth] = useState(DEFAULT_DRAWER_WIDTH);
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
-  const [messages, setMessages] = useState(welcome);
-  const [chips, setChips] = useState([]);
   const [input, setInput] = useState('');
-  const [thinking, setThinking] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [context, setContext] = useState({});
   const [learningStats, setLearningStats] = useState(null);
   const [newBelow, setNewBelow] = useState(false);
   const [bar, setBar] = useState(null);           // the rating bar: { id, x, y, above }
@@ -246,7 +241,16 @@ export default function AgentDrawer() {
   const visibleDrawerWidth = Math.min(drawerWidth, maxDrawerWidth);
   const layerRef = useRef(null);
   const flipBefore = useRef(null), stickToEnd = useRef(false);
-  const gen = useRef(0), flying = useRef(false);
+  const flying = useRef(false);
+  const localFlight = useRef(null);
+  const openedAt = useRef(0);
+  const previousThread = useRef(null);
+  const atEnd = useRef(true);
+  const activeChat = useRef(activeSessionId);
+  const chips = messages.at(-1)?.followUps || [];
+  const rows = messages.length ? messages : [
+    { id: 'welcome-1', role: 'assistant', createdAt: welcomeTime, text: `Hi ${firstName}! How can I help?` },
+  ];
   const barTimers = useRef({ open: 0, close: 0 });
   const say = (t) => { setAnnounce(''); setTimeout(() => setAnnounce(t), 30); };
 
@@ -262,11 +266,6 @@ export default function AgentDrawer() {
     root.setProperty('--ask-bounce', BOUNCE.easing);
     return () => layer.remove();
   }, []);
-
-  // the greeting uses your name, which may arrive after the first render: refresh it while only the welcome is shown
-  useEffect(() => {
-    setMessages(prev => (prev.every(m => m.id.startsWith('welcome')) ? welcome() : prev));
-  }, [welcome]);
 
   const fetchLearningStats = useCallback(async () => {
     try {
@@ -306,8 +305,29 @@ export default function AgentDrawer() {
     moves.forEach(([el, d]) => el.animate([{ transform: `translateY(${d.toFixed(1)}px)` }, { transform: 'none' }], { duration: SETTLE.duration, easing: SETTLE.easing }));
   });
 
+  useLayoutEffect(() => {
+    activeChat.current = activeSessionId;
+    if (!open) return;
+    const thread = threadRef.current;
+    const previous = previousThread.current;
+    previousThread.current = { activeSessionId, count: messages.length };
+    if (!previous || previous.activeSessionId !== activeSessionId || atEnd.current) {
+      thread.scrollTop = thread.scrollHeight;
+      setNewBelow(false);
+    } else if (messages.length > previous.count) {
+      setNewBelow(true);
+    }
+  }, [open, activeSessionId, messages]);
+
+  useEffect(() => {
+    setBar(null);
+    setNewBelow(false);
+    atEnd.current = true;
+  }, [activeSessionId]);
+
   /* ── open / close ── */
   const show = useCallback(() => {
+    openedAt.current = Date.now();
     setClosing(false);
     setOpen(true);
     requestAnimationFrame(() => {
@@ -326,7 +346,10 @@ export default function AgentDrawer() {
 
   useEffect(() => {
     const handleOpen = () => show();
-    const handleToggle = () => setOpen(prev => !prev);
+    const handleToggle = () => {
+      openedAt.current = Date.now();
+      setOpen(prev => !prev);
+    };
     window.addEventListener('open-ask-rmt', handleOpen);
     window.addEventListener('toggle-ask-rmt', handleToggle);
     window.openAskRMT = show;
@@ -400,67 +423,22 @@ export default function AgentDrawer() {
   };
   const hush = (ms) => { fieldBoxRef.current?.classList.add('is-hushed'); setTimeout(() => fieldBoxRef.current?.classList.remove('is-hushed'), ms); };
 
-  /* ── sending and the answer ──
-     Your bubble flies up from the field; after a beat it is marked read, the dots wave for at least 650 ms
-     (so a fast server doesn't flicker) and the answer grows in. */
   const send = async (raw, fromField = true) => {
     const question = String(raw ?? input).trim();
     if (!question || busy) return;
-    const g = gen.current;
     const origin = fromField && fieldRef.current && !reduced() ? fieldOrigin() : null;
+    capture(true);
+    const request = sendQuestion(question);
+    if (!request) return;
+    localFlight.current = { id: request.id, origin };
     setInput('');
     hush(260);
     if (sendRef.current && !reduced()) { sendRef.current.classList.remove('is-launch'); void sendRef.current.offsetWidth; sendRef.current.classList.add('is-launch'); }
     setBar(null);
-    const id = nextId('you');
-    capture(true);
-    setChips([]);
-    setMessages(prev => [...prev, { id, role: 'user', text: question, time: now(), status: 'sending', flyFrom: origin }]);
-    setBusy(true);
-
-    const request = (async () => {
-      const t = (await getValidToken?.()) || token;
-      const res = await fetch('/api/assistant/ask', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${t}` },
-        body: JSON.stringify({ question, context }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Could not process that question.');
-      return data;
-    })();
-
-    await wait(320);
-    if (g !== gen.current) return;
-    setMessages(prev => prev.map(x => (x.id === id ? { ...x, status: 'read' } : x)));
-    capture();
-    setThinking(true);
-
-    let answer;
-    try {
-      const [data] = await Promise.all([request, wait(650)]);
-      if (g !== gen.current) return;
-      setContext(data.context || {});
-      answer = {
-        text: data.answer,
-        table: data.table, evidence: data.evidence, actionCard: data.actionCard, query: question, followUps: data.followUps,
-      };
-      fetchLearningStats();
-    } catch (err) {
-      await wait(0);
-      answer = { text: err.message || 'I ran into a problem with that request. Please try again.' };
-    }
-    if (g !== gen.current) return;
-    const below = !nearEnd();
-    capture();
-    setThinking(false);
-    setMessages(prev => [...prev, { id: nextId('bot'), role: 'assistant', time: now(), fresh: true, ...answer }]);
-    setChips(answer.followUps || []);
-    setBusy(false);
-    if (below) setNewBelow(true);
-    say(`Remi: ${answer.text}`);
+    await request.completion;
+    if (winRef.current) fetchLearningStats();
   };
-  const landed = useCallback((id) => setMessages(prev => prev.map(x => (x.id === id && x.status === 'sending' ? { ...x, status: 'sent' } : x))), []);
+  const landed = useCallback((id) => setLandedId(id), []);
 
   /* Tapping a chip: it flies into the field (its outline fading on the way, its text landing exactly on the
      field's), waits a beat and is sent like anything you typed. */
@@ -468,6 +446,7 @@ export default function AgentDrawer() {
     if (busy || flying.current) return;
     if (reduced() || !layerRef.current) { send(text, false); return; }
     flying.current = true;
+    const sessionId = activeSessionId;
     const keyboard = btn.matches(':focus-visible');
     const r = btn.getBoundingClientRect(), rt = btn.querySelector('span').getBoundingClientRect();
     const ox = rt.left - r.left, oy = rt.top - r.top;
@@ -477,15 +456,20 @@ export default function AgentDrawer() {
       [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.86)' }], { duration: 220, delay: i * 35, easing: 'cubic-bezier(.5, 0, .75, 0)', fill: 'forwards' }));
     setInput('');
     fieldBoxRef.current?.classList.add('is-hushed');
-    await fly(g.el, [r.left, r.top], () => { const d = fieldOrigin(); return [d.x - ox, d.y - oy]; }, {
+    await fly(g.el, [r.left, r.top], () => { const d = fieldRef.current && fieldOrigin(); return d ? [d.x - ox, d.y - oy] : [r.left, r.top]; }, {
       dur: 400, arc: -30, step: (p) => { g.bg.style.opacity = (1 - smooth(clamp(p / 0.75, 0, 1))).toFixed(3); },
     });
-    setInput(text);
     g.el.remove();
+    if (!fieldRef.current || activeChat.current !== sessionId) {
+      btn.style.visibility = '';
+      flying.current = false;
+      return;
+    }
+    setInput(text);
     if (keyboard) fieldRef.current?.focus({ preventScroll: true });
     await wait(90);
     flying.current = false;
-    send(text, true);
+    if (fieldRef.current && activeChat.current === sessionId) send(text, true);
   };
 
   /* ── rating an answer ── */
@@ -508,17 +492,9 @@ export default function AgentDrawer() {
     const m = messages.find(x => x.id === id);
     setBar(null);
     if (!m?.query || m.reaction) return;
-    setMessages(prev => prev.map(x => (x.id === id ? { ...x, reaction: up ? 'up' : 'down' } : x)));
     say(up ? 'Marked helpful. Remi learns from this.' : 'Marked not helpful. Remi learns from this.');
-    try {
-      const t = (await getValidToken?.()) || token;
-      await fetch('/api/assistant/feedback', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${t}` },
-        body: JSON.stringify({ question: m.query, isPositive: up }),
-      });
-      fetchLearningStats();
-    } catch (_) { /* feedback is best-effort */ }
+    await rateMessage(id, up ? 'up' : 'down');
+    fetchLearningStats();
   };
   const onThreadOver = (e) => {
     if (e.pointerType !== 'mouse') return;
@@ -555,27 +531,14 @@ export default function AgentDrawer() {
     all.forEach((x, i) => { x.tabIndex = i === all.length - 1 ? 0 : -1; });
   }, [messages, open]);
 
-  /* ── a new conversation: what came after the welcome leaves bottom-up ── */
-  const restart = async () => {
-    gen.current++;
-    setBar(null);
-    const t = threadRef.current;
-    if (t && !reduced()) {
-      const going = Array.from(t.querySelectorAll('.ask-row, .ask-typing, .ask-chips')).filter(el => !el.dataset.flip?.startsWith('welcome')).reverse();
-      going.forEach((el, i) => el.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(14px) scale(.96)' }], { duration: 240, delay: Math.min(i, 7) * 40, easing: 'cubic-bezier(.5, 0, .75, 0)', fill: 'forwards' }));
-      await wait(250 + Math.min(Math.max(going.length - 1, 0), 7) * 40);
-    }
-    flipBefore.current = new Map();
-    stickToEnd.current = false;
-    setMessages(welcome());
-    setChips([]);
-    setThinking(false); setBusy(false); setContext({}); setInput(''); setNewBelow(false);
-    if (t) t.scrollTop = 0;
+  const restart = () => {
+    startChat();
+    setInput('');
     say('New conversation.');
   };
 
   if (!user) return null;
-  const lastRole = messages[messages.length - 1]?.role;
+  const lastRole = rows.at(-1)?.role;
 
   return (
     <>
@@ -589,9 +552,9 @@ export default function AgentDrawer() {
             show();
           }}
           className="ask-dock"
-          aria-label="Open Remi"
+          aria-label={`Open ${profile.displayName}`}
         >
-          <span className="ask-dock-label" aria-hidden="true">Remi</span>
+          <span className="ask-dock-label" aria-hidden="true">{profile.displayName}</span>
           <span className="ask-dock-orb">
             <DotGlobe points={340} radius={.3} />
             <img className="ask-dock-logo ask-logo-light" src="/Marslab_RLogo_Alpha_BG.svg" alt="" /><img className="ask-dock-logo ask-logo-dark" src="/Marslab_RLogo_White.svg" alt="" />
@@ -603,7 +566,7 @@ export default function AgentDrawer() {
       {open && <div className={`ask-scrim ${closing ? 'is-closing' : ''}`} onClick={hide} aria-hidden="true" />}
 
       {open && (
-        <section ref={winRef} className={`ask-window ${closing ? 'is-closing' : ''}`} role="dialog" aria-label="Remi renewal agent" style={{ '--ask-drawer-width': `${visibleDrawerWidth}px` }}>
+        <section ref={winRef} className={`ask-window ${closing ? 'is-closing' : ''}`} role="dialog" aria-label={`${profile.displayName} renewal agent`} style={{ '--ask-drawer-width': `${visibleDrawerWidth}px` }}>
           <div
             className="ask-resize"
             role="separator"
@@ -624,33 +587,43 @@ export default function AgentDrawer() {
           <header className="ask-head">
             <span className="ask-avatar" aria-hidden="true"><DotGlobe points={240} orbit={false} radius={.44} /><img className="ask-dock-logo ask-logo-light" src="/Marslab_RLogo_Alpha_BG.svg" alt="" /><img className="ask-dock-logo ask-logo-dark" src="/Marslab_RLogo_White.svg" alt="" /><i className="ask-online" /></span>
             <div className="ask-who">
-              <h2>Remi</h2>
-              {thinking && <p className="ask-sub"><Drum text="Thinking…" /></p>}
+              <h2>{profile.displayName}</h2>
+              {busy && <p className="ask-sub"><Drum text="Thinking…" /></p>}
             </div>
             <button type="button" className="ask-icon-btn" onClick={restart} aria-label="New conversation" title="New conversation"><SquarePen /></button>
             <button type="button" className="ask-icon-btn ask-full" onClick={() => { hide(); navigate('/ask'); }} title="Open full page">Full page<ArrowRight /></button>
-            <button type="button" className="ask-icon-btn" onClick={hide} aria-label="Close Remi"><X /></button>
+            <button type="button" className="ask-icon-btn" onClick={hide} aria-label={`Close ${profile.displayName}`}><X /></button>
           </header>
 
           <div className="ask-body" id={chatBodyId}>
             <div ref={threadRef} className="ask-thread" onPointerOver={onThreadOver} onPointerOut={onThreadOut} onKeyDown={onThreadKey}
-              onScroll={() => { if (nearEnd()) setNewBelow(false); if (bar && !winRef.current?.querySelector('.ask-rate:focus-within')) setBar(null); }}>
-              <div className="ask-log" role="log" aria-label="Conversation" aria-busy={thinking}>
+              onScroll={() => { atEnd.current = nearEnd(); if (atEnd.current) setNewBelow(false); if (bar && !winRef.current?.querySelector('.ask-rate:focus-within')) setBar(null); }}>
+              <div className="ask-log" role="log" aria-label="Conversation" aria-busy={busy}>
                 <div className="ask-day" role="separator" data-flip="day"><span>Today</span></div>
-                {messages.map((m, i) => (
-                  <Row
-                    key={m.id}
-                    m={m}
-                    first={messages[i - 1]?.role !== m.role}
-                    last={messages[i + 1]?.role !== m.role && !(thinking && i === messages.length - 1 && m.role === 'assistant')}
-                    layer={layerRef.current}
-                    onLanded={landed}
-                    onEvidence={(rid) => { hide(); navigate(`/renewals/${rid}`); }}
-                    rate={m.role === 'assistant' && !!m.query}
-                  />
-                ))}
+                {rows.map((m, i) => {
+                  const local = localFlight.current?.id === m.id ? localFlight.current : null;
+                  return (
+                    <Row
+                      key={m.id}
+                      m={{
+                        ...m,
+                        time: formatTime(m.createdAt, profile.timeZone),
+                        status: local && busy ? (landedId === m.id ? 'sent' : 'sending') : 'read',
+                        flyFrom: busy ? local?.origin : null,
+                        fresh: m.createdAt >= openedAt.current,
+                      }}
+                      first={rows[i - 1]?.role !== m.role}
+                      last={rows[i + 1]?.role !== m.role && !(busy && i === rows.length - 1 && m.role === 'assistant')}
+                      agentName={profile.displayName}
+                      layer={layerRef.current}
+                      onLanded={landed}
+                      onEvidence={(rid) => { hide(); navigate(`/renewals/${rid}`); }}
+                      rate={m.role === 'assistant' && !!m.query}
+                    />
+                  );
+                })}
               </div>
-              {thinking && (
+              {busy && (
                 <div className={`ask-typing ${lastRole === 'assistant' ? 'is-joined' : ''}`} data-flip="typing" aria-hidden="true">
                   <span className="ask-av"><SupportIcon /></span>
                   <div className="ask-dots"><i /><i /><i /></div>
@@ -665,7 +638,7 @@ export default function AgentDrawer() {
               )}
             </div>
             <button type="button" className={`ask-below ${newBelow ? 'is-visible' : ''}`} tabIndex={newBelow ? 0 : -1}
-              onClick={() => { capture(true); setNewBelow(false); setMessages(prev => [...prev]); }}>
+              onClick={() => { threadRef.current.scrollTop = threadRef.current.scrollHeight; setNewBelow(false); }}>
               <ArrowDown />New message
             </button>
             {bar && (
@@ -699,8 +672,8 @@ export default function AgentDrawer() {
                   // Enter sends; Shift+Enter breaks the line (and nothing while composing an accent or ideogram)
                   if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); send(); }
                 }}
-                placeholder="Ask Remi anything…"
-                aria-label="Message to Remi"
+                placeholder={`Ask ${profile.displayName} anything…`}
+                aria-label={`Message to ${profile.displayName}`}
                 enterKeyHint="send"
                 maxLength={500}
               />

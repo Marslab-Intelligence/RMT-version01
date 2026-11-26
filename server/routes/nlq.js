@@ -4,6 +4,7 @@ import { authenticateToken, requireRole } from '../middleware/auth.js';
 import { ask, INTENTS, submitAssistantFeedback, getAssistantLearningStats, getProactiveRenewalAlerts, gatherGroundingSnapshot } from '../services/nlq/engine.js';
 import { autoBuildQuotation } from '../services/autoQuoteBuilder.js';
 import { generateBriefing, AGENT_NAME, checkNemotronHealth } from '../services/nemotronService.js';
+import { listUserDots, setDotStatus } from '../agent/dotEngine.js';
 
 const router = Router();
 
@@ -15,7 +16,8 @@ router.post('/ask', authenticateToken, requireRole('super_admin', 'dept_admin', 
     const ctx = req.body?.context && typeof req.body.context === 'object' ? { client: req.body.context.client && Number.isInteger(req.body.context.client.id) ? { id: req.body.context.client.id, name: String(req.body.context.client.name || '').slice(0, 120) } : undefined } : {};
     const r = await ask(question, req.user, req.tenant, ctx);
     await db.query(`INSERT INTO activity_logs (user_id, action, entity_type, entity_id, details, tenant_id) VALUES ($1,'nl_query','assistant',$2,$3,$4)`, [req.user.id, r.intent || 'none', `Asked: “${question.slice(0, 160)}” → ${r.intent || 'no match'}`, req.user.tenantId]).catch(() => {});
-    res.json(r);
+    const { thinking: _thinking, ...reply } = r;
+    res.json(reply);
   } catch (e) { console.error('[nlq ask]', e); res.status(500).json({ error: 'Could not answer that.' }); }
 });
 
@@ -42,6 +44,33 @@ router.get('/learning', authenticateToken, async (req, res) => {
 });
 
 router.get('/capabilities', authenticateToken, (req, res) => res.json({ intents: INTENTS.map(i => i.key) }));
+
+router.get('/tasks', authenticateToken, requireRole('super_admin', 'dept_admin', 'user', 'ceo'), async (req, res) => {
+  if (!req.user.tenantId) return res.status(403).json({ error: 'Tenant access is required.' });
+  try {
+    res.json({ tasks: await listUserDots(req.user.tenantId, req.user.id, 50) });
+  } catch (error) {
+    console.error('[remi tasks] list failed', error.message);
+    res.status(500).json({ error: 'Could not load your tasks.' });
+  }
+});
+
+router.patch('/tasks/:id', authenticateToken, requireRole('super_admin', 'dept_admin', 'user'), async (req, res) => {
+  const { id } = req.params;
+  const { status } = req.body || {};
+  if (!req.user.tenantId) return res.status(403).json({ error: 'Tenant access is required.' });
+  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) || !['active', 'paused'].includes(status)) {
+    return res.status(400).json({ error: 'Choose a valid task and status.' });
+  }
+  try {
+    await setDotStatus(req.user.tenantId, id, req.user.id, status, null, status === 'active' ? 'paused' : 'active');
+    res.sendStatus(204);
+  } catch (error) {
+    if (error.status === 404 || error.status === 409) return res.status(error.status).json({ error: error.message });
+    console.error('[remi tasks] update failed', error.message);
+    res.status(500).json({ error: 'Could not update the task.' });
+  }
+});
 
 // AI model health — mirrors /api/agent/health so the UI can query either path.
 router.get('/health', authenticateToken, async (req, res) => {

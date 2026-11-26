@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Trash2,
@@ -19,69 +19,53 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../../context/AuthContext';
+import { useRemiChat } from '../../context/RemiChatContext';
 
 const cleanLabel = (l) => String(l || '').replace(/^[^\p{L}\p{N}]+/u, '');
 
-export default function ActionCard({ card, onActionExecuted, onActionComplete }) {
+export default function ActionCard({ message, onActionExecuted, onActionComplete }) {
   const { token, getValidToken } = useAuth();
   const navigate = useNavigate();
-  const [loading, setLoading] = useState(false);
-  const [executed, setExecuted] = useState(null); // { success: true, message, quoteNumber, restorableId, uniqueId }
-  const [dismissed, setDismissed] = useState(false);
+  const { pendingActions, beginAction, dismissAction } = useRemiChat();
+  const { id, actionCard: card, actionResult: executed, actionDismissed } = message;
+  const loading = pendingActions.has(id);
 
-  if (dismissed || !card) return null;
+  if (actionDismissed || !card) return null;
 
-  const handleExecute = async (actionPayload, endpoint) => {
-    setLoading(true);
+  const execute = async (payload, endpoint, { restore = false } = {}) => {
+    const finish = beginAction(id, { restore });
+    if (!finish) return;
+    let result;
     try {
       const t = (await getValidToken?.()) || token;
       const res = await fetch(endpoint || '/api/assistant/execute-action', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${t}`
+          Authorization: `Bearer ${t}`,
         },
-        body: JSON.stringify(actionPayload)
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to execute action');
+      if (!res.ok) throw new Error(data.error || (restore ? 'Failed to restore renewal' : 'Failed to execute action'));
 
-      setExecuted(data);
-      toast.success(data.message || 'Action executed successfully.', { icon: '⚡' });
-      if (onActionExecuted) onActionExecuted(data);
-      if (onActionComplete) onActionComplete(data);
+      result = restore
+        ? { success: true, message: `Contract ${payload.uniqueId} has been restored to active renewals.` }
+        : data;
+      toast.success(data.message || result.message || 'Action executed successfully.', { icon: restore ? '🔄' : '⚡' });
+      onActionExecuted?.(data);
+      onActionComplete?.(data);
     } catch (err) {
-      toast.error(err.message || 'Action failed.');
+      toast.error(err.message || (restore ? 'Restore failed.' : 'Action failed.'));
     } finally {
-      setLoading(false);
+      finish(result);
     }
   };
 
-  const handleRestore = async (uniqueId, renewalId) => {
-    setLoading(true);
-    try {
-      const t = (await getValidToken?.()) || token;
-      const res = await fetch('/api/assistant/execute-action', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${t}`
-        },
-        body: JSON.stringify({ action: 'restore_renewal', uniqueId, renewalId })
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to restore renewal');
-
-      toast.success(data.message || 'Renewal restored successfully.', { icon: '🔄' });
-      setExecuted({ success: true, message: `Contract ${uniqueId} has been restored to active renewals.` });
-      if (onActionExecuted) onActionExecuted(data);
-      if (onActionComplete) onActionComplete(data);
-    } catch (err) {
-      toast.error(err.message || 'Restore failed.');
-    } finally {
-      setLoading(false);
-    }
-  };
+  const handleExecute = (payload, endpoint) => execute(payload, endpoint);
+  const handleRestore = (uniqueId, renewalId) => execute(
+    { action: 'restore_renewal', uniqueId, renewalId }, undefined, { restore: true },
+  );
 
   // State: Action already completed
   if (executed) {
@@ -219,7 +203,7 @@ export default function ActionCard({ card, onActionExecuted, onActionComplete })
           </button>
           <button
             type="button"
-            onClick={() => setDismissed(true)}
+            onClick={() => dismissAction(id)}
             className="py-2 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-surface-800 dark:hover:bg-surface-700 dark:text-zinc-300 border border-slate-300 dark:border-surface-600 text-xs font-bold transition cursor-pointer"
           >
             Cancel
@@ -293,7 +277,7 @@ export default function ActionCard({ card, onActionExecuted, onActionComplete })
           </button>
           <button
             type="button"
-            onClick={() => setDismissed(true)}
+            onClick={() => dismissAction(id)}
             className="py-2 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-surface-800 dark:hover:bg-surface-700 dark:text-zinc-300 border border-slate-300 dark:border-surface-600 text-xs font-bold transition cursor-pointer"
           >
             Dismiss
@@ -343,7 +327,7 @@ export default function ActionCard({ card, onActionExecuted, onActionComplete })
           </button>
           <button
             type="button"
-            onClick={() => setDismissed(true)}
+            onClick={() => dismissAction(id)}
             className="py-2 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-surface-800 dark:hover:bg-surface-700 dark:text-surface-300 border border-slate-300 dark:border-surface-600 text-xs font-bold transition cursor-pointer"
           >
             Dismiss

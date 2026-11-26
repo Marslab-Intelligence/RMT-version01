@@ -1,22 +1,15 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  ChevronDown, ChevronRight, ArrowUp, Square, Paperclip, ThumbsUp, ThumbsDown,
-  RotateCcw, Copy, Check, Link2, LayoutGrid,
+  ChevronRight, ArrowUp, Square, Paperclip, ThumbsUp, ThumbsDown,
+  RotateCcw, Copy, Check, Link2, LayoutGrid, Settings2,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { useRemiChat } from '../../context/RemiChatContext';
+import ActionCard from '../common/ActionCard';
+import { RemiSettingsPanel } from '../assistant/RemiWorkspacePanels';
 
-/*
- * Ask RMT — CEO chat home. A full-page, ChatGPT-style surface: a collapsed "Thought for Ns" line, a
- * tool-step line ("Searched N renewals · Done · 1.2s"), source chips and a follow-up suggestion chip —
- * all built from the real, single-shot /api/assistant/ask response (thinking steps, evidence, table,
- * followUps). No token streaming yet and no daily-briefing job: those are deferred until the chat
- * architecture decision (SSE + local model vs. deterministic-only) is made.
- */
-
-// Matches server/services/nemotronService.js's AGENT_NAME — used only as the pre-load default before
-// the briefing call (which returns the live value) resolves.
-const DEFAULT_AGENT_NAME = 'Remi';
+// The CEO chat uses the shared Remi conversation and displays each answer with its sources and follow-ups.
 
 const STARTER_PROMPTS = [
   'How is the company doing?',
@@ -26,38 +19,10 @@ const STARTER_PROMPTS = [
   'What renewals should I worry about?',
 ];
 
-const now = () => new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-let seq = 0;
-const nextId = (p) => `${p}-${Date.now()}-${++seq}`;
-const fmtSecs = (ms) => (!ms ? '' : ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)}s`);
-
 const iconBtn = 'p-1.5 rounded-lg text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800/60 hover:text-surface-700 dark:hover:text-white transition-colors cursor-pointer';
 const iconBtnActive = 'text-brand-600 dark:text-brand-400 bg-brand-50 dark:bg-brand-950/40';
 
-function ThoughtRow({ steps, durationMs }) {
-  const [open, setOpen] = useState(false);
-  if (!steps?.length) return null;
-  return (
-    <div>
-      <button
-        type="button"
-        className="flex items-center gap-1.5 text-[12px] font-medium text-surface-400 hover:text-surface-600 dark:hover:text-surface-300 cursor-pointer"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-      >
-        <ChevronDown className={`w-3.5 h-3.5 transition-transform ${open ? '' : '-rotate-90'}`} />
-        <span>Thought for {fmtSecs(durationMs) || 'a moment'}</span>
-      </button>
-      {open && (
-        <ol className="mt-1.5 ml-5 space-y-1 text-[11px] text-surface-400 list-disc">
-          {steps.map((s, i) => <li key={i}>{s}</li>)}
-        </ol>
-      )}
-    </div>
-  );
-}
-
-function ToolStepRow({ evidence, table, durationMs }) {
+function ToolStepRow({ evidence, table }) {
   const count = evidence?.length || table?.rows?.length || 0;
   if (!count) return null;
   const label = evidence?.length
@@ -68,7 +33,6 @@ function ToolStepRow({ evidence, table, durationMs }) {
       <ChevronRight className="w-3.5 h-3.5 shrink-0 text-surface-300 dark:text-surface-600" />
       <span className="text-surface-500 dark:text-surface-400">{label}</span>
       <span className="text-[10px] font-bold uppercase tracking-wide text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/30 px-1.5 py-0.5 rounded">Done</span>
-      {durationMs ? <span className="ml-auto font-mono text-surface-400">{fmtSecs(durationMs)}</span> : null}
     </div>
   );
 }
@@ -101,9 +65,10 @@ function AssistantMessage({ m, onFollowUp, onEvidence, onRate, onRegenerate, isL
   };
   return (
     <div className="space-y-2.5 max-w-[720px]">
-      <ThoughtRow steps={m.steps} durationMs={m.durationMs} />
-      <ToolStepRow evidence={m.evidence} table={m.table} durationMs={m.durationMs} />
+      <ToolStepRow evidence={m.evidence} table={m.table} />
       <p className="text-sm leading-relaxed text-surface-800 dark:text-surface-100">{m.text}</p>
+
+      {m.actionCard && <ActionCard message={m} />}
 
       {m.table?.rows?.length > 0 && (
         <div className="overflow-x-auto rounded-xl border border-surface-200/70 dark:border-surface-800">
@@ -164,21 +129,18 @@ export default function CeoChatHome({ onOpenClassic }) {
   const navigate = useNavigate();
   const firstName = (user?.name || user?.fullName || '').split(' ')[0] || 'there';
 
-  const [messages, setMessages] = useState([]);
+  const { messages, busy, sendQuestion, stopReply, rateMessage, profile } = useRemiChat();
+  const agentName = profile.displayName;
   const [input, setInput] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [context, setContext] = useState({});
-  const [agentName, setAgentName] = useState(DEFAULT_AGENT_NAME);
+  const [showSettings, setShowSettings] = useState(false);
   const [briefing, setBriefing] = useState(null);   // null = not loaded yet, '' = loaded but nothing to say
   const threadRef = useRef(null);
   const fieldRef = useRef(null);
-  const abortRef = useRef(null);
-  const genRef = useRef(0);
 
   useEffect(() => {
     const t = threadRef.current;
     if (t) t.scrollTop = t.scrollHeight;
-  }, [messages, busy]);
+  }, [messages, busy, showSettings]);
 
   // The agent's own unprompted opening read of the portfolio — fetched once, shown in place of a
   // static "hello" when it has something real to say. Never blocks the chat if it's slow or fails.
@@ -190,7 +152,6 @@ export default function CeoChatHome({ onOpenClassic }) {
         const res = await fetch('/api/assistant/briefing', { headers: { Authorization: `Bearer ${t}` } });
         const data = await res.json();
         if (cancelled) return;
-        if (data.agentName) setAgentName(data.agentName);
         setBriefing(data.text || '');
       } catch {
         if (!cancelled) setBriefing('');
@@ -207,73 +168,24 @@ export default function CeoChatHome({ onOpenClassic }) {
     f.style.height = `${Math.min(f.scrollHeight, 160)}px`;
   }, [input]);
 
-  const ask = useCallback(async (question) => {
-    const q = String(question || '').trim();
-    if (!q || busy) return;
-    const gen = ++genRef.current;
-    setInput('');
-    setMessages((prev) => [...prev, { id: nextId('you'), role: 'user', text: q, time: now() }]);
-    setBusy(true);
-    abortRef.current = new AbortController();
-
-    try {
-      const t = (await getValidToken?.()) || token;
-      const res = await fetch('/api/assistant/ask', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${t}` },
-        body: JSON.stringify({ question: q, context }),
-        signal: abortRef.current.signal,
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Could not process that question.');
-      if (gen !== genRef.current) return;
-      setContext(data.context || {});
-      setMessages((prev) => [...prev, {
-        id: nextId('bot'), role: 'assistant', time: now(), text: data.answer,
-        steps: data.thinking?.steps, durationMs: data.thinking?.durationMs,
-        table: data.table, evidence: data.evidence, followUps: data.followUps, query: q,
-      }]);
-    } catch (err) {
-      if (err.name === 'AbortError') {
-        setMessages((prev) => [...prev, { id: nextId('bot'), role: 'assistant', time: now(), text: 'Stopped.' }]);
-      } else if (gen === genRef.current) {
-        setMessages((prev) => [...prev, {
-          id: nextId('bot'), role: 'assistant', time: now(),
-          text: err.message || 'I ran into a problem with that request. Please try again.',
-          followUps: ['How do I create a quotation?', 'Which renewals are at high risk?'],
-        }]);
-      }
-    } finally {
-      if (gen === genRef.current) setBusy(false);
-    }
-  }, [busy, context, token, getValidToken]);
-
-  const stop = () => { abortRef.current?.abort(); };
-
-  const rate = async (id, up) => {
-    const m = messages.find((x) => x.id === id);
-    if (!m?.query || m.reaction) return;
-    setMessages((prev) => prev.map((x) => (x.id === id ? { ...x, reaction: up ? 'up' : 'down' } : x)));
-    try {
-      const t = (await getValidToken?.()) || token;
-      await fetch('/api/assistant/feedback', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${t}` },
-        body: JSON.stringify({ question: m.query, isPositive: up }),
-      });
-    } catch {}
+  const ask = (question) => {
+    if (sendQuestion(question)) setInput('');
   };
 
+  const rate = (id, up) => rateMessage(id, up ? 'up' : 'down');
+
   const regenerate = () => {
-    const lastUser = [...messages].reverse().find((m) => m.role === 'user');
-    if (lastUser) { setMessages((prev) => prev.slice(0, -1)); ask(lastUser.text); }
+    const lastUser = messages.at(-2);
+    if (lastUser?.role === 'user' && messages.at(-1)?.role === 'assistant') {
+      sendQuestion(lastUser.text, { retry: true });
+    }
   };
 
   // nlq evidence items are { label, id } — a renewal reference. Open the renewals command view to find it.
   const openEvidence = () => navigate('/ceo/renewals');
 
   const onSubmit = (e) => { e.preventDefault(); ask(input); };
-  const lastAssistantId = [...messages].reverse().find((m) => m.role === 'assistant')?.id;
+  const lastAssistantId = messages.at(-1)?.role === 'assistant' ? messages.at(-1).id : null;
   const empty = messages.length === 0;
 
   return (
@@ -285,6 +197,15 @@ export default function CeoChatHome({ onOpenClassic }) {
         <div className="flex items-center gap-2">
           <button
             type="button"
+            onClick={() => setShowSettings(value => !value)}
+            aria-pressed={showSettings}
+            className={iconBtn}
+            aria-label="Assistant settings"
+          >
+            <Settings2 className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
             onClick={onOpenClassic}
             className="flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1.5 rounded-lg border border-surface-200/70 dark:border-surface-700/60 text-surface-600 dark:text-surface-300 hover:bg-surface-100 dark:hover:bg-surface-800/60 transition-colors cursor-pointer"
           >
@@ -293,6 +214,8 @@ export default function CeoChatHome({ onOpenClassic }) {
         </div>
       </div>
 
+      {showSettings ? <RemiSettingsPanel /> : (
+      <>
       <div ref={threadRef} className="flex-1 overflow-y-auto px-5 py-5 space-y-6 scrollbar-thin">
         {empty && briefing && (
           <div className="max-w-[720px] mx-auto">
@@ -382,7 +305,7 @@ export default function CeoChatHome({ onOpenClassic }) {
         {busy ? (
           <button
             type="button"
-            onClick={stop}
+            onClick={stopReply}
             aria-label="Stop"
             className="w-9 h-9 rounded-xl bg-surface-700 hover:bg-surface-600 text-white flex items-center justify-center shrink-0 cursor-pointer"
           >
@@ -399,6 +322,8 @@ export default function CeoChatHome({ onOpenClassic }) {
           </button>
         )}
       </form>
+      </>
+      )}
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { canViewCostAndMargin } from '../../auth/permissions.js';
 // Scoped tool registry — the agent's "hands". Every handler takes (args, ctx) where ctx = { db, user, tenant }
 // and goes through the exact same buildScopeClause/assertRecordVisible rules every other route uses, so the
 // agent can never see or do more than the signed-in user. Each tool declares:
@@ -79,6 +80,37 @@ export async function buildEmailDraft(r, { tone = 'neutral', scenario } = {}) {
 
 export const TOOLS = {
   // ── read tools ──────────────────────────────────────────────────────────────────────────────────────
+  summarize_renewals: {
+    risk: 'read', description: 'Count open, high-risk and upcoming renewals in scope.',
+    args: {},
+    preconditions: () => true, effects: (state) => state,
+    async run(_args, { user, tenant }) {
+      if (!user?.tenantId) throw new ToolScopeError('Tenant scope is required.');
+      const { clause, params } = buildScopeClause(user, 1, 'r', tenant);
+      const { rows: [stats] } = await db.query(`SELECT COUNT(*)::int AS open,
+          COUNT(*) FILTER (WHERE k.tier IN ('high', 'critical'))::int AS at_risk,
+          COUNT(*) FILTER (WHERE r.renewal_date BETWEEN CURRENT_DATE AND CURRENT_DATE + 30)::int AS due_soon
+        FROM renewals r LEFT JOIN renewal_risk k ON k.renewal_id = r.id
+        WHERE r.is_deleted = false
+          AND r.renewal_confirmation NOT IN ('renewed','lost','cancelled','service_discontinued')${clause}`, params);
+      return stats;
+    },
+  },
+  summarize_unpaid_invoices: {
+    risk: 'read', description: 'Count unpaid invoices and total outstanding balance in scope.',
+    args: {},
+    preconditions: () => true, effects: (state) => state,
+    async run(_args, { user, tenant }) {
+      if (!user?.tenantId || !canViewCostAndMargin(user, tenant)) throw new ToolScopeError('Invoice figures are restricted for this account.');
+      const { clause, params } = buildScopeClause(user, 1, 'r', tenant);
+      const { rows: [stats] } = await db.query(`SELECT COUNT(*)::int AS unpaid,
+          COALESCE(SUM(r.invoice_value - COALESCE(r.payment_amount, 0)), 0) AS outstanding
+        FROM renewals r WHERE r.is_deleted = false AND r.invoice_status = 'Sent'
+          AND COALESCE(r.payment_status, 'No') <> 'Yes'
+          AND COALESCE(r.payment_amount, 0) < COALESCE(r.invoice_value, 0)${clause}`, params);
+      return stats;
+    },
+  },
   search_renewals: {
     risk: 'read', description: 'Search renewals by client name, status or risk tier.',
     args: { q: { type: 'string', max: 120 }, tier: { type: 'enum', values: ['critical', 'high', 'medium', 'low'] }, limit: { type: 'int', default: 20 } },

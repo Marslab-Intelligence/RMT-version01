@@ -1,6 +1,7 @@
 import React, { lazy, Suspense } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
+import { RemiChatProvider } from './context/RemiChatContext';
 import Layout from './components/Layout';
 
 import ErrorBoundary, { PageLoadError } from './components/common/ErrorBoundary';
@@ -231,7 +232,9 @@ function AppRoutes() {
 export default function App() {
   return (
     <Router future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-      <AppRoutes />
+      <RemiChatProvider>
+        <AppRoutes />
+      </RemiChatProvider>
     </Router>
   );
 }

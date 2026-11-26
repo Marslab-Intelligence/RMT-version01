@@ -1,11 +1,13 @@
+import { canViewCostAndMargin } from '../../auth/permissions.js';
 // Natural-language analytics: understands a question, answers it from RMT's own data (never from a model's memory),
 // shows its evidence, respects what the asker may see, and suggests sensible follow-ups.
 import db from '../../db.js';
 import { buildScopeClause, isAdminLike } from '../../utils/scope.js';
 import { parseNaturalTimeRange } from '../../agent/timeParser.js';
 import { marginOf, pct, round } from '../renewalIntel/financeIntel.js';
-import { createDot, setDotStatus } from '../../agent/dotEngine.js';
+import { createDot, listUserDots, setDotStatus } from '../../agent/dotEngine.js';
 import { TOOLS } from '../../agent/tools/registry.js';
+import { PORTFOLIO_BRIEFING_PATTERN, runPortfolioBriefing } from '../../agent/portfolioBriefing.js';
 import { getDepartmentMetrics, getVendorConcentrationMetrics } from '../intelligence/metricsEngine.js';
 import { generateCorporateForecast } from '../intelligence/forecastingEngine.js';
 import { askNemotron, logNemotronTrainingEpisode } from '../nemotronService.js';
@@ -18,6 +20,7 @@ const d10 = (v) => (v ? String(v).slice(0, 10) : '');
 
 // Each intent: patterns (any match scores), optional `needs` guard. Highest score wins; ties go to the first listed.
 export const INTENTS = [
+  { key: 'portfolio_briefing', pats: [PORTFOLIO_BRIEFING_PATTERN], w: 4 },
   // Smalltalk & casual — matched explicitly in the ask() guard above; kept here so scoreIntents
   // and INTENTS are the single source of truth for what the assistant can handle.
   { key: 'smalltalk', pats: [/\b(how are you|how are u|how r u|how r you)\b/i, /\bhow you (doing|are|been)\b/i, /\byou (good|ok|doing|fine)\b/i, /\bwhat'?s (up|new|going on)\b/i, /\bhow('?s| is) (it going|things? (going|been))\b/i, /\bhow('s| is) (your )?day\b/i], w: 5 },
@@ -120,8 +123,9 @@ export async function gatherGroundingSnapshot(user, tenant) {
         COUNT(*) FILTER (WHERE ${OPEN} AND r.renewal_date BETWEEN CURRENT_DATE AND CURRENT_DATE + INTERVAL '30 days')::int AS due_30_count,
         COUNT(*) FILTER (WHERE ${OPEN} AND r.renewal_date < CURRENT_DATE)::int AS lapsed_count
       ${base}`, P);
-    const { rows: [pay] } = await db.query(`SELECT COUNT(*)::int AS overdue_count, COALESCE(SUM(r.invoice_value - COALESCE(r.payment_amount,0)),0)::float AS overdue_value
-      ${base} AND r.invoice_status = 'Sent' AND COALESCE(r.payment_status,'No') <> 'Yes'`, P);
+    const payments = canViewCostAndMargin(user, tenant)
+      ? await TOOLS.summarize_unpaid_invoices.run({}, { user, tenant })
+      : null;
     const { rows: [anom] } = await db.query(`SELECT COUNT(*)::int AS count FROM renewal_anomalies a JOIN renewals r ON r.id = a.renewal_id WHERE r.is_deleted = false${S} AND a.status IN ('open','needs_review')`, P);
     let pendingCount = 0;
     const tid = String(tenant?.id || user.tenantId || '');
@@ -134,7 +138,7 @@ export async function gatherGroundingSnapshot(user, tenant) {
       `At-risk (high/critical tier): ${stats.at_risk_count}, total value ${lakh(stats.at_risk_value)}.`,
       `Due in next 30 days: ${stats.due_30_count}.`,
       `Lapsed/expired: ${stats.lapsed_count}.`,
-      `Overdue invoices: ${pay.overdue_count}, total outstanding ${lakh(pay.overdue_value)}.`,
+      ...(payments ? [`Unpaid invoices: ${payments.unpaid}, total outstanding ${lakh(Number(payments.outstanding))}.`] : []),
       `Open anomalies needing review: ${anom.count}.`,
       `Agent-drafted items waiting for your approval right now: ${pendingCount}.`,
     ].join('\n');
@@ -347,8 +351,13 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
   }
   if (q.length < 3) return { handled: false, answer: 'What can I help you with in RMT?', followUps: [], intent: 'none' };
 
+  if (PORTFOLIO_BRIEFING_PATTERN.test(q)) {
+    const { answer, table } = await runPortfolioBriefing(user, tenant);
+    return out('portfolio_briefing', answer, { table, context: ctx, confidence: 1 });
+  }
+
   const sc = buildScopeClause(user, 1, 'r', tenant), S = sc.clause, P = sc.params;
-  const canSeeCost = user.role === 'super_admin' || user.role === 'dept_admin' || (user.role === 'ceo') || (user.role === 'user' && !!tenant?.allow_user_view_cost);
+  const canSeeCost = canViewCostAndMargin(user, tenant);
   const ranked = scoreIntents(q);
   const client = await findClient(q, ctx);
   let intent = ranked[0]?.key;
@@ -1079,7 +1088,7 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
       }
 
       case 'list_dots': {
-        const { rows } = await db.query('SELECT id, title, status, authority_level, last_heartbeat_at, created_at FROM agent_dots WHERE tenant_id = $1 AND created_by = $2 ORDER BY created_at DESC LIMIT 20', [user.tenantId, user.id]);
+        const rows = await listUserDots(user.tenantId, user.id);
         if (!rows.length) {
           result = out('list_dots', 'You have not created any Dots (standing goals) yet. Try something like "watch overdue payments above ₹5 lakh" and I will keep an eye on it for you.', { context: nextCtx });
         } else {
