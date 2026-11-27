@@ -430,6 +430,8 @@ export const initDb = async () => {
         user_agent TEXT,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
+      ALTER TABLE user_login_logs ADD COLUMN IF NOT EXISTS location_status TEXT;
+      ALTER TABLE user_login_logs ADD COLUMN IF NOT EXISTS location_accuracy_m DOUBLE PRECISION;
       CREATE INDEX IF NOT EXISTS idx_user_login_logs_user ON user_login_logs(user_id, created_at DESC);
 
       -- PERF: renewals had zero indexes beyond the implicit primary key and

@@ -302,6 +302,7 @@ app.use((req, res, next) => {
 });
 
 import tilesRoutes from './routes/tiles.js';
+import fieldMapRoutes from './routes/fieldMap.js';
 import agentRoutes from './routes/agent.js';
 import clientPortalRoutes from './routes/clientPortal.js';
 import tenantPaymentsRoutes from './routes/tenantPayments.js';
@@ -379,6 +380,7 @@ app.use('/api/analytics', analyticsRoutes);
 app.use('/api/services', servicesRouter);
 app.use('/api/automation', automationRoutes);
 app.use('/api/tiles', tilesRoutes);
+app.use('/api/field-map', fieldMapRoutes);
 app.use('/api/pricing', pricingRoutes);
 app.use('/api/agent', agentRoutes);
 app.use('/api/ceo/compare', ceoCompareRoutes);

@@ -34,6 +34,7 @@ import { formatCurrency, formatDateTime } from '../utils/formatters';
 import IndianDateInput from '../components/IndianDateInput';
 import GlassSelect from '../components/GlassSelect';
 import { FieldDispatchLocator } from '../components/fieldDispatch';
+import { MAP_LAYERS, coordinates } from '../components/fieldDispatch/mapLayers';
 
 // Escapes HTML-significant characters before interpolating untrusted values
 // into Leaflet popup HTML strings (prevents stored/reflected XSS).
@@ -51,8 +52,67 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import RollingNumber from '../components/common/RollingNumber';
 
-// Local self-hosted Leaflet loader (fixes D-22 runtime CDN dependency)
-const loadLeaflet = () => Promise.resolve(L);
+function addStreetLayer(map) {
+  const { url, name, ...options } = MAP_LAYERS.voyager;
+  L.tileLayer(url, options).addTo(map);
+}
+
+function loginCoordinates(log) {
+  return log && log.isp !== 'Local Network' ? coordinates(log.latitude, log.longitude) : null;
+}
+
+function sessionLocationLabel(log) {
+  switch (log.location_status) {
+    case 'browser': return 'Browser location';
+    case 'denied': return 'Permission denied';
+    case 'timeout': return 'Location timed out';
+    case 'unavailable': return 'Location unavailable';
+    case 'not_shared': return 'Location not shared';
+    default: return loginCoordinates(log) ? 'Historical IP estimate' : 'Location unavailable';
+  }
+}
+
+function sessionLocationDetail(log) {
+  if (log.location_status === 'browser') return `±${Math.round(log.location_accuracy_m)} m reported accuracy`;
+  return loginCoordinates(log) ? [log.city, log.region, log.country].filter(Boolean).join(', ') : '';
+}
+
+function hasVisitCoordinates({ visit, route }) {
+  return coordinates(visit.start_latitude, visit.start_longitude) ||
+    coordinates(visit.arrival_latitude, visit.arrival_longitude) ||
+    route?.some(item => coordinates(item.latitude, item.longitude));
+}
+
+function LivePositionMap({ latitude, longitude, accuracy }) {
+  const host = useRef(null);
+  const position = useRef(null);
+
+  useEffect(() => {
+    const map = L.map(host.current, { scrollWheelZoom: false });
+    addStreetLayer(map);
+    const dot = L.circleMarker([0, 0], { radius: 7, fillColor: '#2563eb', fillOpacity: 1, color: '#fff', weight: 2 });
+    const area = L.circle([0, 0], { color: '#2563eb', fillOpacity: 0.12, interactive: false });
+    position.current = { map, dot, area };
+    return () => map.remove();
+  }, []);
+
+  useEffect(() => {
+    const { map, dot, area } = position.current;
+    const point = [latitude, longitude];
+    area.setLatLng(point).setRadius(accuracy ?? 0);
+    dot.setLatLng(point);
+    if (!map.hasLayer(dot)) {
+      const bounds = L.latLng(point).toBounds(Math.max(30, accuracy ?? 0) * 2);
+      map.fitBounds(bounds, { padding: [16, 16], maxZoom: 17 });
+      area.addTo(map);
+      dot.addTo(map);
+    } else if (!map.getBounds().contains(point)) {
+      map.panTo(point);
+    }
+  }, [latitude, longitude, accuracy]);
+
+  return <div ref={host} className="h-56 rounded-xl z-10" role="region" aria-label="Live GPS map" />;
+}
 
 export default function Visits() {
   const { user, token } = useAuth();
@@ -104,15 +164,12 @@ function CSTVisitModule({ token, user }) {
   // Tracking
   const [currentCoords, setCurrentCoords] = useState(null);
   const [gpsAccuracy, setGpsAccuracy] = useState(null);
-  const [distanceToClient, setDistanceToClient] = useState(null);
-  const [clientReached, setClientReached] = useState(false);
   const [refreshingGps, setRefreshingGps] = useState(false);
   const [gpsError, setGpsError] = useState(null); // user-facing error/retry message when real GPS is unavailable
 
   const watchIdRef = useRef(null);
   const { authFetch } = useAuth();
   const activeRequest = useRef(null);
-  const gpsTimeoutRef = useRef(null);
   const syncRef = useRef(null);
   const autoSaveTimerRef = useRef(null);
 
@@ -174,7 +231,7 @@ function CSTVisitModule({ token, user }) {
     fetchRenewals(controller.signal);
     fetchActiveVisit();
     const handleVisitEvent = (event) => {
-      if (event.detail?.data?.cst_id === user?.id) fetchActiveVisit();
+      if (event.detail?.type !== 'location_updated' && event.detail?.data?.cst_id === user?.id) fetchActiveVisit();
     };
     window.addEventListener('rmt_visit_event', handleVisitEvent);
     return () => {
@@ -188,10 +245,10 @@ function CSTVisitModule({ token, user }) {
 
   // Sync details whenever active visit loads
   useEffect(() => {
-    if (!activeVisit) {
-      stopGpsTracking();
-      return;
-    }
+    setCurrentCoords(null);
+    setGpsAccuracy(null);
+    setGpsError(null);
+    if (!activeVisit) return;
     startGpsTracking(activeVisit.id);
     return stopGpsTracking;
   }, [activeVisit?.id]);
@@ -243,22 +300,10 @@ function CSTVisitModule({ token, user }) {
 
     localStorage.setItem('offline_active_visit', JSON.stringify({ id: visitId }));
 
-    // If real GPS doesn't respond within a few seconds, surface a clear error
-    // instead of silently spoofing the client's coordinates. Check-in stays
-    // disabled (currentCoords remains null) until a genuine GPS fix arrives.
-    gpsTimeoutRef.current = setTimeout(() => {
-      if (!currentCoords) {
-        const msg = 'Unable to get your location. Please enable GPS and try again.';
-        setGpsError(msg);
-        toast.error('Device GPS timed out. Please enable location services and retry.');
-      }
-    }, 4000);
-
     // Request permissions and watch location
     const startWatch = (highAccuracy) => {
       watchIdRef.current = navigator.geolocation.watchPosition(
         (pos) => {
-          clearTimeout(gpsTimeoutRef.current);
           setGpsError(null);
           const lat = pos.coords.latitude;
           const lon = pos.coords.longitude;
@@ -267,38 +312,16 @@ function CSTVisitModule({ token, user }) {
           setCurrentCoords({ latitude: lat, longitude: lon });
           setGpsAccuracy(acc);
 
-          // Calculate proximity to client location
-          if (activeVisit) {
-            const clientLat = parseFloat(activeVisit.client_latitude || 12.9716);
-            const clientLon = parseFloat(activeVisit.client_longitude || 77.5946);
-            
-            // Haversine
-            const R = 6371000;
-            const dLat = (clientLat - lat) * Math.PI / 180;
-            const dLon = (clientLon - lon) * Math.PI / 180;
-            const a = 
-              Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-              Math.cos(lat * Math.PI / 180) * Math.cos(clientLat * Math.PI / 180) * 
-              Math.sin(dLon / 2) * Math.sin(dLon / 2);
-            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-            const dist = R * c;
-
-            setDistanceToClient(dist);
-            setClientReached(dist <= 100);
-          }
-
-          // Send coordinates to server (or queue offline)
-          sendTrackingCoordinates(visitId, lat, lon, acc);
+          if (acc <= 50) sendTrackingCoordinates(visitId, lat, lon, acc);
         },
         (err) => {
           console.error(`GPS Watch error (highAccuracy=${highAccuracy}):`, err);
-          if (highAccuracy) {
+          if (highAccuracy && err.code !== 1) {
             // Clear watch and retry with standard accuracy
             navigator.geolocation.clearWatch(watchIdRef.current);
             watchIdRef.current = null;
             startWatch(false);
           } else {
-            clearTimeout(gpsTimeoutRef.current);
             let errMsg = 'Unable to retrieve GPS coordinates.';
             if (err.code === 1) {
               errMsg = 'Location permission denied. Please allow location access in your browser settings (click lock icon next to URL).';
@@ -308,7 +331,7 @@ function CSTVisitModule({ token, user }) {
               errMsg = 'Location tracking request timed out.';
             }
             toast.error(`${errMsg} (Code ${err.code})`);
-            setGpsError('Unable to get your location. Please enable GPS and try again.');
+            setGpsError(errMsg);
           }
         },
         { 
@@ -323,7 +346,6 @@ function CSTVisitModule({ token, user }) {
   };
 
   const stopGpsTracking = () => {
-    clearTimeout(gpsTimeoutRef.current);
     if (watchIdRef.current !== null) {
       navigator.geolocation.clearWatch(watchIdRef.current);
       watchIdRef.current = null;
@@ -348,39 +370,17 @@ function CSTVisitModule({ token, user }) {
           setCurrentCoords({ latitude: lat, longitude: lon });
           setGpsAccuracy(acc);
 
-          if (activeVisit) {
-            const clientLat = parseFloat(activeVisit.client_latitude || 12.9716);
-            const clientLon = parseFloat(activeVisit.client_longitude || 77.5946);
-            
-            // Haversine distance calculation
-            const R = 6371000;
-            const dLat = (clientLat - lat) * Math.PI / 180;
-            const dLon = (clientLon - lon) * Math.PI / 180;
-            const a = 
-              Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-              Math.cos(lat * Math.PI / 180) * Math.cos(clientLat * Math.PI / 180) * 
-              Math.sin(dLon / 2) * Math.sin(dLon / 2);
-            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-            const dist = R * c;
-
-            setDistanceToClient(dist);
-            setClientReached(dist <= 100);
-
-            // Only send to server if accuracy is under 50m to avoid anti-spoofing rejection
-            if (acc <= 50) {
-              sendTrackingCoordinates(activeVisit.id, lat, lon, acc);
-            }
-          }
+          if (activeVisit && acc <= 50) sendTrackingCoordinates(activeVisit.id, lat, lon, acc);
           setRefreshingGps(false);
           if (acc > 50) {
-            toast.warn(`Location refreshed, but accuracy is weak (±${Math.round(acc)}m). Try stepping outside.`);
+            toast(`Location refreshed with ±${Math.round(acc)}m accuracy. Try stepping outside for a more precise position.`);
           } else {
             toast.success('GPS location refreshed successfully.');
           }
         },
         (err) => {
           console.error(`GPS manual refresh error (highAccuracy=${highAccuracy}):`, err);
-          if (highAccuracy) {
+          if (highAccuracy && err.code !== 1) {
             // Fallback to standard accuracy
             tryGetPosition(false);
           } else {
@@ -394,7 +394,7 @@ function CSTVisitModule({ token, user }) {
               errMsg = 'Location request timed out. Please try again.';
             }
             toast.error(`${errMsg} (Code ${err.code})`);
-            setGpsError('Unable to get your location. Please enable GPS and try again.');
+            setGpsError(errMsg);
           }
         },
         {
@@ -487,7 +487,7 @@ function CSTVisitModule({ token, user }) {
         },
         async (err) => {
           console.error(`Start visit GPS error (highAccuracy=${highAccuracy}):`, err);
-          if (highAccuracy) {
+          if (highAccuracy && err.code !== 1) {
             tryGetPositionForStart(false);
           } else {
             setLoading(false);
@@ -514,8 +514,8 @@ function CSTVisitModule({ token, user }) {
   };
 
   const handleCheckIn = async () => {
-    if (!currentCoords) {
-      toast.error('Waiting for GPS coordinates signal...');
+    if (!currentCoords || gpsError || gpsAccuracy >= 50) {
+      toast.error('A current GPS reading with accuracy under 50 m is required.');
       return;
     }
 
@@ -538,7 +538,7 @@ function CSTVisitModule({ token, user }) {
       if (res.ok) {
         const data = await res.json();
         if (data.client_reached) {
-          toast.success('Successfully checked in! Client location verified.');
+          toast.success('Checked in. Your GPS location was recorded.');
         } else {
           toast(`Checked in, but client verification failed (you are ${Math.round(data.distance_meters)}m away).`, { icon: '⚠️' });
         }
@@ -698,7 +698,7 @@ function CSTVisitModule({ token, user }) {
                     {showSiteLocator && (
                       <div className="mt-3 mb-2 animate-fade-in">
                         <FieldDispatchLocator
-                          initialClient={renewals.find(r => r.id === selectedRenewalId)}
+                          initialClient={renewals.find(r => String(r.id) === String(selectedRenewalId))}
                           renewals={renewals}
                           onConfirmDispatch={(dest) => {
                             toast.success(`Client destination confirmed: ${dest.street}, ${dest.city}`);
@@ -775,7 +775,7 @@ function CSTVisitModule({ token, user }) {
                     <div className="flex-1 space-y-2">
                       <button
                         onClick={handleCheckIn}
-                        disabled={loading || !currentCoords || (gpsAccuracy !== null && gpsAccuracy >= 50)}
+                        disabled={loading || !currentCoords || Boolean(gpsError) || gpsAccuracy >= 50}
                         className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 disabled:opacity-50 text-white font-bold rounded-xl transition-all shadow-md shadow-emerald-500/10 flex items-center justify-center gap-2 text-sm"
                       >
                         <UserCheck className="w-4 h-4" /> Check In (Verify Coordinates)
@@ -821,10 +821,12 @@ function CSTVisitModule({ token, user }) {
             </div>
 
             <div className="space-y-6">
-              
+              {currentCoords && <LivePositionMap {...currentCoords} accuracy={gpsAccuracy} />}
               {/* Coordinates Indicator */}
               <div className="space-y-1">
-                <span className="text-surface-400 text-[10px] uppercase font-bold tracking-wider">CST Location GPS</span>
+                <span className="text-surface-400 text-[10px] uppercase font-bold tracking-wider">
+                  {gpsError && currentCoords ? 'Last known GPS location' : 'Device GPS location'}
+                </span>
                 {currentCoords ? (
                   <p className="text-sm font-semibold text-surface-850 dark:text-surface-100">
                     {currentCoords.latitude.toFixed(6)}, {currentCoords.longitude.toFixed(6)}
@@ -900,7 +902,6 @@ function AdminVisitModule({ token, user }) {
   const [filterLoginUser, setFilterLoginUser] = useState('');
   const [filterLoginAction, setFilterLoginAction] = useState('all');
   const [selectedLoginGeo, setSelectedLoginGeo] = useState(null);
-  const [loginMapInstance, setLoginMapInstance] = useState(null);
   const loginModalMapRef = useRef(null);
 
   // Filters
@@ -912,9 +913,7 @@ function AdminVisitModule({ token, user }) {
   // Modal / Detail View
   const [selectedVisitId, setSelectedVisitId] = useState(null);
   const [selectedVisitDetails, setSelectedVisitDetails] = useState(null);
-  const [leafletMapInstance, setLeafletMapInstance] = useState(null);
 
-  const mapContainerRef = useRef(null);
   const detailMapRef = useRef(null);
 
   const { authFetch } = useAuth();
@@ -963,14 +962,6 @@ function AdminVisitModule({ token, user }) {
   }, [refreshLive, refreshHistory]);
 
   const closeDetailsModal = () => {
-    try {
-      if (leafletMapInstance) {
-        leafletMapInstance.remove();
-      }
-    } catch (e) {
-      console.warn('Map remove error:', e);
-    }
-    setLeafletMapInstance(null);
     setSelectedVisitId(null);
     setSelectedVisitDetails(null);
   };
@@ -991,60 +982,23 @@ function AdminVisitModule({ token, user }) {
     }
   };
 
-  // Re-render Leaflet map as soon as selectedVisitDetails modal is attached to DOM
+  const closeLoginGeoModal = () => setSelectedLoginGeo(null);
+
   useEffect(() => {
-    if (selectedVisitDetails) {
-      const timer = setTimeout(() => {
-        renderDetailsMap(selectedVisitDetails);
-      }, 150);
-      return () => clearTimeout(timer);
+    const log = selectedLoginGeo;
+    const point = loginCoordinates(log);
+    if (!point || !loginModalMapRef.current) return;
+
+    const map = L.map(loginModalMapRef.current);
+    if (log.location_status === 'browser') {
+      const radius = log.location_accuracy_m;
+      const bounds = L.latLng(point).toBounds(Math.max(30, radius) * 2);
+      map.fitBounds(bounds, { padding: [24, 24], maxZoom: 17 });
+      L.circle(point, { radius, color: '#2563eb', fillOpacity: 0.12, interactive: false }).addTo(map);
+    } else {
+      map.setView(point, 11);
     }
-  }, [selectedVisitDetails]);
-
-  // Clean up and close login geo modal
-  const closeLoginGeoModal = () => {
-    try {
-      if (loginMapInstance) {
-        loginMapInstance.remove();
-      }
-    } catch (e) {
-      console.warn('Login map remove error:', e);
-    }
-    setLoginMapInstance(null);
-    setSelectedLoginGeo(null);
-  };
-
-  // Render Leaflet map for IP Geolocation tracking modal
-  const renderLoginGeoMap = async (log) => {
-    if (!log) return;
-    if (loginMapInstance) {
-      try {
-        loginMapInstance.remove();
-      } catch (e) {}
-    }
-
-    const mapEl = loginModalMapRef.current;
-    if (!mapEl) return;
-
-    const L = await loadLeaflet();
-    const lat = parseFloat(log.latitude) || 13.0827;
-    const lon = parseFloat(log.longitude) || 80.2707;
-
-    const map = L.map(mapEl).setView([lat, lon], 14);
-    setLoginMapInstance(map);
-
-    // Clean, unwatermarked OpenStreetMap France tiles with rich street & road names
-    L.tileLayer('https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png', {
-      maxZoom: 20,
-      subdomains: 'abc',
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors, &copy; <a href="https://openstreetmap.fr" target="_blank" rel="noopener noreferrer">OSM France</a>'
-    }).addTo(map);
-
-    [100, 300, 600].forEach(delay => {
-      setTimeout(() => {
-        try { map.invalidateSize(); } catch (e) {}
-      }, delay);
-    });
+    addStreetLayer(map);
 
     const isLogin = log.action === 'login';
     const pinColor = isLogin ? 'bg-emerald-600' : 'bg-amber-600';
@@ -1057,180 +1011,59 @@ function AdminVisitModule({ token, user }) {
       iconAnchor: [20, 20],
     });
 
-    L.marker([lat, lon], { icon: geoIcon })
+    L.marker(point, { icon: geoIcon })
       .addTo(map)
       .bindPopup(`
         <div class="text-xs p-1">
           <p class="font-bold text-sm text-slate-800">${escapeHtml(log.full_name)} (${escapeHtml(log.role)})</p>
           <p class="text-slate-600 mt-1"><b>Action:</b> <span class="capitalize font-semibold ${isLogin ? 'text-emerald-600' : 'text-amber-600'}">${escapeHtml(log.action)}</span></p>
           <p class="text-slate-600"><b>IP Address:</b> <code class="bg-slate-100 px-1 py-0.5 rounded text-[11px]">${escapeHtml(log.ip_address)}</code></p>
-          <p class="text-slate-600"><b>Location:</b> ${escapeHtml(log.city || 'Unknown')}, ${escapeHtml(log.region || '')}, ${escapeHtml(log.country || '')}</p>
+          <p class="text-slate-600"><b>Location:</b> ${escapeHtml(sessionLocationLabel(log))} ${escapeHtml(sessionLocationDetail(log))}</p>
           <p class="text-slate-600"><b>Network / ISP:</b> ${escapeHtml(log.isp || 'N/A')}</p>
           <p class="text-slate-400 mt-1 text-[10px]">Logged: ${formatDateTime(log.created_at)}</p>
         </div>
       `)
       .openPopup();
 
-    // IP Geolocation coverage circle
-    L.circle([lat, lon], {
-      radius: 1200,
-      color: isLogin ? '#10b981' : '#f59e0b',
-      fillColor: isLogin ? '#10b981' : '#f59e0b',
-      fillOpacity: 0.12,
-      weight: 1.5,
-      dashArray: '5, 5'
-    }).addTo(map);
-  };
-
-  // Re-render Login Geo modal Leaflet map when selected
-  useEffect(() => {
-    if (selectedLoginGeo) {
-      const timer = setTimeout(() => {
-        renderLoginGeoMap(selectedLoginGeo);
-      }, 150);
-      return () => clearTimeout(timer);
-    }
+    return () => map.remove();
   }, [selectedLoginGeo]);
 
-  // Render Field Road Trajectory map for Executive Visit details
-  const renderDetailsMap = async (details) => {
-    if (!details || !details.visit) return;
-    
-    // Clear previous Leaflet elements
-    if (leafletMapInstance) {
-      try {
-        leafletMapInstance.remove();
-      } catch (e) {
-        console.warn('Leaflet cleanup error:', e);
-      }
-    }
-
-    const mapEl = detailMapRef.current;
-    if (!mapEl) {
-      console.warn('detailMapRef element not found in DOM.');
-      return;
-    }
-
-    const L = await loadLeaflet();
-    const hasRoute = details.route && Array.isArray(details.route) && details.route.length > 0;
-    
-    // Determine start departure location
-    let startLat = parseFloat(details.visit.start_latitude);
-    let startLon = parseFloat(details.visit.start_longitude);
-
-    if (hasRoute) {
-      const firstPt = details.route[0];
-      if (!isNaN(parseFloat(firstPt.latitude))) startLat = parseFloat(firstPt.latitude);
-      if (!isNaN(parseFloat(firstPt.longitude))) startLon = parseFloat(firstPt.longitude);
-    }
-
-    let currentLat = parseFloat(details.visit.arrival_latitude) || startLat || 13.0827;
-    let currentLon = parseFloat(details.visit.arrival_longitude) || startLon || 80.2707;
-    let popupTime = details.visit.start_time;
-
-    if (hasRoute) {
-      const lastPoint = details.route[details.route.length - 1];
-      const pLat = parseFloat(lastPoint.latitude);
-      const pLon = parseFloat(lastPoint.longitude);
-      if (!isNaN(pLat) && !isNaN(pLon)) {
-        currentLat = pLat;
-        currentLon = pLon;
-        popupTime = lastPoint.captured_at;
-      }
-    }
-
-    const map = L.map(mapEl).setView([currentLat, currentLon], 15);
-    setLeafletMapInstance(map);
-
-    // High-resolution, zero-watermark OpenStreetMap France tile server (Clean road network & labels)
-    L.tileLayer('https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png', {
-      maxZoom: 20,
-      subdomains: 'abc',
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors, &copy; <a href="https://openstreetmap.fr" target="_blank" rel="noopener noreferrer">OSM France</a>'
-    }).addTo(map);
-
-    // Recalculate bounds multiple times as modal finishes mounting
-    [100, 300, 600].forEach(delay => {
-      setTimeout(() => {
-        try {
-          map.invalidateSize();
-        } catch (e) {}
-      }, delay);
+  useEffect(() => {
+    if (!selectedVisitDetails || !detailMapRef.current) return;
+    const { visit, route } = selectedVisitDetails;
+    const start = coordinates(visit.start_latitude, visit.start_longitude);
+    const arrival = coordinates(visit.arrival_latitude, visit.arrival_longitude);
+    const waypoints = (route || []).flatMap(item => {
+      const point = coordinates(item.latitude, item.longitude);
+      return point ? [{ ...item, point }] : [];
     });
+    const points = [start, ...waypoints.map(item => item.point), arrival].filter(Boolean);
+    if (!points.length) return;
 
-    const boundsPoints = [];
-
-    // 1. Departure Start Point Marker
-    if (!isNaN(startLat) && !isNaN(startLon)) {
-      boundsPoints.push([startLat, startLon]);
-      const startIcon = L.divIcon({
-        className: 'custom-start-marker',
-        html: `<div class="w-8 h-8 bg-emerald-600 border-2 border-white rounded-full flex items-center justify-center shadow-lg text-white font-bold text-xs cursor-pointer hover:scale-110 transition-transform">🏁</div>`,
-        iconSize: [32, 32],
-        iconAnchor: [16, 16],
-      });
-      L.marker([startLat, startLon], { icon: startIcon })
-        .addTo(map)
-        .bindPopup(`<b>🏁 Journey Departure Point</b><br/>Executive: ${escapeHtml(details.visit.cst_name || 'Field Executive')}<br/><small class="text-slate-500">Departure: ${formatDateTime(details.visit.start_time)}</small>`);
+    const map = L.map(detailMapRef.current);
+    addStreetLayer(map);
+    map.fitBounds(points, { padding: [40, 40], maxZoom: 16 });
+    if (waypoints.length > 1) {
+      L.polyline(waypoints.map(item => item.point), { color: '#4f46e5', weight: 5 }).addTo(map);
+    }
+    for (const item of waypoints) {
+      L.circleMarker(item.point, { radius: 4, color: '#4f46e5', fillOpacity: 0.8 }).addTo(map)
+        .bindPopup(`Recorded GPS · ${formatDateTime(item.captured_at)}${item.accuracy == null ? '' : ` · ±${Math.round(item.accuracy)} m`}`);
     }
 
-    // 2. Real Road Route Trail & Waypoint Checkpoints (NO fake client pin)
-    if (hasRoute) {
-      const latlngs = details.route
-        .map(r => [parseFloat(r.latitude), parseFloat(r.longitude)])
-        .filter(pt => !isNaN(pt[0]) && !isNaN(pt[1]));
-
-      if (latlngs.length > 0) {
-        latlngs.forEach((pt, idx) => {
-          boundsPoints.push(pt);
-          if (idx > 0 && idx < latlngs.length - 1) {
-            const item = details.route[idx];
-            const circle = L.circleMarker(pt, {
-              radius: 5,
-              fillColor: '#6366f1',
-              color: '#312e81',
-              weight: 2,
-              opacity: 1,
-              fillOpacity: 0.9
-            }).addTo(map);
-            circle.bindPopup(`<b>📍 Road Checkpoint #${idx + 1}</b><br/>Time: ${formatDateTime(item.captured_at)}<br/>GPS: ${pt[0].toFixed(5)}, ${pt[1].toFixed(5)}<br/>Accuracy: ${item.accuracy ? Math.round(item.accuracy) + 'm' : 'High'}`);
-          }
-        });
-
-        // Solid vivid road corridor polyline
-        L.polyline(latlngs, { 
-          color: '#4f46e5', 
-          weight: 5, 
-          opacity: 0.9, 
-          lineJoin: 'round',
-          lineCap: 'round'
-        }).addTo(map);
-      }
+    const addPin = (point, label, time, color) => {
+      L.circleMarker(point, { radius: 9, color: '#fff', weight: 2, fillColor: color, fillOpacity: 1 }).addTo(map)
+        .bindPopup(`<b>${label}</b><br/>${formatDateTime(time)}`);
+    };
+    if (start) addPin(start, 'Departure', visit.start_time, '#059669');
+    if (arrival) addPin(arrival, 'Check-in', visit.check_in_time || visit.arrival_time, '#ea580c');
+    const latest = waypoints.at(-1);
+    if (latest && (!arrival || Date.parse(latest.captured_at) > Date.parse(visit.check_in_time || visit.arrival_time))) {
+      addPin(latest.point, 'Last recorded position', latest.captured_at, '#2563eb');
     }
 
-    // 3. Executive Current Position / Arrival Marker
-    if (!isNaN(currentLat) && !isNaN(currentLon)) {
-      boundsPoints.push([currentLat, currentLon]);
-      const execIcon = L.divIcon({
-        className: 'custom-exec-marker',
-        html: `<div class="w-9 h-9 bg-indigo-600 border-2 border-white rounded-full flex items-center justify-center shadow-xl text-white font-bold text-xs cursor-pointer hover:scale-110 transition-transform ring-4 ring-indigo-400/40">E</div>`,
-        iconSize: [36, 36],
-        iconAnchor: [18, 18],
-      });
-      L.marker([currentLat, currentLon], { icon: execIcon })
-        .addTo(map)
-        .bindPopup(`<b>${details.visit.status === 'completed' ? '🏁 Journey Destination / Check-Out' : '📍 Current Road Location'}</b><br/>Executive: ${escapeHtml(details.visit.cst_name || 'Field Executive')}<br/>Status: <span class="capitalize font-semibold">${escapeHtml(details.visit.status)}</span><br/><small class="text-slate-500">Updated: ${formatDateTime(popupTime)}</small>`)
-        .openPopup();
-    }
-
-    // Fit map bounds strictly around the actual travel road checkpoints
-    if (boundsPoints.length > 1) {
-      const bounds = L.latLngBounds(boundsPoints);
-      map.fitBounds(bounds, { padding: [40, 40], maxZoom: 16 });
-    } else {
-      map.setView([currentLat, currentLon], 15);
-    }
-  };
+    return () => map.remove();
+  }, [selectedVisitDetails]);
 
   // Export to CSV
   const handleExportCSV = () => {
@@ -1569,7 +1402,7 @@ function AdminVisitModule({ token, user }) {
               <h3 className="text-surface-500 text-xs font-semibold uppercase tracking-wider mb-2">Total Sessions Logged</h3>
               <p className="text-3xl font-black text-surface-900 dark:text-white"><RollingNumber value={loginLogs.length} /></p>
               <div className="flex items-center gap-1.5 mt-2 text-xs text-emerald-600 font-medium">
-                <Globe className="w-3.5 h-3.5" /> Verified IP Geolocation logs
+                <Globe className="w-3.5 h-3.5" /> Sign-in and sign-out location events
               </div>
             </div>
 
@@ -1610,10 +1443,10 @@ function AdminVisitModule({ token, user }) {
               <div>
                 <h2 className="text-lg font-bold text-surface-900 dark:text-white flex items-center gap-2">
                   <Globe className="w-5 h-5 text-emerald-500" />
-                  User Authentication IP Geolocation Audit
+                  Sign-in and Sign-out Locations
                 </h2>
                 <p className="text-xs text-surface-500 mt-1">
-                  Tracks actual user physical locations upon Login and Logout using application IP geolocation
+                  Shows browser locations when users share them. Older records may include an IP estimate.
                 </p>
               </div>
             </div>
@@ -1670,6 +1503,7 @@ function AdminVisitModule({ token, user }) {
                   ) : (
                     filteredLoginLogs.map(log => {
                       const isLogin = log.action === 'login';
+                      const point = loginCoordinates(log);
                       return (
                         <tr key={log.id} className="hover:bg-surface-50/50 dark:hover:bg-surface-800/20 transition-colors">
                           <td className="py-3 px-4">
@@ -1696,13 +1530,13 @@ function AdminVisitModule({ token, user }) {
                           </td>
                           <td className="py-3 px-4">
                             <div>
-                              <p className="font-semibold text-surface-900 dark:text-white">{log.city || 'Unknown City'}</p>
-                              <p className="text-[10px] text-surface-500">{log.region ? `${log.region}, ` : ''}{log.country || 'India'}</p>
+                              <p className="font-semibold text-surface-900 dark:text-white">{sessionLocationLabel(log)}</p>
+                              <p className="text-[10px] text-surface-500">{sessionLocationDetail(log)}</p>
                             </div>
                           </td>
                           <td className="py-3 px-4 font-mono text-[11px] text-surface-600 dark:text-surface-350">
-                            {log.latitude && log.longitude ? (
-                              <span>{parseFloat(log.latitude).toFixed(4)}, {parseFloat(log.longitude).toFixed(4)}</span>
+                            {point ? (
+                              <span>{point.map(value => value.toFixed(4)).join(', ')}</span>
                             ) : (
                               <span className="text-surface-400 italic">N/A</span>
                             )}
@@ -1716,7 +1550,7 @@ function AdminVisitModule({ token, user }) {
                               className="px-3 py-1 bg-brand-50 hover:bg-brand-100 dark:bg-brand-950/40 dark:hover:bg-brand-900/50 text-brand-600 dark:text-brand-400 rounded-lg text-xs font-bold transition-colors inline-flex items-center gap-1 border border-brand-200 dark:border-brand-800"
                             >
                               <MapPin className="w-3 h-3 text-brand-500" />
-                              <span>View Map</span>
+                              <span>{point ? 'View Map' : 'View Session'}</span>
                             </button>
                           </td>
                         </tr>
@@ -1788,8 +1622,8 @@ function AdminVisitModule({ token, user }) {
 
                 <div className="p-4 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-xs space-y-1.5">
                   <span className="text-[10px] font-bold text-surface-450 block uppercase tracking-wider">Road GPS Points</span>
-                  <p><b className="text-surface-500">Departure Point:</b> {selectedVisitDetails.visit.start_latitude ? `${parseFloat(selectedVisitDetails.visit.start_latitude).toFixed(5)}, ${parseFloat(selectedVisitDetails.visit.start_longitude).toFixed(5)}` : 'Logged on map'}</p>
-                  <p><b className="text-surface-500">Current / Arrival:</b> {selectedVisitDetails.visit.arrival_latitude ? `${parseFloat(selectedVisitDetails.visit.arrival_latitude).toFixed(5)}, ${parseFloat(selectedVisitDetails.visit.arrival_longitude).toFixed(5)}` : 'In transit'}</p>
+                  <p><b className="text-surface-500">Departure Point:</b> {selectedVisitDetails.visit.start_latitude ? `${parseFloat(selectedVisitDetails.visit.start_latitude).toFixed(5)}, ${parseFloat(selectedVisitDetails.visit.start_longitude).toFixed(5)}` : 'Unavailable'}</p>
+                  <p><b className="text-surface-500">Check-in:</b> {selectedVisitDetails.visit.arrival_latitude ? `${parseFloat(selectedVisitDetails.visit.arrival_latitude).toFixed(5)}, ${parseFloat(selectedVisitDetails.visit.arrival_longitude).toFixed(5)}` : 'Unavailable'}</p>
                   <p><b className="text-surface-500">Road Waypoints:</b> <span className="font-bold text-brand-600">{selectedVisitDetails.route ? selectedVisitDetails.route.length : 0} road checkpoints</span></p>
                 </div>
 
@@ -1807,16 +1641,15 @@ function AdminVisitModule({ token, user }) {
               <div>
                 <div className="flex items-center justify-between mb-2">
                   <span className="text-[10px] font-bold text-surface-450 block uppercase tracking-wider">
-                    Executive Road Trajectory (OpenStreetMap Road Network)
+                    Recorded GPS Route
                   </span>
                   <span className="text-[10px] text-brand-600 dark:text-brand-400 font-semibold">
-                    🏁 Departure • 📍 Waypoints • 🏢 Arrival Destination
+                    Departure · Waypoints · Check-in
                   </span>
                 </div>
-                <div 
-                  ref={detailMapRef} 
-                  className="w-full h-[360px] rounded-xl border border-surface-250 dark:border-surface-700 bg-surface-100 z-10 shadow-inner"
-                />
+                {hasVisitCoordinates(selectedVisitDetails) ? (
+                  <div ref={detailMapRef} className="w-full h-[360px] rounded-xl border border-surface-250 dark:border-surface-700 z-10 shadow-inner" />
+                ) : <p className="text-sm text-surface-500">No GPS coordinates were recorded for this visit.</p>}
               </div>
 
             </div>
@@ -1836,7 +1669,7 @@ function AdminVisitModule({ token, user }) {
         document.body
       )}
 
-      {/* Login & Logout IP Geolocation Modal */}
+      {/* Sign-in and sign-out location details */}
       {selectedLoginGeo && createPortal(
         <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
           <div className="bg-white dark:bg-surface-800 border border-surface-200 dark:border-surface-700 rounded-2xl shadow-2xl max-w-3xl w-full overflow-hidden flex flex-col h-[78vh]">
@@ -1850,7 +1683,7 @@ function AdminVisitModule({ token, user }) {
                     {selectedLoginGeo.full_name} — {selectedLoginGeo.action === 'login' ? 'Login Session' : 'Logout Session'}
                   </h3>
                   <p className="text-xs text-surface-500">
-                    {selectedLoginGeo.city || 'Unknown'}, {selectedLoginGeo.region || ''}, {selectedLoginGeo.country || ''} • IP: {selectedLoginGeo.ip_address}
+                    {sessionLocationLabel(selectedLoginGeo)}
                   </p>
                 </div>
               </div>
@@ -1869,8 +1702,8 @@ function AdminVisitModule({ token, user }) {
                   <p className="font-mono font-bold text-surface-900 dark:text-white mt-0.5">{selectedLoginGeo.ip_address}</p>
                 </div>
                 <div className="p-3 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700">
-                  <span className="text-[10px] text-surface-450 uppercase font-bold block">Resolved City</span>
-                  <p className="font-bold text-surface-900 dark:text-white mt-0.5">{selectedLoginGeo.city || 'N/A'}</p>
+                  <span className="text-[10px] text-surface-450 uppercase font-bold block">Location Reading</span>
+                  <p className="font-bold text-surface-900 dark:text-white mt-0.5">{sessionLocationDetail(selectedLoginGeo) || sessionLocationLabel(selectedLoginGeo)}</p>
                 </div>
                 <div className="p-3 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700">
                   <span className="text-[10px] text-surface-450 uppercase font-bold block">Network / ISP</span>
@@ -1883,11 +1716,10 @@ function AdminVisitModule({ token, user }) {
               </div>
 
               <div>
-                <span className="text-[10px] font-bold text-surface-450 block uppercase tracking-wider mb-2">Application IP Geolocation Map</span>
-                <div 
-                  ref={loginModalMapRef} 
-                  className="w-full h-[320px] rounded-xl border border-surface-250 dark:border-surface-700 bg-surface-100 z-10"
-                />
+                <span className="text-[10px] font-bold text-surface-450 block uppercase tracking-wider mb-2">Session Location Map</span>
+                {loginCoordinates(selectedLoginGeo) ? (
+                  <div ref={loginModalMapRef} className="w-full h-[320px] rounded-xl border border-surface-250 dark:border-surface-700 z-10" />
+                ) : <p className="text-sm text-surface-500">No coordinates were recorded for this event.</p>}
               </div>
             </div>
 

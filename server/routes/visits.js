@@ -640,24 +640,29 @@ router.get('/admin/metrics', authenticateToken, requireAdmin, async (req, res) =
   }
 });
 
-// GET /api/visits/user-logins - Retrieve user login/logout IP geolocation records
+// GET /api/visits/user-logins - Retrieve scoped sign-in and sign-out location records
 router.get('/user-logins', authenticateToken, async (req, res) => {
+  if (!isAdminLike(req.user.role) && req.user.role !== 'user') {
+    return res.status(403).json({ error: 'Access denied.' });
+  }
+
   try {
     let query = `
       SELECT l.id, l.user_id, u.full_name, u.email, u.role,
              l.action, l.ip_address, l.city, l.region, l.country,
-             l.latitude, l.longitude, l.isp, l.user_agent, l.created_at
+             l.latitude, l.longitude, l.isp, l.user_agent, l.created_at,
+             l.location_status, l.location_accuracy_m
       FROM user_login_logs l
-      JOIN users u ON l.user_id = u.id
-      WHERE 1=1
+      JOIN users u ON l.user_id = u.id AND l.tenant_id = u.tenant_id
+      WHERE l.tenant_id = $1
     `;
-    const params = [];
+    const params = [req.user.tenantId];
 
     if (req.user.role === 'user') {
-      query += ` AND l.user_id = $1`;
+      query += ` AND l.user_id = $2`;
       params.push(req.user.id);
     } else if (req.user.role === 'dept_admin') {
-      query += ` AND u.department_id = $1`;
+      query += ` AND u.department_id = $2`;
       params.push(req.user.departmentId);
     }
 

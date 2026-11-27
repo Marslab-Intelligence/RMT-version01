@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useId } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { 
@@ -13,61 +13,34 @@ import {
   Compass, 
   Send,
   CheckCircle2,
-  Layers,
   Crosshair,
   Loader2
 } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
+import { MAP_LAYERS, coordinates } from './mapLayers';
 import './fieldDispatch.css';
 
-/**
- * Domicilio · Moxen
- * FieldDispatchLocator: Real-world high-resolution interactive map with
- * kinetic drop-pin squash physics, radar shockwaves, and intelligent address geocoding.
- */
-
-const PRESET_DESTINATIONS = [
-  { id: 'bkc', name: 'Bandra Kurla Complex (BKC)', lat: 19.0657, lng: 72.8687, city: 'Mumbai', cp: '400051', state: 'Maharashtra', street: 'G Block, BKC' },
-  { id: 'koramangala', name: '100ft Road, Koramangala', lat: 12.9352, lng: 77.6245, city: 'Bengaluru', cp: '560034', state: 'Karnataka', street: '100 Feet Rd, 4th Block' },
-  { id: 'cybercity', name: 'DLF Cyber City, Sector 24', lat: 28.4950, lng: 77.0895, city: 'Gurugram', cp: '122002', state: 'Haryana', street: 'DLF Phase 2' },
-  { id: 'hitec', name: 'HITEC City, Madhapur', lat: 17.4474, lng: 78.3762, city: 'Hyderabad', cp: '500081', state: 'Telangana', street: 'Cyber Towers Road' },
-  { id: 'omr', name: 'Old Mahabalipuram Road (OMR)', lat: 12.9158, lng: 80.2290, city: 'Chennai', cp: '600096', state: 'Tamil Nadu', street: 'Rajiv Gandhi Salai' },
-  { id: 'hinjewadi', name: 'Rajiv Gandhi Infotech Park', lat: 18.5913, lng: 73.7389, city: 'Pune', cp: '411057', state: 'Maharashtra', street: 'Phase 1, Hinjewadi' },
-  { id: 'ecoworld', name: 'RMZ Ecoworld, Bellandur', lat: 12.9237, lng: 77.6835, city: 'Bengaluru', cp: '560103', state: 'Karnataka', street: 'Outer Ring Road, Bellandur' },
-  { id: 'cp_delhi', name: 'Connaught Place', lat: 28.6315, lng: 77.2167, city: 'New Delhi', cp: '110001', state: 'Delhi', street: 'Inner Circle' }
-];
-
-const TILE_PROVIDERS = {
-  voyager: {
-    name: 'Street',
-    url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
-    attribution: '&copy; CartoDB &copy; OpenStreetMap',
-    maxZoom: 20,
-  },
-  dark: {
-    name: 'Dark',
-    url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-    attribution: '&copy; CartoDB &copy; OpenStreetMap',
-    maxZoom: 20,
-  },
-  satellite: {
-    name: 'Satellite',
-    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-    attribution: '&copy; Esri World Imagery',
-    maxZoom: 19,
-  },
-};
+const INDIA_VIEW = [22.5, 79];
+const NO_RENEWALS = [];
 
 export function FieldDispatchLocator({
   initialClient = null,
-  renewals = [],
+  renewals = NO_RENEWALS,
   onConfirmDispatch = null,
   className = '',
 }) {
+  const { authFetch } = useAuth();
+  const searchId = useId();
   const [query, setQuery] = useState('');
   const [isSearching, setIsSearching] = useState(false);
   const [isManual, setIsManual] = useState(false);
   const [isListOpen, setIsListOpen] = useState(false);
   const [suggestions, setSuggestions] = useState([]);
+  const [searchMessage, setSearchMessage] = useState('');
+  const [pinMessage, setPinMessage] = useState('');
+  const [isLocating, setIsLocating] = useState(false);
+  const [locationMessage, setLocationMessage] = useState('');
+  const [tilesUnavailable, setTilesUnavailable] = useState(false);
 
   // Form Fields
   const [street, setStreet] = useState('');
@@ -77,8 +50,8 @@ export function FieldDispatchLocator({
 
   // Status
   const [status, setStatus] = useState('idle'); // 'idle' | 'confirmed'
-  const [currentCoords, setCurrentCoords] = useState({ lat: 12.9352, lng: 77.6245 });
-  const [activeLocationName, setActiveLocationName] = useState('Koramangala, Bengaluru');
+  const [currentCoords, setCurrentCoords] = useState(null);
+  const [activeLocationName, setActiveLocationName] = useState('Drop a destination pin');
 
   // Map Tile Mode
   const isDarkDefault = typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
@@ -86,10 +59,12 @@ export function FieldDispatchLocator({
 
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
-  const tileLayerRef = useRef(null);
   const markerRef = useRef(null);
   const circleRef = useRef(null);
-  const searchTimeoutRef = useRef(null);
+  const lookupRef = useRef(null);
+  const deviceLayerRef = useRef(null);
+  const statusRef = useRef(status);
+  statusRef.current = status;
 
   // Sync dark mode changes automatically if user hasn't explicitly chosen satellite
   useEffect(() => {
@@ -125,219 +100,213 @@ export function FieldDispatchLocator({
     });
   }, []);
 
-  // Initialize Leaflet Map
-  useEffect(() => {
-    if (!mapContainerRef.current) return;
-    if (mapInstanceRef.current) return;
+  const fillAddress = ({ street = '', number = '', city = '', cp = '' } = {}) => {
+    setStreet(street);
+    setNumber(number);
+    setCity(city);
+    setPincode(cp);
+  };
 
-    const map = L.map(mapContainerRef.current, {
-      center: [currentCoords.lat, currentCoords.lng],
-      zoom: 15,
-      zoomControl: false,
-      attributionControl: false,
-    });
+  const cancelLookup = () => {
+    lookupRef.current?.abort();
+    setIsSearching(false);
+    setSearchMessage('');
+    setPinMessage('');
+  };
 
-    const activeProvider = TILE_PROVIDERS[mapStyle] || TILE_PROVIDERS.voyager;
-    const tileLayer = L.tileLayer(activeProvider.url, {
-      maxZoom: activeProvider.maxZoom,
-      subdomains: 'abcd',
-    }).addTo(map);
+  const dropPin = async ({ lat, lng }) => {
+    if (statusRef.current === 'confirmed') return;
+    cancelLookup();
+    setCurrentCoords({ lat, lng });
+    setActiveLocationName('Dropped pin');
+    setIsListOpen(false);
+    setIsManual(true);
+    // A new pin must never keep the previous pin's address.
+    fillAddress();
+    setPinMessage('Looking up the nearest address…');
 
-    tileLayerRef.current = tileLayer;
-
-    // Pin Marker
-    const marker = L.marker([currentCoords.lat, currentCoords.lng], {
-      icon: createPinIcon(),
-      draggable: true,
-    }).addTo(map);
-
-    // Geofence Circle (50m)
-    const circle = L.circle([currentCoords.lat, currentCoords.lng], {
-      radius: 50,
-      color: '#6366f1',
-      fillColor: '#818cf8',
-      fillOpacity: 0.16,
-      weight: 1.8,
-      dashArray: '4, 4',
-    }).addTo(map);
-
-    markerRef.current = marker;
-    circleRef.current = circle;
-    mapInstanceRef.current = map;
-
-    // Handle marker drag
-    marker.on('dragend', async (e) => {
-      const pos = e.target.getLatLng();
-      circle.setLatLng(pos);
-      setCurrentCoords({ lat: pos.lat, lng: pos.lng });
-      reverseGeocode(pos.lat, pos.lng);
-    });
-
-    // Handle map click to reposition pin
-    map.on('click', async (e) => {
-      const { lat, lng } = e.latlng;
-      marker.setLatLng([lat, lng]);
-      circle.setLatLng([lat, lng]);
-      setCurrentCoords({ lat, lng });
-      reverseGeocode(lat, lng);
-    });
-
-    // Invalidate size once DOM layout stabilizes
-    setTimeout(() => {
-      try {
-        map.invalidateSize();
-      } catch (err) {}
-    }, 250);
-
-    return () => {
-      map.remove();
-      mapInstanceRef.current = null;
-    };
-  }, []);
-
-  // Update Tile Layer when style changes
-  useEffect(() => {
-    if (!mapInstanceRef.current || !tileLayerRef.current) return;
-    const activeProvider = TILE_PROVIDERS[mapStyle] || TILE_PROVIDERS.voyager;
-    tileLayerRef.current.setUrl(activeProvider.url);
-  }, [mapStyle]);
-
-  // Reverse geocoding (Nominatim)
-  const reverseGeocode = async (lat, lng) => {
+    const request = new AbortController();
+    lookupRef.current = request;
     try {
-      const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`);
-      if (res.ok) {
-        const data = await res.json();
-        if (data && data.address) {
-          const addr = data.address;
-          const st = addr.road || addr.suburb || addr.neighbourhood || addr.amenity || 'Selected Point';
-          const ct = addr.city || addr.town || addr.county || addr.state_district || 'City';
-          const pin = addr.postcode || '';
-          const bld = addr.house_number || addr.building || '';
-
-          setStreet(st);
-          setCity(ct);
-          setPincode(pin);
-          if (bld) setNumber(bld);
-          setActiveLocationName(`${st}, ${ct}`);
-        }
+      const params = new URLSearchParams({ lat, lng });
+      const response = await authFetch(`/api/field-map/reverse?${params}`, { signal: request.signal });
+      if (!response.ok) throw new Error('Lookup unavailable');
+      const [place] = await response.json();
+      if (request.signal.aborted) return;
+      if (place) {
+        fillAddress(place);
+        setActiveLocationName(place.raw);
       }
-    } catch (e) {
-      // Offline fallback: keep coordinates intact
+      setPinMessage(place?.street && place.city ? '' : 'Enter the address for this pin.');
+    } catch {
+      if (!request.signal.aborted) setPinMessage('Address lookup unavailable. Enter the address for this pin.');
     }
   };
 
-  // Search Geocoding Query (with debounce)
-  useEffect(() => {
-    if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
-    const q = query.trim();
+  const pinHandlerRef = useRef(dropPin);
+  pinHandlerRef.current = dropPin;
 
-    if (!q || q.length < 2) {
-      setSuggestions([]);
-      setIsSearching(false);
+  useEffect(() => {
+    const map = L.map(mapContainerRef.current, {
+      center: INDIA_VIEW,
+      zoom: 5,
+      zoomControl: false,
+    });
+    mapInstanceRef.current = map;
+    const observer = new ResizeObserver(() => map.invalidateSize());
+    observer.observe(mapContainerRef.current);
+    map.on('click', ({ latlng }) => pinHandlerRef.current(map.wrapLatLng(latlng)));
+
+    return () => {
+      lookupRef.current?.abort();
+      observer.disconnect();
+      map.remove();
+      mapInstanceRef.current = null;
+      markerRef.current = null;
+      circleRef.current = null;
+      deviceLayerRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    const { url, name, ...options } = MAP_LAYERS[mapStyle];
+    map.setMaxZoom(options.maxZoom);
+    setTilesUnavailable(false);
+    const tileLayer = L.tileLayer(url, options);
+    const checkTiles = () => {
+      setTilesUnavailable(!tileLayer.getContainer()?.querySelector('.leaflet-tile-loaded'));
+    };
+    tileLayer.on('load', checkTiles).addTo(map);
+    return () => tileLayer.off('load', checkTiles).remove();
+  }, [mapStyle]);
+
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!currentCoords) {
+      markerRef.current?.remove();
+      circleRef.current?.remove();
+      markerRef.current = null;
+      circleRef.current = null;
       return;
     }
 
-    setIsSearching(true);
-    searchTimeoutRef.current = setTimeout(async () => {
-      const localMatches = PRESET_DESTINATIONS.filter(
-        p => p.name.toLowerCase().includes(q.toLowerCase()) || p.city.toLowerCase().includes(q.toLowerCase())
-      );
-
-      // Search matching customer renewals if available
-      const renewalMatches = (renewals || [])
-        .filter(r => r.client_name?.toLowerCase().includes(q.toLowerCase()))
-        .slice(0, 3)
-        .map(r => ({
-          id: `renewal-${r.id}`,
-          name: `${r.client_name} Office`,
-          street: r.service || 'Corporate Office',
-          city: r.city || 'Bengaluru',
-          cp: r.pincode || '560001',
-          lat: 12.9716 + (r.id % 5) * 0.015,
-          lng: 77.5946 + (r.id % 5) * 0.015,
-          isRenewal: true,
-        }));
-
-      try {
-        const res = await fetch(
-          `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=4&countrycodes=in&q=${encodeURIComponent(q)}`
-        );
-        if (res.ok) {
-          const onlineData = await res.json();
-          const onlineFormatted = onlineData.map(item => ({
-            id: `osm-${item.place_id}`,
-            name: item.display_name.split(',')[0],
-            street: item.address?.road || item.address?.suburb || item.display_name.split(',')[0],
-            city: item.address?.city || item.address?.town || item.address?.state_district || '',
-            cp: item.address?.postcode || '',
-            lat: parseFloat(item.lat),
-            lng: parseFloat(item.lon),
-            raw: item.display_name,
-          }));
-
-          const combined = [...renewalMatches, ...localMatches, ...onlineFormatted];
-          // Deduplicate by name
-          const unique = [];
-          const seen = new Set();
-          combined.forEach(item => {
-            const key = `${item.name.toLowerCase()}-${item.city.toLowerCase()}`;
-            if (!seen.has(key)) {
-              seen.add(key);
-              unique.push(item);
-            }
-          });
-
-          setSuggestions(unique.slice(0, 5));
-        } else {
-          setSuggestions([...renewalMatches, ...localMatches].slice(0, 5));
-        }
-      } catch (err) {
-        setSuggestions([...renewalMatches, ...localMatches].slice(0, 5));
-      } finally {
-        setIsSearching(false);
-      }
-    }, 280);
-
-    return () => {
-      if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
-    };
-  }, [query, renewals]);
-
-  // Handle Initial Client Prop
-  useEffect(() => {
-    if (initialClient) {
-      const match = PRESET_DESTINATIONS.find(
-        (l) => l.name.toLowerCase().includes(initialClient.client_name?.toLowerCase() || '')
-      ) || PRESET_DESTINATIONS[1];
-
-      selectLocation(match);
+    if (!markerRef.current) {
+      const marker = L.marker(currentCoords, { icon: createPinIcon(), draggable: true }).addTo(map);
+      marker.on('dragend', () => pinHandlerRef.current(map.wrapLatLng(marker.getLatLng())));
+      markerRef.current = marker;
+      circleRef.current = L.circle(currentCoords, {
+        radius: 50,
+        color: '#6366f1',
+        fillOpacity: 0.12,
+        dashArray: '4, 4',
+        interactive: false,
+      }).addTo(map);
     }
-  }, [initialClient]);
+    markerRef.current.setLatLng(currentCoords);
+    circleRef.current.setLatLng(currentCoords);
+    if (status === 'confirmed') markerRef.current.dragging.disable();
+    else markerRef.current.dragging.enable();
+  }, [currentCoords, status, createPinIcon]);
 
-  // Select Location Action
-  const selectLocation = (loc) => {
-    const lat = loc.lat;
-    const lng = loc.lng;
+  const renewalPlace = (record) => {
+    const point = coordinates(record.client_latitude, record.client_longitude);
+    if (!point || !record.client_name) return null;
+    return {
+      id: `renewal-${record.id}`,
+      name: record.client_name,
+      street: record.client_address || '',
+      city: record.city || '',
+      cp: record.pincode || '',
+      raw: record.client_address || record.client_name,
+      lat: point[0],
+      lng: point[1],
+    };
+  };
 
+  const searchPlaces = async (event) => {
+    event.preventDefault();
+    const q = query.trim();
+    if (q.length < 2) return;
+    cancelLookup();
+    const request = new AbortController();
+    lookupRef.current = request;
+    setIsSearching(true);
+    const knownPlaces = renewals
+      .filter(record => record.client_name?.toLowerCase().includes(q.toLowerCase()))
+      .map(renewalPlace)
+      .filter(Boolean)
+      .filter((place, index, places) => places.findIndex(item => item.name === place.name && item.lat === place.lat && item.lng === place.lng) === index)
+      .slice(0, 4);
+    setSuggestions(knownPlaces);
+    setIsListOpen(true);
+    try {
+      const response = await authFetch(`/api/field-map/search?${new URLSearchParams({ q })}`, { signal: request.signal });
+      if (!response.ok) throw new Error('Search unavailable');
+      const places = await response.json();
+      if (request.signal.aborted) return;
+      setSuggestions([...knownPlaces, ...places]);
+      setSearchMessage(knownPlaces.length || places.length ? '' : 'No places found. Try adding the city or pincode.');
+    } catch {
+      if (!request.signal.aborted) setSearchMessage(knownPlaces.length ? 'Showing saved client locations. Online search is unavailable.' : 'Place search is temporarily unavailable. You can still drop a pin.');
+    } finally {
+      if (!request.signal.aborted) setIsSearching(false);
+    }
+  };
+
+  const selectLocation = (place) => {
+    cancelLookup();
+    const { lat, lng } = place;
     setCurrentCoords({ lat, lng });
-    setQuery(loc.name);
-    setStreet(loc.street || loc.name);
-    setNumber(loc.number || '12');
-    setCity(loc.city);
-    setPincode(loc.cp || '');
-    setActiveLocationName(`${loc.name}, ${loc.city}`);
+    setQuery(place.name);
+    fillAddress(place);
+    setActiveLocationName(place.raw || place.name);
     setIsListOpen(false);
     setIsManual(true);
+    setStatus('idle');
+    mapInstanceRef.current?.setView([lat, lng], 16);
+  };
 
-    if (mapInstanceRef.current && markerRef.current && circleRef.current) {
-      markerRef.current.setLatLng([lat, lng]);
-      circleRef.current.setLatLng([lat, lng]);
-      mapInstanceRef.current.flyTo([lat, lng], 16, {
-        duration: 1.4,
-        easeLinearity: 0.25,
-      });
+  useEffect(() => {
+    if (!initialClient) return;
+    const stored = renewalPlace(initialClient);
+    const address = initialClient.client_address || initialClient.client_name || '';
+    if (stored) {
+      selectLocation(stored);
+    } else {
+      handleClear();
+      setQuery(address);
+      setActiveLocationName('Search or drop a destination pin');
+      mapInstanceRef.current?.setView(INDIA_VIEW, 5);
     }
+  }, [initialClient?.id]);
+
+  const locateDevice = () => {
+    if (!navigator.geolocation) {
+      setLocationMessage('Device location is unavailable in this browser.');
+      return;
+    }
+    const map = mapInstanceRef.current;
+    setLocationMessage('');
+    setIsLocating(true);
+    navigator.geolocation.getCurrentPosition(({ coords }) => {
+      if (mapInstanceRef.current !== map) return;
+      const point = [coords.latitude, coords.longitude];
+      deviceLayerRef.current?.remove();
+      deviceLayerRef.current = L.layerGroup([
+        L.circle(point, { radius: coords.accuracy, color: '#2563eb', fillOpacity: 0.12, interactive: false }),
+        L.circleMarker(point, { radius: 7, fillColor: '#2563eb', fillOpacity: 1, color: '#fff', weight: 2 })
+          .bindTooltip(`Your location (±${Math.round(coords.accuracy)} m)`),
+      ]).addTo(map);
+      map.fitBounds(L.latLng(point).toBounds(Math.max(coords.accuracy, 30) * 2), { padding: [24, 24], maxZoom: 17 });
+      setLocationMessage(`Your location · ±${Math.round(coords.accuracy)} m`);
+      setIsLocating(false);
+    }, (error) => {
+      if (mapInstanceRef.current !== map) return;
+      setLocationMessage(error.code === 1 ? 'Allow location access in your browser to see your position.' : 'Could not get your device location. Try again.');
+      setIsLocating(false);
+    }, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
   };
 
   // Zoom controls
@@ -349,7 +318,7 @@ export function FieldDispatchLocator({
 
   // Recenter to current pin
   const handleRecenter = () => {
-    if (!mapInstanceRef.current) return;
+    if (!mapInstanceRef.current || !currentCoords) return;
     mapInstanceRef.current.flyTo([currentCoords.lat, currentCoords.lng], 16, {
       duration: 1.0,
     });
@@ -357,18 +326,19 @@ export function FieldDispatchLocator({
 
   // Reset/Clear
   const handleClear = () => {
+    cancelLookup();
     setQuery('');
-    setStreet('');
-    setNumber('');
-    setCity('');
-    setPincode('');
+    fillAddress();
+    setCurrentCoords(null);
+    setActiveLocationName('Drop a destination pin');
     setStatus('idle');
     setSuggestions([]);
+    setIsListOpen(false);
   };
 
   // Confirm Dispatch Destination
   const handleConfirm = () => {
-    if (!street || !city) return;
+    if (!currentCoords || !street.trim() || !city.trim()) return;
     setStatus('confirmed');
     if (onConfirmDispatch) {
       onConfirmDispatch({
@@ -396,7 +366,7 @@ export function FieldDispatchLocator({
             <h2>Client Site Locator</h2>
             <p className="fd-lede">
               {status === 'confirmed'
-                ? 'Target site coordinates verified and locked for field deployment.'
+                ? 'The selected destination pin is locked.'
                 : 'Search any Indian tech park, address, or click anywhere on the map.'}
             </p>
           </header>
@@ -405,8 +375,8 @@ export function FieldDispatchLocator({
             {status !== 'confirmed' ? (
               <>
                 {/* Search Box with Autocomplete */}
-                <div className="fd-buscar">
-                  <label className="fd-et" htmlFor="fd-search-input">
+                <form className="fd-buscar" onSubmit={searchPlaces}>
+                  <label className="fd-et" htmlFor={searchId}>
                     Client Location / Address Search
                   </label>
                   <div className="fd-caja">
@@ -416,16 +386,19 @@ export function FieldDispatchLocator({
                       <Search className="fd-lupa" />
                     )}
                     <input
-                      id="fd-search-input"
+                      id={searchId}
                       type="text"
                       value={query}
                       onChange={(e) => {
+                        cancelLookup();
                         setQuery(e.target.value);
-                        setIsListOpen(true);
+                        setSuggestions([]);
+                        setIsListOpen(false);
                       }}
                       onFocus={() => setIsListOpen(true)}
                       placeholder="e.g. Koramangala, RMZ Ecoworld, BKC, Manyata..."
                       autoComplete="off"
+                      maxLength={200}
                     />
                     {query && (
                       <button
@@ -439,29 +412,33 @@ export function FieldDispatchLocator({
                     )}
                   </div>
 
-                  {/* Suggestion Dropdown */}
+                  <button type="submit" className="fd-mano mt-2" disabled={isSearching || query.trim().length < 2}>
+                    Search map
+                  </button>
+                  {searchMessage && <p className="mt-2 text-xs" role="status">{searchMessage}</p>}
+                  {/* Search results */}
                   {isListOpen && suggestions.length > 0 && (
                     <ul className="fd-lista">
                       {suggestions.map((sug) => (
                         <li
                           key={sug.id}
-                          className="fd-sug"
-                          onClick={() => selectLocation(sug)}
                         >
+                          <button type="button" className="fd-sug w-full text-left" onClick={() => selectLocation(sug)}>
                           <span className="fd-sug-i">
                             <MapPin className="w-4 h-4" />
                           </span>
                           <div className="fd-sug-t">
                             <span className="fd-sug-1">{sug.name}</span>
                             <span className="fd-sug-2">
-                              {sug.city ? `${sug.city} · ` : ''}{sug.cp || 'India'}
+                              {sug.raw}
                             </span>
                           </div>
+                          </button>
                         </li>
                       ))}
                     </ul>
                   )}
-                </div>
+                </form>
 
                 {/* Manual toggle */}
                 <div className="fd-mano-fila">
@@ -478,6 +455,7 @@ export function FieldDispatchLocator({
                   </span>
                 </div>
 
+                {pinMessage && <p className="text-xs" role="status">{pinMessage}</p>}
                 {/* Structured Address Fields */}
                 <div className="fd-campos">
                   <label className="fd-campo c-calle">
@@ -486,7 +464,7 @@ export function FieldDispatchLocator({
                       <input
                         type="text"
                         value={street}
-                        onChange={(e) => setStreet(e.target.value)}
+                        onChange={(e) => { cancelLookup(); setStreet(e.target.value); }}
                         placeholder="Street or Tech Park"
                         disabled={!isManual}
                       />
@@ -502,7 +480,7 @@ export function FieldDispatchLocator({
                       <input
                         type="text"
                         value={number}
-                        onChange={(e) => setNumber(e.target.value)}
+                        onChange={(e) => { cancelLookup(); setNumber(e.target.value); }}
                         placeholder="Suite # / Floor"
                         disabled={!isManual}
                       />
@@ -518,7 +496,7 @@ export function FieldDispatchLocator({
                       <input
                         type="text"
                         value={city}
-                        onChange={(e) => setCity(e.target.value)}
+                        onChange={(e) => { cancelLookup(); setCity(e.target.value); }}
                         placeholder="City"
                         disabled={!isManual}
                       />
@@ -534,7 +512,7 @@ export function FieldDispatchLocator({
                       <input
                         type="text"
                         value={pincode}
-                        onChange={(e) => setPincode(e.target.value)}
+                        onChange={(e) => { cancelLookup(); setPincode(e.target.value); }}
                         placeholder="PIN"
                         maxLength={6}
                         disabled={!isManual}
@@ -549,12 +527,12 @@ export function FieldDispatchLocator({
                 {/* Confirm Dispatch Button */}
                 <button
                   type="button"
-                  disabled={!street || !city}
+                  disabled={!currentCoords || !street.trim() || !city.trim()}
                   onClick={handleConfirm}
                   className="fd-confirma"
                 >
                   <Send className="w-4 h-4" />
-                  <span>Verify & Lock Dispatch Destination</span>
+                  <span>Lock Dispatch Destination</span>
                 </button>
               </>
             ) : (
@@ -569,7 +547,7 @@ export function FieldDispatchLocator({
                     <span>{city} {pincode ? ` - ${pincode}` : ''}</span>
                     <em className="fd-ficha-ubi">
                       <Check className="w-3.5 h-3.5" />
-                      Geofence Verified • Destination Locked
+                      Destination Locked
                     </em>
                   </div>
                   <div className="fd-ficha-ac">
@@ -595,7 +573,7 @@ export function FieldDispatchLocator({
                   <div className="flex justify-between items-center">
                     <span className="text-surface-400">GPS Coordinates:</span>
                     <span className="font-mono font-bold text-surface-900 dark:text-surface-100">
-                      {currentCoords.lat.toFixed(5)}° N, {currentCoords.lng.toFixed(5)}° E
+                      {currentCoords?.lat.toFixed(5)}, {currentCoords?.lng.toFixed(5)}
                     </span>
                   </div>
                   <div className="flex justify-between items-center">
@@ -612,6 +590,11 @@ export function FieldDispatchLocator({
 
         {/* Right Column: High-Resolution Real Leaflet Map */}
         <div className="fd-mapa relative" role="region" aria-label="Interactive Field Dispatch Map">
+          {tilesUnavailable && (
+            <p role="status" className="absolute left-1/2 top-4 z-[1000] -translate-x-1/2 rounded-lg bg-surface-50 px-3 py-2 text-xs text-surface-900 shadow-md dark:bg-surface-900 dark:text-surface-100">
+              Map tiles are temporarily unavailable.
+            </p>
+          )}
           
           {/* Top Overlays: Compass & Layer Switcher */}
           <div className="fd-norte-badge" aria-hidden="true">
@@ -621,11 +604,12 @@ export function FieldDispatchLocator({
 
           <div className="fd-map-controls-top">
             {/* Tile Layer Pills */}
-            <div className="fd-layer-pills" role="radiogroup" aria-label="Map Style">
-              {Object.entries(TILE_PROVIDERS).map(([key, provider]) => (
+            <div className="fd-layer-pills" role="group" aria-label="Map Style">
+              {Object.entries(MAP_LAYERS).map(([key, provider]) => (
                 <button
                   key={key}
                   type="button"
+                  aria-pressed={mapStyle === key}
                   onClick={() => setMapStyle(key)}
                   className={`fd-layer-btn ${mapStyle === key ? 'is-active' : ''}`}
                 >
@@ -655,20 +639,23 @@ export function FieldDispatchLocator({
               <button
                 type="button"
                 onClick={handleRecenter}
+                disabled={!currentCoords}
                 title="Recenter to Pin"
                 aria-label="Recenter to pin"
               >
+                <MapPin className="w-3.5 h-3.5" />
+              </button>
+              <button type="button" onClick={locateDevice} disabled={isLocating} title="My location" aria-label="My location">
                 <Crosshair className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>
 
           {/* Location Info Label */}
-          <div className="fd-rotulo-overlay animate-fade-in" aria-hidden="true">
-            <b>{activeLocationName}</b>
-            <span className="font-mono">
-              {currentCoords.lat.toFixed(4)}° N, {currentCoords.lng.toFixed(4)}° E
-            </span>
+          <div className="fd-rotulo-overlay animate-fade-in" role="status">
+            <b title={activeLocationName}>{activeLocationName}</b>
+            {currentCoords && <span className="font-mono">{currentCoords.lat.toFixed(5)}, {currentCoords.lng.toFixed(5)}</span>}
+            {locationMessage && <span className="!whitespace-normal">{locationMessage}</span>}
           </div>
 
           {/* Real Leaflet Map Container */}

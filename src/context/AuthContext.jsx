@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { readSharedLogoutLocation } from '../lib/browserLocation';
 
 const AuthContext = createContext(null);
 const REFRESH_LEAD = 2 * 60 * 1000;
@@ -189,14 +190,18 @@ export const AuthProvider = ({ children }) => {
     if (signingOut.current) return;
     signingOut.current = true;
     const pending = refreshRef.current?.promise;
+    const locationRequest = readSharedLogoutLocation(user?.id).catch(() => ({ status: 'unavailable' }));
     applySession(null);
     // Let an active rotation finish so logout revokes the latest cookie.
     const controller = new AbortController();
     const deadline = setTimeout(() => controller.abort(), SESSION_REQUEST_DEADLINE);
     try {
+      const location = await locationRequest;
       await pending?.catch(() => {});
       await withSessionLock(controller.signal, () => fetch('/api/auth/logout', {
         method: 'POST', credentials: 'include', signal: controller.signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ location, locationUserId: user?.id }),
       }));
     } catch (error) {
       console.warn('Logout API call failed:', error.message);
@@ -204,7 +209,7 @@ export const AuthProvider = ({ children }) => {
       clearTimeout(deadline);
       signingOut.current = false;
     }
-  }, [applySession]);
+  }, [applySession, user?.id]);
 
   const value = useMemo(
     () => ({ user, token, loading, restoreError, restoreSession, login, logout, getValidToken, authFetch, setUser }),

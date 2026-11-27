@@ -5,6 +5,7 @@ import db from '../db.js';
 import { authenticateToken, requireRole } from '../middleware/auth.js';
 import { runWithTenantContext } from '../context/tenantContext.js';
 import { issueSession, issueRefreshToken, setRefreshCookie } from './auth.js';
+import { logUserSessionLocation } from '../utils/sessionLocation.js';
 import { toPublic, secretsOf, encryptSecrets, providerById, providersForDomain, bypass } from '../services/sso/store.js';
 import { resolveUser, makeTicket, redeemTicket, SsoError } from '../services/sso/provision.js';
 import { discover, newPkce, authUrl, exchangeCode, verifyIdToken } from '../services/sso/oidc.js';
@@ -161,7 +162,8 @@ async function finishLogin(req, res, user) {
   const refreshToken = await issueRefreshToken(user.id, user.tenant_id, req);
   setRefreshCookie(res, refreshToken, req);
   await db.query(`INSERT INTO activity_logs (tenant_id, user_id, action, entity_type, details) VALUES ($1,$2,'login','user',$3)`, [user.tenant_id, user.id, `${user.full_name} signed in via SSO.`]).catch(() => {});
-  return { token, mfaVerified: true, requiresMfa: false, mustChangePassword: false, user: { id: user.id, username: user.username, fullName: user.full_name, email: user.email, role: user.role, departmentId: user.department_id, categoryId: user.category_id, avatarColor: user.avatar_color, avatarUrl: user.avatar_url ?? null, mustChangePassword: false } };
+  const sessionLocationLogId = await logUserSessionLocation(user, 'login', req);
+  return { token, sessionLocationLogId, mfaVerified: true, requiresMfa: false, mustChangePassword: false, user: { id: user.id, username: user.username, fullName: user.full_name, email: user.email, role: user.role, departmentId: user.department_id, categoryId: user.category_id, avatarColor: user.avatar_color, avatarUrl: user.avatar_url ?? null, mustChangePassword: false } };
 }
 
 // Exchanges a short-lived OIDC/SAML ticket for a real session — keeps the identity token out of the browser URL / history.

@@ -5,6 +5,7 @@ import toast from 'react-hot-toast';
 import SupportRequestModal from '../components/auth/SupportRequestModal';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { readBrowserLocation, setSessionLocationSharing } from '../lib/browserLocation';
 import MfaStep from '../components/auth/MfaStep';
 import CodeSignIn from '../components/auth/CodeSignIn';
 import ResetWithCode from '../components/auth/ResetWithCode';
@@ -34,6 +35,8 @@ export default function Login({ initialMode = 'signin', isDemo = false }) {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [locationSession, setLocationSession] = useState(null);
+  const [sharingLocation, setSharingLocation] = useState(false);
 
   // Demo accounts
   const [demo, setDemo] = useState({ accounts: [] });
@@ -164,7 +167,7 @@ export default function Login({ initialMode = 'signin', isDemo = false }) {
     return () => clearTimeout(t);
   }, [email]);
 
-  const handleLoginSuccess = (data) => {
+  const enterWorkspace = (data) => {
     login(data);
     if (data.mfa && data.mfa.required && !data.mfa.enrolled && data.mfa.graceUntil) {
       toast(`Set up your authenticator app in Settings before ${new Date(data.mfa.graceUntil).toLocaleDateString()}.`, {
@@ -180,6 +183,38 @@ export default function Login({ initialMode = 'signin', isDemo = false }) {
     } else {
       toast.success(`Signed in as ${data.user?.fullName || data.user?.username || 'User'}`);
       navigate('/', { replace: true });
+    }
+  };
+
+  const handleLoginSuccess = (data) => {
+    setSessionLocationSharing(null);
+    if (data.sessionLocationLogId && window.isSecureContext && navigator.geolocation &&
+      ['user', 'dept_admin', 'super_admin'].includes(data.user?.role)) {
+      setLocationSession(data);
+    } else {
+      enterWorkspace(data);
+    }
+  };
+
+  const shareSessionLocation = async () => {
+    if (sharingLocation) return;
+    setSharingLocation(true);
+    const location = await readBrowserLocation();
+    try {
+      const response = await fetch(`/api/auth/session-location/${locationSession.sessionLocationLogId}`, {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${locationSession.token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(location),
+        signal: AbortSignal.timeout(4000),
+      });
+      if (!response.ok) throw new Error('Session location was not saved.');
+      if (location.status === 'browser') setSessionLocationSharing(locationSession.user.id);
+      if (location.status === 'denied') toast('Location permission was denied. You’re signed in.');
+      else if (location.status !== 'browser') toast('Your browser could not get a location. You’re signed in.');
+    } catch {
+      toast.error('Your sign-in location could not be saved.');
+    } finally {
+      enterWorkspace(locationSession);
     }
   };
 
@@ -388,6 +423,33 @@ export default function Login({ initialMode = 'signin', isDemo = false }) {
       {isDarkMode ? <Sun className="w-4 h-4 text-amber-300" /> : <Moon className="w-4 h-4 text-slate-700" />}
     </button>
   );
+
+  if (locationSession) {
+    return (
+      <main className="sm-escena">
+        <section className="sm-lado">
+          <div className="sm-top-nav">{ThemeToggle}</div>
+          <div className="sm-vistas">
+            <div className="sm-vista">
+              <h1>Share your browser location?</h1>
+              <p className="sm-sub">
+                Your workspace administrators can see your device location for this sign-in and when you sign
+                out from this tab. You can continue without sharing.
+              </p>
+              <div className="sm-form mt-4">
+                <button type="button" className="sm-enviar" onClick={shareSessionLocation} disabled={sharingLocation}>
+                  {sharingLocation ? 'Getting your location…' : 'Share location and continue'}
+                </button>
+                <button type="button" className="as-link" onClick={() => enterWorkspace(locationSession)} disabled={sharingLocation}>
+                  Continue without sharing
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    );
+  }
 
   // ============================================================
   // Full-width step screens: second factor, mandatory password

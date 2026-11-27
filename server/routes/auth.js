@@ -3,7 +3,7 @@ import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import db from '../db.js';
 import { authenticateToken } from '../middleware/auth.js';
-import { logUserSessionLocation } from '../utils/geoIp.js';
+import { logUserSessionLocation, parseSessionLocation } from '../utils/sessionLocation.js';
 import { hashPassword, verifyPassword, validatePasswordStrength } from '../utils/passwordPolicy.js';
 import {
   startEnrolment, confirmEnrolment, verifyCode, verifyMfaTokenOrBackup, getMfaStatus, regenerateBackupCodes,
@@ -546,12 +546,13 @@ async function finishUserLogin(req, res, user, { mfa = null, mfaUsed = false, mf
       after: { mfaUsed, mfaMethod, ip: req.ip }
     });
 
-    logUserSessionLocation(user.id, 'login', req);
+    const sessionLocationLogId = await logUserSessionLocation(user, 'login', req);
     setRefreshCookie(res, refreshToken, req);
 
     const scopeNames = await fetchScopeNames(user.department_id, user.category_id);
     res.json({
       token: accessToken,
+      sessionLocationLogId,
       mfaVerified: true,
       requiresMfa: false,
       mfa,
@@ -1382,18 +1383,47 @@ router.post('/refresh', async (req, res) => {
 // LOGOUT ENDPOINT
 // ==========================================
 
+router.put('/session-location/:id', authenticateToken, async (req, res) => {
+  const id = Number(req.params.id);
+  const location = parseSessionLocation(req.body);
+  if (!Number.isInteger(id) || id <= 0 || id > 2147483647 || !location || location.status === 'not_shared') {
+    return res.status(400).json({ error: 'Invalid browser location reading.' });
+  }
+
+  try {
+    const { rowCount } = await db.query(`
+      UPDATE user_login_logs
+      SET location_status = $1, latitude = $2, longitude = $3, location_accuracy_m = $4
+      WHERE id = $5 AND user_id = $6 AND tenant_id = $7
+        AND action = 'login' AND location_status = 'not_shared'
+        AND created_at > NOW() - INTERVAL '15 minutes'
+    `, [location.status, location.latitude ?? null, location.longitude ?? null,
+      location.accuracy ?? null, id, req.user.id, req.user.tenantId]);
+
+    if (!rowCount) return res.status(404).json({ error: 'A pending sign-in location was not found.' });
+    return res.sendStatus(204);
+  } catch (err) {
+    console.error('[Session location] Could not store reading:', err.message);
+    return res.status(500).json({ error: 'Could not record the browser location.' });
+  }
+});
+
 router.post('/logout', async (req, res) => {
   const incomingRefreshToken = req.cookies?.[REFRESH_COOKIE];
 
   if (incomingRefreshToken) {
     try {
       const tokenHash = crypto.createHash('sha256').update(incomingRefreshToken).digest('hex');
-      const { rows } = await db.query(`SELECT user_id FROM refresh_tokens WHERE token_hash = $1`, [tokenHash]);
-      if (rows.length > 0) {
-        logUserSessionLocation(rows[0].user_id, 'logout', req);
-      }
-      await db.query(`UPDATE refresh_tokens SET revoked = 1 WHERE token_hash = $1`, [tokenHash]);
+      const { rows } = await db.query(`
+        UPDATE refresh_tokens SET revoked = 1
+        WHERE token_hash = $1 AND revoked = 0
+        RETURNING user_id AS id, tenant_id
+      `, [tokenHash]);
       await db.query(`UPDATE user_sessions SET is_revoked = TRUE WHERE session_token_hash = $1`, [tokenHash]);
+      if (rows[0]) {
+        const location = req.body?.locationUserId === rows[0].id ? parseSessionLocation(req.body.location) || undefined : undefined;
+        await logUserSessionLocation(rows[0], 'logout', req, location);
+      }
     } catch (err) {
       console.error('[Logout revocation error]:', err.message);
     }

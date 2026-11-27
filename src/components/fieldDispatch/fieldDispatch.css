@@ -516,13 +516,15 @@
   background: #0f172a;
 }
 
+.fd-dark-tiles {
+  filter: invert(0.92) hue-rotate(180deg) saturate(0.75) brightness(0.88);
+}
+
 /* Custom Leaflet Moxen Drop-Pin Marker */
 .fd-marker-wrapper {
   position: relative;
   width: 44px;
   height: 52px;
-  margin-left: -22px;
-  margin-top: -50px;
   pointer-events: auto;
   cursor: pointer;
 }
@@ -530,7 +532,7 @@
 .fd-pin-icon {
   position: absolute;
   left: 2px;
-  top: 0;
+  top: 3px;
   width: 40px;
   height: 50px;
   animation: fd-pin-drop 0.65s var(--fd-muelle) both;
