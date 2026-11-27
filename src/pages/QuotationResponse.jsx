@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import { CheckCircle2, XCircle, FileText, ArrowRight, ShieldCheck, RefreshCw, Send, AlertTriangle } from 'lucide-react';
 import toast from 'react-hot-toast';
+import PageLoader from '../components/common/PageLoader';
 
 export default function QuotationResponse() {
   const [searchParams] = useSearchParams();
@@ -77,12 +78,7 @@ export default function QuotationResponse() {
   };
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-slate-900 text-white flex flex-col items-center justify-center p-4">
-        <RefreshCw className="w-10 h-10 text-indigo-400 animate-spin mb-4" />
-        <p className="text-slate-400 text-sm">Verifying quotation details securely...</p>
-      </div>
-    );
+    return <PageLoader fullScreen label="Verifying quotation details securely…" />;
   }
 
   if (error) {

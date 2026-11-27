@@ -12,6 +12,7 @@ import toast from 'react-hot-toast';
 import PageHeader from '../components/common/PageHeader';
 import RenewalForm from '../components/RenewalForm';
 import EmptyState from '../components/common/EmptyState';
+import PageLoader from '../components/common/PageLoader';
 import RadialGauge from '../components/RadialGauge';
 import ClientEmailFullScreenView from '../components/automation/ClientEmailFullScreenView';
 import RenewalIntelCard from '../components/intel/RenewalIntelCard';
@@ -191,11 +192,7 @@ export default function ClientDetails() {
   };
 
   if (loading) {
-    return (
-      <div className="flex h-64 items-center justify-center">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-600"></div>
-      </div>
-    );
+    return <PageLoader compact label="Loading client details…" />;
   }
 
   if (!client) {

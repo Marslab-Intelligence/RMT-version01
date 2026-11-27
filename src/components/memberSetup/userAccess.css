@@ -18,21 +18,67 @@
 .ua-top h1 { margin: 10px 0 8px; font-size: clamp(28px, 3.2vw, 36px); font-weight: 800; letter-spacing: -.03em; line-height: 1.02; }
 .ua-sub { margin: 0; max-width: 620px; font-size: 14px; line-height: 1.5; color: var(--ms-ink-2); }
 .ua-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.ua-seats { display: inline-flex; align-items: center; gap: 10px; height: 44px; padding: 0 8px 0 14px; border-radius: 999px; background: var(--ms-paper); border: 1.5px solid var(--ms-line); font-size: 13px; color: var(--ms-ink-2); }
+.ua-seats { display: inline-flex; align-items: center; gap: 10px; height: 44px; padding: 0 8px 0 14px; border-radius: 999px; background: color-mix(in srgb, var(--ms-paper) 65%, transparent); backdrop-filter: blur(16px) saturate(180%); -webkit-backdrop-filter: blur(16px) saturate(180%); border: 1px solid var(--ms-line); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28); font-size: 13px; color: var(--ms-ink-2); }
 .ua-seats svg { width: 16px; height: 16px; color: var(--ms-accent); }
 .ua-seats b { color: var(--ms-ink); font-weight: 800; font-variant-numeric: tabular-nums; }
 .ua-seats .ua-free { padding: 3px 8px; border-radius: 999px; background: var(--ms-accent-s); color: var(--ms-accent); font-size: 11.5px; font-weight: 800; }
 .ua-seats a { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 12px; border-radius: 999px; font-size: 12px; font-weight: 700; color: var(--ms-accent); text-decoration: none; transition: background-color .2s; }
 .ua-seats a:hover { background: var(--ms-accent-s); }
 .ua-seats a svg { width: 12px; height: 12px; }
-.ua-go { display: inline-flex; align-items: center; gap: 10px; height: 46px; padding: 0 20px 0 22px; border: 0; border-radius: 999px; background: var(--ms-accent); color: var(--ms-on-accent); font-size: 14.5px; font-weight: 700;
-  box-shadow: 0 18px 28px -14px rgba(97, 28, 105, .7), inset 0 1px 0 rgba(255, 255, 255, .22); transition: transform .4s var(--ms-spring), opacity .2s; }
-.dark .ua-go { box-shadow: 0 18px 28px -14px rgba(0, 0, 0, .8), inset 0 1px 0 rgba(255, 255, 255, .3); }
+.ua-go { display: inline-flex; align-items: center; gap: 10px; height: 46px; padding: 0 20px 0 22px; border-radius: 999px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--ms-accent) 82%, transparent) 0%, color-mix(in srgb, var(--ms-accent) 62%, transparent) 100%);
+  backdrop-filter: blur(18px) saturate(190%); -webkit-backdrop-filter: blur(18px) saturate(190%);
+  border: 1px solid rgba(255, 255, 255, .32); border-top-color: rgba(255, 255, 255, .58);
+  color: var(--ms-on-accent); font-size: 14.5px; font-weight: 700;
+  box-shadow: 0 14px 26px -12px rgba(97, 28, 105, .55), inset 0 1px 1px rgba(255, 255, 255, .45); transition: transform .4s var(--ms-spring), opacity .2s, box-shadow .25s; }
+.dark .ua-go {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--ms-accent) 46%, transparent) 0%, color-mix(in srgb, var(--ms-accent) 26%, transparent) 100%);
+  border-color: rgba(255, 255, 255, .18); border-top-color: rgba(255, 255, 255, .38);
+  color: #fff;
+  box-shadow: 0 14px 28px -12px rgba(0, 0, 0, .75), inset 0 1px 1px rgba(255, 255, 255, .30); }
 .ua-go svg { width: 17px; height: 17px; transition: transform .5s var(--ms-spring); }
 .ua-go:hover:not(:disabled) { transform: translateY(-2px); }
 .ua-go:hover:not(:disabled) .ua-arrow { transform: translateX(4px); }
 .ua-go:active:not(:disabled) { transform: scale(.97); }
 .ua-go:disabled { opacity: .45; cursor: not-allowed; }
+
+/* Pricing page header: keep the shared hero language, but give its dense action set
+   an intentional second tier instead of relying on flex wrapping. */
+.pricing-hero { gap: 0; padding: 26px 30px 24px; }
+.pricing-hero .ua-top { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; width: 100%; }
+.pricing-hero-copy { max-width: 780px; }
+.pricing-hero .ua-kicker { gap: 9px 12px; }
+.pricing-hero .ua-kicker > span { position: relative; }
+.pricing-hero .ua-kicker > span::before { content: ''; width: 3px; height: 3px; margin-right: 3px; border-radius: 50%; background: currentColor; opacity: .45; }
+.pricing-hero .ua-top h1 { margin: 12px 0 9px; font-size: clamp(29px, 2.4vw, 38px); line-height: 1.05; }
+.pricing-hero .ua-sub { max-width: 760px; line-height: 1.55; }
+.pricing-actionbar { width: 100%; justify-content: space-between; gap: 14px; padding-top: 18px; border-top: 1px solid var(--ms-line); }
+.pricing-margin-summary { flex: 0 0 auto; min-width: max-content; height: 42px; }
+.pricing-action-group { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 9px; margin-left: auto; }
+.pricing-secondary-action { height: 42px; padding: 0 16px; gap: 8px; color: var(--ms-ink-2); font-size: 12.5px; font-weight: 750; cursor: pointer; transition: color .2s, border-color .2s, background-color .2s, transform .2s; }
+.pricing-secondary-action:hover:not(:disabled) { color: var(--ms-ink); border-color: var(--ms-accent); background: var(--ms-accent-s); transform: translateY(-1px); }
+.pricing-secondary-action:disabled { opacity: .55; cursor: wait; }
+.pricing-primary-action { height: 44px; padding-inline: 20px 18px; font-size: 13px; }
+.pricing-notification-action { display: flex; align-items: center; padding-left: 9px; margin-left: 2px; border-left: 1px solid var(--ms-line); }
+
+@media (max-width: 900px) {
+  .pricing-actionbar { align-items: stretch; }
+  .pricing-margin-summary { width: 100%; justify-content: flex-start; }
+  .pricing-action-group { width: 100%; margin-left: 0; justify-content: flex-start; }
+}
+
+@media (max-width: 560px) {
+  .pricing-hero { padding: 21px 18px 18px; }
+  .pricing-hero .ua-kicker { font-size: 10px; letter-spacing: .075em; }
+  .pricing-hero .ua-kicker > span::before { display: none; }
+  .pricing-hero .ua-top h1 { margin-top: 11px; font-size: 28px; }
+  .pricing-hero .ua-sub { font-size: 13px; }
+  .pricing-actionbar { padding-top: 15px; }
+  .pricing-action-group { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; }
+  .pricing-secondary-action { width: 100%; justify-content: center; padding-inline: 11px; }
+  .pricing-primary-action { grid-column: 1 / -1; grid-row: 2; width: 100%; justify-content: center; }
+  .pricing-notification-action { grid-column: 3; grid-row: 1; padding-left: 8px; }
+}
 
 /* role cards: they double as the role filter */
 .ua-roles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }

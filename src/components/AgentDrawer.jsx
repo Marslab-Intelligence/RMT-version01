@@ -559,7 +559,6 @@ export default function AgentDrawer() {
           <span className="ask-dock-orb">
             <DotGlobe points={340} radius={.3} />
             <img className="ask-dock-logo ask-logo-light" src="/Marslab_RLogo_Alpha_BG.svg" alt="" /><img className="ask-dock-logo ask-logo-dark" src="/Marslab_RLogo_White.svg" alt="" />
-            <i className="ask-online" />
           </span>
         </button>
       )}
@@ -586,7 +585,7 @@ export default function AgentDrawer() {
             onKeyDown={resizeDrawerWithKey}
           />
           <header className="ask-head">
-            <span className="ask-avatar" aria-hidden="true"><DotGlobe points={240} orbit={false} radius={.44} /><img className="ask-dock-logo ask-logo-light" src="/Marslab_RLogo_Alpha_BG.svg" alt="" /><img className="ask-dock-logo ask-logo-dark" src="/Marslab_RLogo_White.svg" alt="" /><i className="ask-online" /></span>
+            <span className="ask-avatar" aria-hidden="true"><DotGlobe points={240} orbit={false} radius={.44} /><img className="ask-dock-logo ask-logo-light" src="/Marslab_RLogo_Alpha_BG.svg" alt="" /><img className="ask-dock-logo ask-logo-dark" src="/Marslab_RLogo_White.svg" alt="" /></span>
             <div className="ask-who">
               <h2>{profile.displayName}</h2>
               {busy && <p className="ask-sub"><Drum text="Thinking…" /></p>}

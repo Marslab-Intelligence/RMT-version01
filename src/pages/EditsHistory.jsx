@@ -8,6 +8,7 @@ import toast from 'react-hot-toast';
 import { formatCurrency, formatDate, formatDateTime, getStatusColor } from '../utils/formatters';
 import EmptyState from '../components/common/EmptyState';
 import ViewState from '../components/common/ViewState';
+import NotificationBell from '../components/common/NotificationBell';
 
 export default function EditsHistory() {
   const { user, authFetch } = useAuth();
@@ -371,14 +372,17 @@ export default function EditsHistory() {
             </div>
           </div>
         </div>
-        <button 
-          onClick={fetchLogs} 
-          disabled={loading}
-          className="btn-secondary py-2 px-3 flex items-center gap-2 text-xs"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-          <span>Refresh</span>
-        </button>
+        <div className="flex items-center gap-2.5 shrink-0">
+          <button 
+            onClick={fetchLogs} 
+            disabled={loading}
+            className="btn-secondary py-2 px-3 flex items-center gap-2 text-xs"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <span>Refresh</span>
+          </button>
+          <NotificationBell />
+        </div>
       </div>
 
       <div className="card overflow-hidden border-slate-200/80 dark:border-white/10 shadow-xl">

@@ -13,6 +13,8 @@ import EmailTemplateStudio from '../components/automation/EmailTemplateStudio';
 import SenderConfigCard from '../components/automation/SenderConfigCard';
 import ReminderTimelineManager from '../components/automation/ReminderTimelineManager';
 import ClientEmailFullScreenView from '../components/automation/ClientEmailFullScreenView';
+import NotificationBell from '../components/common/NotificationBell';
+import PageLoader from '../components/common/PageLoader';
 
 export default function EmailAutomation() {
   const { user, token } = useAuth();
@@ -285,11 +287,7 @@ export default function EmailAutomation() {
   };
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center min-h-[400px]">
-        <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-brand-500"></div>
-      </div>
-    );
+    return <PageLoader label="Loading email automation…" />;
   }
 
   return (
@@ -298,7 +296,6 @@ export default function EmailAutomation() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-surface-900 dark:text-white flex items-center gap-2">
-            <Mail className="w-7 h-7 text-brand-500" />
             Email Automation Settings
           </h1>
           <p className="text-sm text-surface-500 dark:text-surface-400 mt-1">
@@ -307,7 +304,8 @@ export default function EmailAutomation() {
         </div>
 
         {/* Current Status Badge & Controls */}
-        <div className="flex items-center gap-4 bg-white/40 dark:bg-stone-900/30 p-3 rounded-2xl border border-surface-200/50 dark:border-surface-700/40 backdrop-blur-md">
+        <div className="flex items-center gap-3 flex-wrap">
+          <div className="flex items-center gap-4 bg-white/40 dark:bg-stone-900/30 p-3 rounded-2xl border border-surface-200/50 dark:border-surface-700/40 backdrop-blur-md">
           <div className="flex items-center gap-2.5">
             <span className="relative flex h-3 w-3">
               {status === 'start' && (
@@ -352,6 +350,8 @@ export default function EmailAutomation() {
               </button>
             </div>
           )}
+          </div>
+          <NotificationBell />
         </div>
       </div>
 
@@ -437,9 +437,9 @@ export default function EmailAutomation() {
 
       {/* Tab Content */}
       {activeTab === 'email-logs' && (
-        <div className="space-y-4">
+        <div className="card bg-white/50 dark:bg-stone-900/40 border border-surface-200/60 dark:border-surface-700/40 backdrop-blur-xl rounded-2xl shadow-sm overflow-hidden">
           {/* Controls & Filter Bar */}
-          <div className="card p-4 bg-white/50 dark:bg-stone-900/40 border border-surface-200/60 dark:border-surface-700/40 backdrop-blur-xl rounded-2xl space-y-4 shadow-sm">
+          <div className="p-4 space-y-4">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               {/* Grouping Toggle Buttons */}
               <div className="flex items-center gap-1 bg-surface-100 dark:bg-surface-800/60 p-1 rounded-xl border border-surface-200/50 dark:border-surface-700/40">
@@ -572,11 +572,12 @@ export default function EmailAutomation() {
             </div>
           </div>
 
+          <div className="border-t border-surface-200/60 dark:border-surface-700/40 p-4 space-y-4">
           {/* DATE-WISE VIEW */}
           {groupView === 'date' && (
             <div className="space-y-4">
               {dateGroupedLogs.length === 0 ? (
-                <div className="card p-12 text-center text-surface-400">No email logs match your current filter criteria.</div>
+                <div className="p-12 text-center text-surface-400">No email logs match your current filter criteria.</div>
               ) : (
                 dateGroupedLogs.map(group => {
                   const isCollapsed = collapsedGroups[group.dateKey];
@@ -699,7 +700,7 @@ export default function EmailAutomation() {
           {groupView === 'month' && (
             <div className="space-y-4">
               {monthGroupedLogs.length === 0 ? (
-                <div className="card p-12 text-center text-surface-400">No email logs match your current filter criteria.</div>
+                <div className="p-12 text-center text-surface-400">No email logs match your current filter criteria.</div>
               ) : (
                 monthGroupedLogs.map(group => {
                   const isCollapsed = collapsedGroups[group.monthKey];
@@ -825,7 +826,7 @@ export default function EmailAutomation() {
 
           {/* FLAT TABLE VIEW */}
           {groupView === 'flat' && (
-            <div className="card overflow-hidden bg-white/45 dark:bg-stone-900/25 border border-surface-200/50 dark:border-surface-700/30 backdrop-blur-xl rounded-2xl shadow-sm">
+            <div className="rounded-xl border border-surface-200/50 dark:border-surface-700/30 overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-surface-50/50 dark:bg-surface-900/40 border-b border-surface-200 dark:border-surface-700">
@@ -902,6 +903,7 @@ export default function EmailAutomation() {
               </div>
             </div>
           )}
+          </div>
         </div>
       )}
 

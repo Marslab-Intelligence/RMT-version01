@@ -129,7 +129,6 @@ export default function SuperAdminDashboard() {
             <Users className="w-3.5 h-3.5" />
             <span>Manage Users</span>
           </button>
-          <NotificationBell />
         </div>
       </div>
 
@@ -290,19 +289,19 @@ export default function SuperAdminDashboard() {
                 <div className="grid grid-cols-3 gap-2 py-2 border-y border-[var(--glass-border)] text-xs mb-3">
                   <div>
                     <span className="text-[10px] text-[var(--text-muted)] uppercase font-bold block">Revenue</span>
-                    <span className="font-mono font-bold text-[var(--text-primary)]">
+                    <span className="font-bold tabular-nums text-[var(--text-primary)]">
                       {formatCurrency(rev)}
                     </span>
                   </div>
                   <div>
                     <span className="text-[10px] text-[var(--text-muted)] uppercase font-bold block">Cost</span>
-                    <span className="font-mono font-medium text-[var(--warning)]">
+                    <span className="font-semibold tabular-nums text-[var(--warning)]">
                       {formatCurrency(cost)}
                     </span>
                   </div>
                   <div>
                     <span className="text-[10px] text-[var(--text-muted)] uppercase font-bold block">Profit</span>
-                    <span className="font-mono font-bold text-[var(--success)]">
+                    <span className="font-bold tabular-nums text-[var(--success)]">
                       {formatCurrency(prof)}
                     </span>
                   </div>

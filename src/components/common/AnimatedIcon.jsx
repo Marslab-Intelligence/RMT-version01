@@ -8,11 +8,11 @@ import { motion } from 'framer-motion';
  * extra dependencies, on top of lucide-react + the framer-motion we already use.
  */
 const PRESETS = {
-  scale: { whileHover: { scale: 1.15 }, whileTap: { scale: 0.88 } },
-  rotate: { whileHover: { rotate: 12, scale: 1.1 }, whileTap: { scale: 0.9 } },
-  bounce: { whileHover: { y: -2, scale: 1.08 }, whileTap: { y: 0, scale: 0.94 } },
-  wiggle: { whileHover: { rotate: [0, -10, 9, -6, 3, 0] }, whileTap: { scale: 0.9 } },
-  pulse: { whileHover: { scale: [1, 1.18, 1.05] }, whileTap: { scale: 0.9 } },
+  scale: { whileHover: { scale: 1.3 }, whileTap: { scale: 0.85 } },
+  rotate: { whileHover: { rotate: 18, scale: 1.22 }, whileTap: { scale: 0.88 } },
+  bounce: { whileHover: { y: -4, scale: 1.22 }, whileTap: { y: 0, scale: 0.9 } },
+  wiggle: { whileHover: { rotate: [0, -14, 12, -9, 5, 0], scale: 1.15 }, whileTap: { scale: 0.88 } },
+  pulse: { whileHover: { scale: [1, 1.3, 1.12] }, whileTap: { scale: 0.88 } },
 };
 
 export default function AnimatedIcon({
@@ -27,7 +27,7 @@ export default function AnimatedIcon({
     <motion.span
       className={`inline-flex items-center justify-center shrink-0 ${className}`}
       {...anim}
-      transition={{ type: 'spring', stiffness: 420, damping: 16 }}
+      transition={{ type: 'spring', stiffness: 500, damping: 13 }}
     >
       <Icon className={iconClassName} {...props} />
     </motion.span>

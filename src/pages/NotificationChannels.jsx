@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import FinanceIntegrationsTab from '../components/finance/FinanceIntegrationsTab';
 import FinanceManualCards from '../components/finance/FinanceManualCard';
 import { financeManualPrintHtml } from '../components/finance/financeManual';
+import NotificationBell from '../components/common/NotificationBell';
 import {
   MessageSquare,
   Share2,
@@ -366,9 +367,6 @@ export default function NotificationChannels() {
       <div className="bg-gradient-to-r from-white via-brand-50/60 to-purple-50/40 dark:from-brand-950/40 dark:via-surface-900/80 dark:to-surface-900/60 p-6 rounded-3xl border border-brand-200/90 dark:border-brand-500/30 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 mb-1.5">
-            <span className="p-2 rounded-xl bg-brand-50 text-brand-600 border border-brand-200 dark:bg-brand-500/20 dark:text-brand-400 dark:border-brand-500/30 shadow-2xs">
-              <Share2 className="w-5 h-5" />
-            </span>
             <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight">
               Notification Channels &amp; Integrations
             </h1>
@@ -391,6 +389,7 @@ export default function NotificationChannels() {
             <Zap className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
             Team: {teamForm.platform === 'teams' ? 'Microsoft Teams' : 'Zoho Cliq'}
           </span>
+          <NotificationBell />
         </div>
       </div>
 

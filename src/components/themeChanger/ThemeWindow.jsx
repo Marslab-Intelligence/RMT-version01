@@ -15,6 +15,7 @@ export default function ThemeWindow({
   onReset,
   children,
   versionText = 'Theme Changer · RMT Engine',
+  headerExtra = null,
   className = '',
 }) {
   const [internalTab, setInternalTab] = useState(tabs[0]?.id || 'general');
@@ -182,7 +183,10 @@ export default function ThemeWindow({
               )}
             </div>
 
-            <ThemeSaveStatus status={saveStatus} />
+            <div className="flex items-center gap-3 shrink-0">
+              <ThemeSaveStatus status={saveStatus} />
+              {headerExtra}
+            </div>
           </header>
 
           {/* Panels */}

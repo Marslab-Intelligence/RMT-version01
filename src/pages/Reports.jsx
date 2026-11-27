@@ -23,6 +23,7 @@ import GlassSelect from '../components/GlassSelect';
 import GlassDatePicker from '../components/GlassDatePicker';
 import NotificationBell from '../components/common/NotificationBell';
 import RollingNumber from '../components/common/RollingNumber';
+import PageLoader from '../components/common/PageLoader';
 
 const STATUS_COLORS = {
   'Active': '#611c69',          // Blue
@@ -649,11 +650,7 @@ export default function Reports() {
   };
 
   if (loading && !stats) {
-    return (
-      <div className="flex items-center justify-center min-h-[600px]">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-brand-500"></div>
-      </div>
-    );
+    return <PageLoader label="Loading reports…" />;
   }
 
   const CustomComposedTooltip = ({ active, payload, label }) => {
@@ -691,9 +688,6 @@ export default function Reports() {
       <div className="bg-white/80 dark:bg-gradient-to-r dark:from-slate-900/90 dark:via-indigo-950/80 dark:to-slate-900/90 p-6 rounded-2xl border border-slate-200/80 dark:border-white/10 shadow-xl dark:shadow-2xl backdrop-blur-xl transition-all space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
-            <div className="p-3 bg-brand-500/10 dark:bg-brand-500/20 text-brand-600 dark:text-brand-400 rounded-xl border border-brand-500/20 dark:border-brand-500/30 shadow-inner">
-              <BarChart3 className="w-6 h-6" />
-            </div>
             <div>
               <div className="flex items-center gap-2.5 flex-wrap">
                 <h1 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">Reports & Executive Analytics</h1>
@@ -726,22 +720,20 @@ export default function Reports() {
 
           {/* Department Dropdown Selector */}
           <div className="flex flex-wrap max-w-full items-center gap-2.5 self-start lg:self-center">
-            <div className="w-64 sm:w-72">
-              <GlassSelect
-                value={selectedDeptFilter}
-                onChange={(e, val) => {
-                  const nextVal = val !== undefined ? val : e.target.value;
-                  setSelectedDeptFilter(nextVal);
-                  if (nextVal !== 'all' && matrixDimension === 'department') {
-                    setMatrixDimension('service');
-                  }
-                }}
-                options={deptSelectOptions}
-                icon={Building2}
-                size="sm"
-                placeholder="Filter by Department..."
-              />
-            </div>
+            <GlassSelect
+              value={selectedDeptFilter}
+              onChange={(e, val) => {
+                const nextVal = val !== undefined ? val : e.target.value;
+                setSelectedDeptFilter(nextVal);
+                if (nextVal !== 'all' && matrixDimension === 'department') {
+                  setMatrixDimension('service');
+                }
+              }}
+              options={deptSelectOptions}
+              icon={Building2}
+              size="sm"
+              placeholder="Filter by Department..."
+            />
             {selectedDeptFilter !== 'all' && (
               <button
                 onClick={() => setSelectedDeptFilter('all')}

@@ -107,7 +107,7 @@ export default function InfraLayout({ children }) {
         settingsPath="/settings"
       />
 
-      <div className={`flex-1 flex flex-col min-w-0 transition-[padding-left] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${isSidebarPinned ? 'lg:pl-[284px]' : 'lg:pl-[80px]'}`}>
+      <div className={`flex-1 flex flex-col min-w-0 transition-[padding-left] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${isSidebarPinned ? 'lg:pl-[272px]' : 'lg:pl-[68px]'}`}>
         {/* Top Operations Header Bar with Notification Center & Email Sidebar */}
         <header className="sticky top-3 z-30 mx-3 sm:mx-4 lg:ml-0 lg:mr-4 mt-3 mb-2 px-4 sm:px-6 py-2.5 flex items-center justify-between rounded-2xl border border-surface-200/70 dark:border-surface-800/80 bg-white/70 dark:bg-surface-900/70 backdrop-blur-md shadow-lg shadow-black/5 dark:shadow-black/25">
           <div className="flex items-center gap-3">
@@ -172,8 +172,8 @@ export default function InfraLayout({ children }) {
           </div>
         </header>
 
-        <main className="flex-1 min-h-0 min-w-0 overflow-y-auto p-4 sm:p-6 custom-scrollbar relative">
-          <div className="w-full max-w-[1400px] mx-auto">{children}</div>
+        <main className="flex-1 min-h-0 min-w-0 overflow-y-auto p-4 sm:p-6 lg:p-4 xl:px-5 custom-scrollbar relative">
+          <div className="rmt-page-shell w-full">{children}</div>
         </main>
       </div>
 

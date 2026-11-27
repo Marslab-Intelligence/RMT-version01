@@ -1,7 +1,8 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ShieldCheck, Info, ChevronRight, Activity, ArrowUpRight } from 'lucide-react';
+import { Info, ChevronRight, ArrowUpRight } from 'lucide-react';
 import RollingNumber from '../common/RollingNumber';
+import ActivityAnimated from '../common/icons/ActivityAnimated';
 
 export default function CompanyHealthGauge({ healthData, loading = false }) {
   const navigate = useNavigate();
@@ -40,7 +41,7 @@ export default function CompanyHealthGauge({ healthData, loading = false }) {
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2">
           <div className="w-7 h-7 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
-            <ShieldCheck className="w-4 h-4" />
+            <ActivityAnimated loop className="w-4 h-4" />
           </div>
           <span className="text-[12px] font-bold uppercase tracking-wider text-surface-500 dark:text-surface-400">
             Company Health Score

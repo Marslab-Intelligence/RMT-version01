@@ -56,6 +56,7 @@ import GlassSelect from '../components/GlassSelect';
 import NotificationBell from '../components/common/NotificationBell';
 import RollingNumber from '../components/common/RollingNumber';
 import VendorPricingUploadModal from '../components/VendorPricingUploadModal';
+import PageLoader from '../components/common/PageLoader';
 import '../components/memberSetup/memberSetup.css';
 import '../components/memberSetup/userAccess.css';
 
@@ -496,9 +497,9 @@ export default function Pricing() {
 
 
       {/* ── 1. Top Executive Plan & Pricing Header Bar ── */}
-      <section className="ua-hero">
+      <section className="ua-hero pricing-hero" aria-labelledby="pricing-page-title">
         <div className="ua-top">
-          <div>
+          <div className="pricing-hero-copy">
             <p className="ua-kicker">
               {isRegularUser ? (
                 <ShieldCheck />
@@ -512,16 +513,16 @@ export default function Pricing() {
               <span><Tag />Live Pricing Matrix</span>
             </p>
 
-            <h1>{pageTitle}</h1>
+            <h1 id="pricing-page-title">{pageTitle}</h1>
 
             <p className="ua-sub">
               {pageSubtitle}
             </p>
           </div>
 
-          <div className="ua-actions">
+          <div className="ua-actions pricing-actionbar" aria-label="Pricing actions">
             {analytics && (
-              <div className="ua-seats hidden xl:inline-flex" title="Catalog Average ERP Margin Target">
+              <div className="ua-seats pricing-margin-summary" title="Catalog Average ERP Margin Target">
                 <Percent />
                 <span>Target Margin <b>+{analytics.catalog_avg_margin_percent || analytics.net_margin_percent}%</b></span>
                 <span className="ua-free">
@@ -530,54 +531,58 @@ export default function Pricing() {
               </div>
             )}
 
-            <button
-              type="button"
-              onClick={fetchPricingData}
-              disabled={loading}
-              className="ua-seats !px-4 hover:bg-[var(--ms-accent-s)] hover:border-[var(--ms-accent)] transition-all cursor-pointer font-bold text-xs"
-              title="Refresh live pricing & ERP margin calculations"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 text-[var(--ms-accent)] ${loading ? 'animate-spin' : ''}`} />
-              <span>Refresh Data</span>
-            </button>
+            <div className="pricing-action-group">
+              <button
+                type="button"
+                onClick={fetchPricingData}
+                disabled={loading}
+                className="ua-seats pricing-secondary-action"
+                title="Refresh live pricing & ERP margin calculations"
+              >
+                <RefreshCw className={loading ? 'animate-spin' : ''} />
+                <span>{loading ? 'Refreshing…' : 'Refresh Data'}</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setIsUploadModalOpen(true)}
-              className="ua-seats !px-4 hover:bg-[var(--ms-accent-s)] hover:border-[var(--ms-accent)] transition-all cursor-pointer font-bold text-xs"
-              title="Upload vendor price sheet (Excel, CSV, PDF) with AI extraction"
-            >
-              <UploadCloud className="w-3.5 h-3.5 text-[var(--ms-accent)]" />
-              <span>Upload Vendor Sheet</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => setIsUploadModalOpen(true)}
+                className="ua-seats pricing-secondary-action"
+                title="Upload vendor price sheet (Excel, CSV, PDF) with AI extraction"
+              >
+                <UploadCloud />
+                <span>Upload Vendor Sheet</span>
+              </button>
 
-            <button
-              type="button"
-              className="ua-go"
-              onClick={() => {
-                setEditingProduct(null);
-                setIsCustomVendor(false);
-                setIsCustomServicePlan(false);
-                const defaultCategory = isRegularUser
-                  ? (analytics?.scope?.service_name || user?.categoryName || 'Software & Services')
-                  : (isDeptAdmin && analytics?.scope?.allowed_services?.[0]) || 'Software & Services';
-                setFormData({
-                  vendor: 'Microsoft',
-                  product_name: '',
-                  service_category: defaultCategory,
-                  purchase_cost: '',
-                  sales_cost: '',
-                  erp_price: ''
-                });
-                setIsAddModalOpen(true);
-              }}
-            >
-              <Plus />
-              <span>Add Product Pricing</span>
-              <ArrowRight className="ua-arrow" />
-            </button>
+              <button
+                type="button"
+                className="ua-go pricing-primary-action"
+                onClick={() => {
+                  setEditingProduct(null);
+                  setIsCustomVendor(false);
+                  setIsCustomServicePlan(false);
+                  const defaultCategory = isRegularUser
+                    ? (analytics?.scope?.service_name || user?.categoryName || 'Software & Services')
+                    : (isDeptAdmin && analytics?.scope?.allowed_services?.[0]) || 'Software & Services';
+                  setFormData({
+                    vendor: 'Microsoft',
+                    product_name: '',
+                    service_category: defaultCategory,
+                    purchase_cost: '',
+                    sales_cost: '',
+                    erp_price: ''
+                  });
+                  setIsAddModalOpen(true);
+                }}
+              >
+                <Plus />
+                <span>Add Product Pricing</span>
+                <ArrowRight className="ua-arrow" />
+              </button>
 
-            <NotificationBell />
+              <div className="pricing-notification-action">
+                <NotificationBell />
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -1259,10 +1264,7 @@ export default function Pricing() {
       {(viewMode === 'cards') && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {loading ? (
-            <div className="col-span-full p-16 text-center text-[var(--text-muted)] text-sm glass-panel rounded-2xl">
-              <RefreshCw className="w-7 h-7 animate-spin mx-auto mb-3 text-[var(--accent-primary)]" />
-              Loading Visual Catalog Cards...
-            </div>
+            <PageLoader compact className="col-span-full glass-panel rounded-2xl" label="Loading product catalog…" />
           ) : filteredProducts.length === 0 ? (
             <div className="col-span-full p-16 text-center text-[var(--text-muted)] text-sm glass-panel rounded-2xl">
               No products found matching your active filters.
@@ -1366,10 +1368,7 @@ export default function Pricing() {
       {(viewMode === 'all' || viewMode === 'table') && (
         <div className="glass-panel overflow-hidden rounded-2xl border border-[var(--glass-border)] shadow-md flex flex-col relative">
           {loading ? (
-            <div className="p-16 text-center text-[var(--text-muted)] text-sm">
-              <RefreshCw className="w-7 h-7 animate-spin mx-auto mb-3 text-[var(--accent-primary)]" />
-              Loading Vendor Pricing Catalog...
-            </div>
+            <PageLoader compact label="Loading vendor pricing catalog…" />
           ) : filteredProducts.length === 0 ? (
             <div className="p-16 text-center text-[var(--text-muted)] text-sm">
               No products found matching your current search criteria.

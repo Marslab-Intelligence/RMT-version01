@@ -87,20 +87,6 @@ export default function MetricCard({
     <div
       onClick={onClick}
       className={`group relative overflow-hidden rounded-2xl border p-4 backdrop-blur-xl transition-all duration-300 flex items-center gap-3.5 shadow-lg shadow-black/5 hover:-translate-y-1 hover:shadow-xl ${theme.border} ${theme.bg} ${theme.shadow} ${onClick ? 'cursor-pointer' : ''} ${className}`}
-      style={{
-        background: color === 'emerald' ? 'linear-gradient(135deg, rgba(16,185,129,0.10) 0%, rgba(16,185,129,0.05) 50%, rgba(255,255,255,0.40) 100%)' :
-                    color === 'blue' ? 'linear-gradient(135deg, rgba(59,130,246,0.10) 0%, rgba(99,102,241,0.05) 50%, rgba(255,255,255,0.40) 100%)' :
-                    color === 'amber' ? 'linear-gradient(135deg, rgba(245,158,11,0.10) 0%, rgba(245,158,11,0.05) 50%, rgba(255,255,255,0.40) 100%)' :
-                    color === 'rose' ? 'linear-gradient(135deg, rgba(244,63,94,0.10) 0%, rgba(244,63,94,0.05) 50%, rgba(255,255,255,0.40) 100%)' :
-                    color === 'purple' ? 'linear-gradient(135deg, rgba(168,85,247,0.10) 0%, rgba(232,121,249,0.05) 50%, rgba(255,255,255,0.40) 100%)' :
-                    color === 'cyan' ? 'linear-gradient(135deg, rgba(6,182,212,0.10) 0%, rgba(6,182,212,0.05) 50%, rgba(255,255,255,0.40) 100%)' :
-                    color === 'teal' ? 'linear-gradient(135deg, rgba(20,184,166,0.10) 0%, rgba(20,184,166,0.05) 50%, rgba(255,255,255,0.40) 100%)' :
-                    'linear-gradient(135deg, rgba(232,55,190,0.10) 0%, rgba(232,55,190,0.05) 50%, rgba(255,255,255,0.40) 100%)',
-        border: '1px solid rgba(255,255,255,0.50)',
-        borderTop: '1px solid rgba(255,255,255,0.75)',
-        borderLeft: '1px solid rgba(255,255,255,0.60)',
-        boxShadow: 'inset 0 1px 1px 0 rgba(255,255,255,0.60), inset 0 0 0 0.5px rgba(255,255,255,0.15), 0 10px 30px -8px rgba(61,18,64,0.10), 0 4px 12px -4px rgba(0,0,0,0.04)',
-      }}
     >
       {/* Top glossy edge line */}
       <div className="pointer-events-none absolute top-0 left-4 right-4 h-[1px] bg-gradient-to-r from-transparent via-white/40 dark:via-white/20 to-transparent" />

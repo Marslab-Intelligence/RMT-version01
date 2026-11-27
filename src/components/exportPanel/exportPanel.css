@@ -48,7 +48,7 @@
   --xp-shadow: 0, 0, 0;
 }
 
-.xp-veil { position: fixed; z-index: 9995; inset: 0; display: grid; place-items: center; padding: 22px; background: var(--xp-veil); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); animation: xp-fade .3s ease; color: var(--xp-ink); }
+.xp-veil { position: fixed; z-index: 9995; inset: 0; display: grid; place-items: center; padding: 0; background: var(--xp-veil); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); animation: xp-fade .3s ease; color: var(--xp-ink); }
 @keyframes xp-fade { from { opacity: 0; } }
 .xp-veil.is-closing { opacity: 0; transition: opacity .26s ease; }
 .xp-veil *, .xp-veil *::before, .xp-veil *::after { box-sizing: border-box; }
@@ -58,7 +58,7 @@
 .xp-veil svg { flex: none; }
 .xp-sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-.xp-dialog { position: relative; width: min(1196px, 100%); height: min(716px, 100%); display: grid; grid-template-rows: auto minmax(0, 1fr) auto; border-radius: 22px; background: var(--xp-paper); overflow: hidden;
+.xp-dialog { position: relative; width: 100%; height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; border-radius: 0; background: var(--xp-paper); overflow: hidden;
   box-shadow: 0 0 0 1px var(--xp-grey), 0 50px 90px -30px rgba(var(--xp-shadow), .8); animation: xp-rise .56s var(--xp-spring); font-size: 14px; line-height: 1.35; }
 @keyframes xp-rise { from { opacity: 0; transform: translateY(34px) scale(.965); } }
 .xp-veil.is-closing .xp-dialog { transform: translateY(14px) scale(.985); transition: transform .26s var(--xp-curve); }

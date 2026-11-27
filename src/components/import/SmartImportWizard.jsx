@@ -11,7 +11,7 @@ import AppSelect from '../AppSelect';
 import { runTask } from '../../lib/backgroundTasks';
 
 const flat = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '');
-const inputCls = 'text-xs rounded-lg border border-slate-300 dark:border-white/15 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-brand-400';
+const inputCls = 'text-xs rounded-lg border border-slate-300 dark:border-white/15 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 px-2 py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400';
 const fmtINR = (n) => Number(n || 0).toLocaleString('en-IN');
 const STEPS = ['Upload', 'Scan', 'Match columns', 'Review', 'Done'];
 
@@ -286,7 +286,7 @@ export default function SmartImportWizard({ onClose, onDone, minimized: propMini
         initial={{ y: 40, opacity: 0, scale: 0.95 }}
         animate={{ y: 0, opacity: 1, scale: 1 }}
         exit={{ y: 40, opacity: 0, scale: 0.95 }}
-        className="fixed bottom-6 right-6 z-[120] max-w-sm rounded-2xl border-2 border-brand-500/70 bg-white/95 dark:bg-zinc-900/95 shadow-2xl backdrop-blur-xl p-3 flex items-center gap-3.5 group cursor-pointer hover:shadow-brand-500/25 hover:scale-[1.02] transition-all"
+        className="smart-import-type fixed bottom-6 right-6 z-[120] max-w-sm rounded-2xl border-2 border-brand-500/70 bg-white/95 dark:bg-zinc-900/95 shadow-2xl backdrop-blur-xl p-3 flex items-center gap-3.5 group cursor-pointer hover:shadow-brand-500/25 hover:scale-[1.02] transition-all"
         onClick={() => setMinimized(false)}
       >
         <div className="relative w-10 h-10 rounded-xl bg-gradient-to-br from-brand-500 to-fuchsia-600 text-white flex items-center justify-center shrink-0 shadow-md shadow-brand-500/30">
@@ -343,21 +343,22 @@ export default function SmartImportWizard({ onClose, onDone, minimized: propMini
   }
 
   return createPortal(
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-black/60 dark:bg-[#080611]/80 backdrop-blur-md">
-      <div className="modal-glass w-full max-w-5xl rounded-2xl overflow-hidden flex flex-col h-[92vh] max-h-[860px]">
-        <div className="modal-header-glass px-5 py-3 flex items-center gap-3 flex-shrink-0">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-brand-500 to-fuchsia-500 text-white flex items-center justify-center"><Wand2 className="w-5 h-5" /></div>
+    <div className="smart-import-type fixed inset-0 z-[100] flex items-center justify-center p-2.5 sm:p-5 bg-black/60 dark:bg-[#080611]/80 backdrop-blur-md">
+      <div className={`modal-glass w-full max-w-[1180px] rounded-2xl overflow-hidden flex flex-col ${step === 1 ? 'h-auto max-h-[94vh]' : 'h-[92vh] max-h-[860px]'}`}>
+        <div className="modal-header-glass px-4 sm:px-6 py-3.5 flex items-center gap-3.5 flex-shrink-0">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-brand-500 to-fuchsia-500 text-white flex items-center justify-center shadow-lg shadow-brand-500/20"><Wand2 className="w-5 h-5" /></div>
           <div className="min-w-0">
-            <h2 className="text-base font-bold text-slate-900 dark:text-white leading-tight">Smart Import</h2>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">Upload any renewal file — RMT finds the columns, fills the gaps and catches duplicates.</p>
+            <h2 className="text-[15px] font-extrabold tracking-[-0.01em] text-slate-900 dark:text-white leading-tight">Smart Import</h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">Upload any renewal file — RMT finds the columns, fills the gaps and catches duplicates.</p>
           </div>
-          <ol className="hidden md:flex items-center gap-1 ml-auto mr-2 text-[11px]">
-            {STEPS.map((s, i) => (<li key={s} className={`flex items-center gap-1 ${i === step ? 'text-brand-600 dark:text-brand-300 font-bold' : i < step ? 'text-emerald-600' : 'text-slate-400'}`}>{i < step ? <CheckCircle2 className="w-3.5 h-3.5" /> : <span className="w-4 h-4 rounded-full border text-[9px] flex items-center justify-center">{i + 1}</span>}{s}{i < STEPS.length - 1 && <ChevronRight className="w-3 h-3 opacity-40" />}</li>))}
+          <ol className="hidden lg:flex items-center gap-1.5 ml-auto mr-3 text-[11px]" aria-label="Import progress">
+            {STEPS.map((s, i) => (<li key={s} aria-current={i === step ? 'step' : undefined} className={`flex items-center gap-1.5 whitespace-nowrap ${i === step ? 'text-brand-600 dark:text-brand-300 font-bold' : i < step ? 'text-emerald-600 dark:text-emerald-400 font-semibold' : 'text-slate-400'}`}>{i < step ? <CheckCircle2 className="w-4 h-4" /> : <span className={`w-[18px] h-[18px] rounded-full border text-[9px] font-bold flex items-center justify-center ${i === step ? 'border-brand-500 bg-brand-500/10' : 'border-current/60'}`}>{i + 1}</span>}{s}{i < STEPS.length - 1 && <ChevronRight className="w-3 h-3 opacity-35 mx-0.5" />}</li>))}
           </ol>
           <div className="flex items-center gap-1 ml-auto md:ml-0">
             <button
               onClick={() => setMinimized(true)}
               title="Minimize Smart Import (runs in background)"
+              aria-label="Minimize Smart Import"
               className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors"
             >
               <Minus className="w-4 h-4" />
@@ -365,6 +366,7 @@ export default function SmartImportWizard({ onClose, onDone, minimized: propMini
             <button
               onClick={closeIfAllowed}
               title="Close"
+              aria-label="Close Smart Import"
               className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors"
             >
               <X className="w-5 h-5" />
@@ -372,22 +374,28 @@ export default function SmartImportWizard({ onClose, onDone, minimized: propMini
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-5">
+        <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 flex flex-col">
           {/* 0 — upload */}
           {step === 0 && (
-            <div className="space-y-5 max-w-3xl mx-auto">
+            <div className="space-y-5 max-w-3xl mx-auto my-auto w-full">
               <div onDragOver={e => { e.preventDefault(); setDragOver(true); }} onDragLeave={() => setDragOver(false)} onDrop={e => { e.preventDefault(); setDragOver(false); startFile(e.dataTransfer.files[0]); }}
                 onClick={() => inputRef.current?.click()}
-                className={`cursor-pointer rounded-2xl border-2 border-dashed p-10 text-center transition-all ${dragOver ? 'border-brand-500 bg-brand-50 dark:bg-brand-500/10 scale-[1.01]' : 'border-slate-300 dark:border-white/15 hover:border-brand-400 hover:bg-brand-50/40 dark:hover:bg-white/5'}`}>
-                <motion.div animate={{ y: [0, -6, 0] }} transition={{ repeat: Infinity, duration: 2.2 }} className="w-14 h-14 mx-auto rounded-2xl bg-brand-100 dark:bg-brand-500/20 text-brand-600 dark:text-brand-300 flex items-center justify-center mb-3"><UploadCloud className="w-7 h-7" /></motion.div>
+                onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); inputRef.current?.click(); } }}
+                role="button"
+                tabIndex={0}
+                className={`cursor-pointer rounded-2xl border-2 border-dashed p-12 text-center transition-[border-color,background-color,box-shadow,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${dragOver ? 'border-brand-500 bg-brand-50 dark:bg-brand-500/10 scale-[1.01] shadow-lg' : 'border-slate-300 dark:border-white/15 hover:border-brand-400 hover:bg-brand-50/40 dark:hover:bg-white/5'}`}>
+                <motion.div animate={{ y: [0, -6, 0] }} transition={{ repeat: Infinity, duration: 2.2 }} className="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-br from-brand-500 to-fuchsia-500 text-white shadow-lg shadow-brand-500/20 flex items-center justify-center mb-4"><UploadCloud className="w-8 h-8" /></motion.div>
                 <p className="text-sm font-bold text-slate-800 dark:text-white">Drop your renewal file here, or click to browse</p>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Excel (.xlsx) · CSV · TSV · JSON · Word (.docx) · PDF (text) · HTML table · up to 30 MB / 50,000 rows</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5">Excel (.xlsx) · CSV · TSV · JSON · Word (.docx) · PDF (text) · HTML table · up to 30 MB / 50,000 rows</p>
                 <p className="text-[11px] text-slate-400 mt-3">Columns can be in any order and have any names — RMT works them out.</p>
                 <input ref={inputRef} type="file" className="hidden" accept=".xlsx,.xlsm,.csv,.tsv,.txt,.json,.docx,.pdf,.html,.htm,.xls" onChange={e => { startFile(e.target.files[0]); e.target.value = ''; }} />
               </div>
               <div className="grid sm:grid-cols-3 gap-3 text-xs">
                 {[[Sparkles, 'Understands your columns', 'Reads headings and the data itself, so “Mail ID”, “Expires On” or “Cust.” all land in the right place.'], [ListChecks, 'Tells you what is missing', 'Shows missing details in a popup and lets you fill them for all rows at once.'], [Copy, 'Catches duplicates', 'Compares against RMT and inside the file — even with spelling or date differences.']].map(([Icon, h, p]) => (
-                  <div key={h} className="rounded-xl border border-slate-200 dark:border-white/10 p-3 bg-white/50 dark:bg-white/5"><Icon className="w-4 h-4 text-brand-500 mb-1.5" /><p className="font-bold text-slate-800 dark:text-slate-100">{h}</p><p className="text-slate-500 dark:text-slate-400 mt-0.5">{p}</p></div>
+                  <div key={h} className="rounded-xl border border-slate-200 dark:border-white/10 p-3.5 bg-white/50 dark:bg-white/5 transition-colors hover:border-brand-300 dark:hover:border-brand-500/40">
+                    <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-brand-500 to-fuchsia-500 text-white flex items-center justify-center mb-2 shadow-sm shadow-brand-500/20"><Icon className="w-3.5 h-3.5" /></div>
+                    <p className="font-bold text-slate-800 dark:text-slate-100">{h}</p><p className="text-slate-500 dark:text-slate-400 mt-0.5">{p}</p>
+                  </div>
                 ))}
               </div>
               <div className="flex items-center justify-between text-xs">
@@ -475,7 +483,9 @@ export default function SmartImportWizard({ onClose, onDone, minimized: propMini
 
               <div className="rounded-2xl border-2 border-brand-200/80 dark:border-brand-500/30 bg-gradient-to-br from-brand-500/10 via-brand-500/5 to-transparent dark:from-brand-950/40 dark:to-zinc-900/60 p-4 shadow-sm space-y-2">
                 <p className="text-xs font-black text-brand-800 dark:text-brand-300 flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-brand-500 animate-pulse" />
+                  <span className="p-1 rounded-md bg-gradient-to-br from-brand-500 to-fuchsia-500 text-white inline-flex shrink-0">
+                    <Sparkles className="w-3.5 h-3.5" />
+                  </span>
                   What the AI Intelligence Layer Found
                 </p>
                 <ul className="space-y-1.5">
@@ -615,7 +625,7 @@ export default function SmartImportWizard({ onClose, onDone, minimized: propMini
 
         {/* footer */}
         {step >= 1 && step <= 3 && (
-          <div className="px-5 py-3 border-t border-black/5 dark:border-white/10 flex items-center gap-2 flex-shrink-0 bg-black/[0.02] dark:bg-white/[0.03]">
+          <div className="px-4 sm:px-6 py-3.5 border-t border-black/5 dark:border-white/10 flex items-center gap-2 flex-shrink-0 bg-black/[0.025] dark:bg-white/[0.035]">
             {step > 1 && <button onClick={() => setStep(step - 1)} className="btn-secondary text-xs py-1.5 px-3 flex items-center gap-1"><ArrowLeft className="w-3.5 h-3.5" /> Back</button>}
             {step === 3 && preview && (preview.colMissing.length > 0 || t.incomplete > 0) && <button onClick={() => setShowMissing(true)} className="text-xs text-amber-600 font-semibold flex items-center gap-1"><AlertTriangle className="w-3.5 h-3.5" /> Missing details</button>}
             <div className="ml-auto flex items-center gap-3">
@@ -624,9 +634,9 @@ export default function SmartImportWizard({ onClose, onDone, minimized: propMini
                 <button
                   disabled={!scanDone}
                   onClick={() => setStep(2)}
-                  className={`btn-primary text-xs py-2 px-5 font-bold transition-all flex items-center gap-1.5 ${
+                  className={`btn-primary text-xs py-2.5 px-5 font-bold transition-[background-color,border-color,box-shadow,opacity,transform] flex items-center gap-2 ${
                     scanDone
-                      ? 'shadow-lg shadow-brand-500/30 ring-2 ring-brand-400 ring-offset-2 animate-pulse scale-105'
+                      ? 'shadow-lg shadow-brand-500/25 ring-1 ring-brand-400/60'
                       : 'disabled:opacity-50'
                   }`}
                 >

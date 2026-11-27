@@ -615,7 +615,9 @@ export default function QuotationSenderModal({
               <div className="bg-gradient-to-r from-purple-50/60 to-indigo-50/60 dark:from-purple-950/20 dark:to-indigo-950/20 border border-purple-200/80 dark:border-purple-800/50 rounded-2xl p-4">
                 <div className="flex items-center justify-between mb-3">
                   <div className="flex items-center gap-2">
-                    <Sparkles className="w-4 h-4 text-purple-600 dark:text-purple-400 animate-pulse" />
+                    <span className="p-1 rounded-md bg-gradient-to-br from-brand-500 to-fuchsia-500 text-white inline-flex shrink-0">
+                      <Sparkles className="w-3.5 h-3.5" />
+                    </span>
                     <h3 className="font-bold text-xs text-purple-950 dark:text-purple-200">
                       AI Quotation Intelligence Engine
                     </h3>
