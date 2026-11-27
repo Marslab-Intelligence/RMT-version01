@@ -373,7 +373,7 @@ export default function CustomDashboardStudio() {
                 <h2 className="text-lg font-black text-slate-900 dark:text-white tracking-tight">
                   Custom Dashboard Studio & AI Workspace
                 </h2>
-                <span className="px-2 py-0.5 text-[10px] font-black uppercase tracking-wider bg-gradient-to-r from-brand-500 to-indigo-600 text-white rounded-full shadow-xs">
+                <span className="px-2 py-0.5 text-[10px] font-black uppercase tracking-wider bg-[var(--accent-primary)] text-white rounded-full shadow-xs">
                   Intelligent Layer
                 </span>
               </div>
@@ -559,7 +559,7 @@ export default function CustomDashboardStudio() {
       <div className="card p-6 border-slate-200/80 dark:border-white/10 shadow-xl bg-gradient-to-b from-white to-brand-50/20 dark:from-slate-900 dark:to-brand-950/20 relative overflow-hidden border-2 border-brand-500/20">
         <div className="flex items-center justify-between pb-4 mb-4 border-b border-slate-200/60 dark:border-white/10">
           <div className="flex items-center gap-2.5">
-            <div className="p-2 bg-gradient-to-br from-brand-500 to-indigo-600 text-white rounded-xl shadow-md shadow-brand-500/20">
+            <div className="p-2 bg-[var(--accent-primary)] text-white rounded-xl shadow-md shadow-brand-500/20">
               <Sparkles className="w-4 h-4" />
             </div>
             <div>

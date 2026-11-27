@@ -244,7 +244,7 @@ export default function ZohoAllQuotesTable({
               setShowAutoDraftModal(true);
               fetchPendingRenewals();
             }}
-            className="px-3.5 py-2 bg-gradient-to-r from-purple-600 via-indigo-600 to-brand-600 hover:from-purple-700 hover:to-brand-700 text-white font-bold rounded-xl shadow-sm text-xs flex items-center gap-1.5 transition-all cursor-pointer"
+            className="px-3.5 py-2 bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white font-bold rounded-xl shadow-sm text-xs flex items-center gap-1.5 transition-all cursor-pointer"
             title="Auto-draft quote with pricing intelligence and Indian FY sequence"
           >
             <Sparkles className="w-3.5 h-3.5 text-amber-300 animate-pulse" />

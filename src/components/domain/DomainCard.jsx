@@ -51,13 +51,13 @@ export default function DomainCard({ renewalId, onChanged }) {
       )}
 
       <div>
-        <ol className="flex flex-wrap items-center gap-1.5">
+        <ol className="flex flex-wrap items-center gap-2">
           {stages.map((s, i) => (
             <li key={s.key}><button disabled={busy || s.key === st.stage?.key || !!st.pendingApproval} onClick={() => ['won', 'lost', 'cancelled'].includes(s.kind) ? setMoving(s) : call(`/renewals/${renewalId}/stage`, { to: s.key }, `Moved to ${s.label}.`)}
-              className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${s.key === st.stage?.key ? 'bg-brand-500 text-white border-brand-500' : i < idx ? 'border-emerald-300 text-emerald-700 dark:text-emerald-300 bg-emerald-50/60 dark:bg-emerald-500/10' : 'border-slate-300 dark:border-white/15 text-slate-600 dark:text-slate-300 hover:border-brand-400'} disabled:cursor-default`}>{i < idx && <CheckCircle2 className="w-3 h-3 inline mr-1" />}{s.label}</button></li>
+              className={`px-3 py-1.5 rounded-full text-[11px] font-semibold border transition-all ${s.key === st.stage?.key ? 'bg-brand-500 text-white border-brand-500 shadow-sm shadow-brand-500/30' : i < idx ? 'border-emerald-300 text-emerald-700 dark:text-emerald-300 bg-emerald-50/60 dark:bg-emerald-500/10' : 'border-slate-300 dark:border-white/15 text-slate-600 dark:text-slate-300 hover:border-brand-400'} disabled:cursor-default`}>{i < idx && <CheckCircle2 className="w-3 h-3 inline mr-1" />}{s.label}</button></li>
           ))}
           {st.stages.filter(s => ['lost', 'cancelled'].includes(s.kind)).map(s => (
-            <li key={s.key}><button disabled={busy || s.key === st.stage?.key || !!st.pendingApproval} onClick={() => setMoving(s)} className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border ${s.key === st.stage?.key ? 'bg-rose-500 text-white border-rose-500' : 'border-rose-200 dark:border-rose-500/30 text-rose-600 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-500/10'}`}>{s.label}</button></li>
+            <li key={s.key}><button disabled={busy || s.key === st.stage?.key || !!st.pendingApproval} onClick={() => setMoving(s)} className={`px-3 py-1.5 rounded-full text-[11px] font-semibold border transition-all ${s.key === st.stage?.key ? 'bg-rose-500 text-white border-rose-500 shadow-sm shadow-rose-500/30' : 'border-rose-200 dark:border-rose-500/30 text-rose-600 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-500/10'}`}>{s.label}</button></li>
           ))}
         </ol>
         {moving && (
@@ -77,13 +77,13 @@ export default function DomainCard({ renewalId, onChanged }) {
         {editing ? (
           <div><div className="grid grid-cols-1 md:grid-cols-2 gap-3"><CustomDetails value={draft} onChange={setDraft} compact /></div><div className="flex gap-2 mt-3"><button disabled={busy} onClick={saveDetails} className="btn-primary text-xs py-1.5 px-4">{busy ? 'Saving…' : 'Save'}</button><button onClick={() => setEditing(false)} className="btn-secondary text-xs py-1.5 px-3">Cancel</button></div></div>
         ) : (type || v.pricing_model || shown.length) ? (
-          <dl className="grid grid-cols-2 md:grid-cols-3 gap-x-6 gap-y-3 text-xs">
-            {type && <div><dt className="text-slate-500">{terms.renewal} type</dt><dd className="font-semibold text-slate-800 dark:text-slate-100">{type.name}</dd></div>}
-            {v.pricing_model && <div><dt className="text-slate-500">Pricing model</dt><dd className="font-semibold text-slate-800 dark:text-slate-100">{config.pricingModels[v.pricing_model]}</dd></div>}
-            {(v.currency || v.tax_percent !== '' || v.discount_percent !== '') && <div><dt className="text-slate-500">Currency · tax · discount</dt><dd className="font-semibold text-slate-800 dark:text-slate-100">{v.currency || '—'} · {v.tax_percent !== '' && v.tax_percent !== null ? `${v.tax_percent}%` : '—'} · {v.discount_percent !== '' && v.discount_percent !== null ? `${v.discount_percent}%` : '—'}</dd></div>}
-            {shown.map(f => <div key={f.key}><dt className="text-slate-500">{f.label}</dt><dd className="font-semibold text-slate-800 dark:text-slate-100 break-words">{f.type === 'boolean' ? (v.custom[f.key] ? 'Yes' : 'No') : String(v.custom[f.key])}</dd></div>)}
+          <dl className="grid grid-cols-2 md:grid-cols-3 gap-x-6 gap-y-3.5 text-xs">
+            {type && <div><dt className="text-slate-500 text-[11px] uppercase tracking-wide mb-0.5">{terms.renewal} type</dt><dd className="font-semibold text-slate-800 dark:text-slate-100">{type.name}</dd></div>}
+            {v.pricing_model && <div><dt className="text-slate-500 text-[11px] uppercase tracking-wide mb-0.5">Pricing model</dt><dd className="font-semibold text-slate-800 dark:text-slate-100">{config.pricingModels[v.pricing_model]}</dd></div>}
+            {(v.currency || v.tax_percent !== '' || v.discount_percent !== '') && <div><dt className="text-slate-500 text-[11px] uppercase tracking-wide mb-0.5">Currency · tax · discount</dt><dd className="font-semibold text-slate-800 dark:text-slate-100">{v.currency || '—'} · {v.tax_percent !== '' && v.tax_percent !== null ? `${v.tax_percent}%` : '—'} · {v.discount_percent !== '' && v.discount_percent !== null ? `${v.discount_percent}%` : '—'}</dd></div>}
+            {shown.map(f => <div key={f.key}><dt className="text-slate-500 text-[11px] uppercase tracking-wide mb-0.5">{f.label}</dt><dd className="font-semibold text-slate-800 dark:text-slate-100 break-words">{f.type === 'boolean' ? (v.custom[f.key] ? 'Yes' : 'No') : String(v.custom[f.key])}</dd></div>)}
           </dl>
-        ) : <p className="text-xs text-slate-400">No extra details recorded yet.</p>}
+        ) : <p className="text-xs text-slate-400 italic">No extra details recorded yet.</p>}
       </div>
     </div>
   );

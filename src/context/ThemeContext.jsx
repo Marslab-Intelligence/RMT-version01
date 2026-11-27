@@ -35,6 +35,21 @@ function applyThemeClass(isDark) {
   }
 }
 
+const GLASS_DEPTH_MIN = 0.5;
+const GLASS_DEPTH_MAX = 2.4;
+const GLASS_DEPTH_DEFAULT = 1.3;
+
+function readInitialGlassDepth() {
+  if (typeof window === 'undefined') return GLASS_DEPTH_DEFAULT;
+  try {
+    const saved = parseFloat(localStorage.getItem('glass_depth'));
+    if (Number.isFinite(saved) && saved >= GLASS_DEPTH_MIN && saved <= GLASS_DEPTH_MAX) return saved;
+    return GLASS_DEPTH_DEFAULT;
+  } catch {
+    return GLASS_DEPTH_DEFAULT;
+  }
+}
+
 /**
  * Single source of truth for light / dark / system theme, shared across all layouts
  * and components.
@@ -42,6 +57,7 @@ function applyThemeClass(isDark) {
 export function ThemeProvider({ children }) {
   const [themeMode, setThemeModeState] = useState(readInitialThemeMode);
   const [systemIsDark, setSystemIsDark] = useState(resolveSystemDark);
+  const [glassDepth, setGlassDepthState] = useState(readInitialGlassDepth);
 
   // Synchronously listen to OS color scheme changes in real time
   useEffect(() => {
@@ -72,6 +88,20 @@ export function ThemeProvider({ children }) {
       // ignore storage errors
     }
   }, [isDarkMode, themeMode]);
+
+  useLayoutEffect(() => {
+    document.documentElement.style.setProperty('--glass-depth', String(glassDepth));
+    try {
+      localStorage.setItem('glass_depth', String(glassDepth));
+    } catch {
+      // ignore storage errors
+    }
+  }, [glassDepth]);
+
+  const setGlassDepth = useCallback((value) => {
+    const clamped = Math.min(GLASS_DEPTH_MAX, Math.max(GLASS_DEPTH_MIN, Number(value)));
+    if (Number.isFinite(clamped)) setGlassDepthState(clamped);
+  }, []);
 
   const setThemeMode = useCallback((target) => {
     const apply = () => {
@@ -111,7 +141,7 @@ export function ThemeProvider({ children }) {
   }, [setThemeMode]);
 
   return (
-    <ThemeContext.Provider value={{ isDarkMode, themeMode, setThemeMode, toggleTheme, setTheme, systemIsDark }}>
+    <ThemeContext.Provider value={{ isDarkMode, themeMode, setThemeMode, toggleTheme, setTheme, systemIsDark, glassDepth, setGlassDepth }}>
       {children}
     </ThemeContext.Provider>
   );

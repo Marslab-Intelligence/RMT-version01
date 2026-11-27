@@ -41,7 +41,8 @@ import {
   TrendingUp,
   BarChart2,
   Eye,
-  ExternalLink
+  ExternalLink,
+  MessageCircle
 } from 'lucide-react';
 import ViewState from '../components/common/ViewState';
 import RollingNumber from '../components/common/RollingNumber';
@@ -105,6 +106,17 @@ function categorizeAction(log) {
       bg: 'rgba(6, 182, 212, 0.14)',
       border: 'rgba(6, 182, 212, 0.3)',
       icon: Store
+    };
+  }
+
+  if (action.includes('ask') || details.startsWith('asked:') || entity.includes('chat') || entity.includes('assistant')) {
+    return {
+      category: 'assistant',
+      label: 'Assistant Query',
+      color: '#8b5cf6',
+      bg: 'rgba(139, 92, 246, 0.14)',
+      border: 'rgba(139, 92, 246, 0.3)',
+      icon: MessageCircle
     };
   }
 
@@ -238,6 +250,7 @@ export default function ActivityLogs() {
       vendor: 0,
       auth: 0,
       destructive: 0,
+      assistant: 0,
       system: 0
     };
     const userActivityMap = {};
@@ -575,6 +588,7 @@ export default function ActivityLogs() {
               { id: 'pricing', label: 'Pricing & Margins' },
               { id: 'vendor', label: 'Vendor Intelligence' },
               { id: 'auth', label: 'User Sessions' },
+              { id: 'assistant', label: 'Assistant Queries' },
               { id: 'destructive', label: 'Deletions / Purges' }
             ].map(tab => (
               <button
@@ -686,7 +700,7 @@ export default function ActivityLogs() {
             </div>
 
             <div className="flex items-center gap-2.5">
-              <span className="text-xs text-[var(--text-muted)] font-mono">
+              <span className="text-[11px] font-bold text-[var(--text-muted)] tabular-nums px-2 py-1 rounded-lg bg-black/5 dark:bg-white/5 border border-[var(--glass-border)]">
                 Showing {filteredLogs.length} events
               </span>
 
@@ -785,26 +799,34 @@ export default function ActivityLogs() {
                   <div
                     key={log.id}
                     onClick={() => setActiveLogDetail(log)}
-                    className="glass p-4 rounded-xl hover:translate-x-1 transition-all duration-200 cursor-pointer border border-[var(--glass-border)] hover:border-brand-500/40 group relative overflow-hidden"
+                    className="glass p-4 rounded-2xl hover:-translate-y-0.5 transition-all duration-200 cursor-pointer border border-[var(--glass-border)] hover:border-brand-500/40 shadow-2xs hover:shadow-md group relative overflow-hidden"
                   >
                     {/* Visual left accent bar */}
                     <div
-                      className="absolute left-0 top-0 bottom-0 w-1"
+                      className="absolute left-0 top-0 bottom-0 w-[3px] rounded-full opacity-80 group-hover:opacity-100 transition-opacity"
                       style={{ backgroundColor: meta.color }}
                     />
 
-                    <div className="flex flex-col sm:flex-row items-start justify-between gap-3.5 pl-2">
+                    <div className="flex flex-col sm:flex-row items-start justify-between gap-3.5 pl-2.5">
                       <div className="flex items-start gap-3 min-w-0">
                         <div
-                          className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 mt-0.5"
-                          style={{ backgroundColor: meta.bg, color: meta.color, border: `1px solid ${meta.border}` }}
+                          className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 mt-0.5 shadow-xs ring-1 ring-inset"
+                          style={{ backgroundColor: meta.bg, color: meta.color, '--tw-ring-color': meta.border }}
                         >
                           <IconComponent className="w-4 h-4" />
                         </div>
 
                         <div className="min-w-0">
+                          {/* Category tag */}
+                          <span
+                            className="inline-block text-[9px] font-extrabold uppercase tracking-wider mb-1 px-1.5 py-0.5 rounded-md"
+                            style={{ color: meta.color, backgroundColor: meta.bg }}
+                          >
+                            {meta.label}
+                          </span>
+
                           {/* Main Human Readable Action */}
-                          <div className="text-xs font-bold text-[var(--text-primary)] leading-snug group-hover:text-[var(--brand)] transition-colors">
+                          <div className="text-[13px] font-bold text-[var(--text-primary)] leading-snug group-hover:text-[var(--brand)] transition-colors">
                             {log.details || `${log.action} on ${log.entity_type || 'system'}`}
                           </div>
 
@@ -813,18 +835,18 @@ export default function ActivityLogs() {
                             <span className="font-semibold text-[var(--text-secondary)]">
                               {log.full_name || 'System'}
                             </span>
-                            <span>•</span>
+                            <span className="opacity-40">•</span>
                             <StatusBadge status={log.role || 'user'} size="xs" />
                             {log.department_name && (
                               <>
-                                <span>•</span>
+                                <span className="opacity-40">•</span>
                                 <span>{log.department_name}</span>
                               </>
                             )}
                             {log.entity_id && (
                               <>
-                                <span>•</span>
-                                <span className="font-mono text-[10px] px-1.5 py-0.2 rounded bg-black/10 dark:bg-white/10">
+                                <span className="opacity-40">•</span>
+                                <span className="font-mono text-[10px] px-1.5 py-0.5 leading-none rounded bg-black/5 dark:bg-white/10 border border-[var(--glass-border)]">
                                   #{log.entity_id}
                                 </span>
                               </>
@@ -834,12 +856,12 @@ export default function ActivityLogs() {
                       </div>
 
                       {/* Right timestamp & inspect indicator */}
-                      <div className="flex items-center gap-2 flex-shrink-0 text-right">
-                        <div>
-                          <div className="text-[11px] font-mono font-bold text-[var(--text-secondary)]">
+                      <div className="flex items-center gap-2 flex-shrink-0 text-right self-stretch sm:self-auto">
+                        <div className="px-2.5 py-1.5 rounded-lg bg-black/[0.03] dark:bg-white/[0.04] border border-[var(--glass-border)]">
+                          <div className="text-[11px] font-bold tabular-nums text-[var(--text-secondary)] whitespace-nowrap">
                             {formatDateTime(log.created_at)}
                           </div>
-                          <div className="text-[10px] text-[var(--text-muted)]">
+                          <div className="text-[10px] text-[var(--text-muted)] whitespace-nowrap">
                             {formatTimeAgo(log.created_at)}
                           </div>
                         </div>
@@ -904,6 +926,7 @@ export default function ActivityLogs() {
                 { label: 'Vendor Intelligence', count: analytics.byCategory.vendor, color: '#06b6d4' },
                 { label: 'User Authentication', count: analytics.byCategory.auth, color: 'var(--success)' },
                 { label: 'Deletions / Critical Actions', count: analytics.byCategory.destructive, color: 'var(--danger)' },
+                { label: 'Assistant Queries', count: analytics.byCategory.assistant, color: '#8b5cf6' },
                 { label: 'System & Automated Tasks', count: analytics.byCategory.system, color: 'var(--info)' }
               ].map(item => {
                 const pct = analytics.total > 0 ? Math.round((item.count / analytics.total) * 100) : 0;
@@ -911,7 +934,7 @@ export default function ActivityLogs() {
                   <div key={item.label} className="space-y-1">
                     <div className="flex items-center justify-between text-[11px]">
                       <span className="text-[var(--text-secondary)] font-medium">{item.label}</span>
-                      <span className="font-mono font-bold text-[var(--text-primary)]">
+                      <span className="font-bold tabular-nums text-[var(--text-primary)]">
                         {item.count} ({pct}%)
                       </span>
                     </div>
@@ -958,7 +981,7 @@ export default function ActivityLogs() {
                         <AlertTriangle className="w-3 h-3" />
                         {signal.title}
                       </span>
-                      <span className="text-[10px] text-[var(--text-muted)] font-mono">
+                      <span className="text-[10px] text-[var(--text-muted)]">
                         {formatTimeAgo(signal.time)}
                       </span>
                     </div>
@@ -987,14 +1010,14 @@ export default function ActivityLogs() {
               {analytics.topUsers.map((item, index) => (
                 <div key={item.name} className="py-2.5 flex items-center justify-between">
                   <div className="flex items-center gap-2.5">
-                    <span className="font-mono text-[10px] text-[var(--text-muted)] w-4">
+                    <span className="font-bold tabular-nums text-[var(--text-muted)] w-4">
                       #{index + 1}
                     </span>
                     <span className="font-semibold text-[var(--text-primary)]">
                       {item.name}
                     </span>
                   </div>
-                  <span className="font-mono font-bold px-2 py-0.5 rounded-md bg-brand-500/10 text-[var(--brand)] text-[11px]">
+                  <span className="font-bold tabular-nums px-2 py-0.5 rounded-md bg-brand-500/10 text-[var(--brand)] text-[11px]">
                     {item.count} ops
                   </span>
                 </div>

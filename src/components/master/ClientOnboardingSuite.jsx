@@ -306,7 +306,7 @@ Your application is 100% turnkey, calibrated, and ready for operations.
               <button
                 type="button"
                 onClick={handleCopyHandoverPacket}
-                className="px-4 py-2.5 rounded-xl text-xs font-bold bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white shadow-md shadow-purple-600/25 transition cursor-pointer flex items-center gap-1.5"
+                className="px-4 py-2.5 rounded-xl text-xs font-bold bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white shadow-md shadow-purple-600/25 transition cursor-pointer flex items-center gap-1.5"
               >
                 <Copy className="w-4 h-4" />
                 <span>Copy Client Handover Packet</span>
@@ -524,7 +524,7 @@ Your application is 100% turnkey, calibrated, and ready for operations.
   return (
     <div className="space-y-6">
       {/* Top Banner */}
-      <div className="bg-gradient-to-r from-purple-500/10 via-slate-50 to-purple-500/5 dark:from-purple-950/40 dark:via-zinc-900/60 dark:to-zinc-900/60 p-6 rounded-3xl border border-purple-500/30 shadow-xs">
+      <div className="bg-[var(--accent-primary)] dark:from-purple-950/40 dark:via-zinc-900/60 dark:to-zinc-900/60 p-6 rounded-3xl border border-purple-500/30 shadow-xs">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h2 className="text-xl font-black text-slate-900 dark:text-white flex items-center gap-2.5">

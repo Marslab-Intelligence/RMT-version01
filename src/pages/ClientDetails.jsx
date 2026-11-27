@@ -287,12 +287,12 @@ export default function ClientDetails() {
           </div>
 
           <div className="w-full mt-4 flex flex-wrap justify-center gap-2">
-            <span className={`px-2.5 py-1 rounded-full text-xs font-semibold border ${getStatusColor(client.status)}`}>
+            <span className={`px-3 py-1.5 rounded-full text-xs font-semibold border shadow-2xs ${getStatusColor(client.status)}`}>
               {client.status}
             </span>
             <button
               onClick={handleToggleStopEmail}
-              className={`px-2.5 py-1 rounded-full text-xs font-semibold border flex items-center gap-1.5 transition-colors cursor-pointer ${
+              className={`px-3 py-1.5 rounded-full text-xs font-semibold border shadow-2xs flex items-center gap-1.5 transition-colors cursor-pointer ${
                 client.stop_email
                   ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-700 hover:bg-amber-200'
                   : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100'

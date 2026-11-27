@@ -609,7 +609,7 @@ export default function ZohoNewQuoteModal({
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between px-6 py-3.5 border-b border-slate-200 dark:border-surface-750 bg-gradient-to-r from-slate-50 via-white to-slate-50 dark:from-surface-900 dark:via-surface-850 dark:to-surface-900 gap-3">
           <div className="flex items-center gap-3">
-            <span className="p-2.5 bg-gradient-to-br from-brand-50 to-purple-100 dark:from-brand-950/70 dark:to-surface-800 text-brand-600 dark:text-brand-400 rounded-2xl border border-brand-200/70 dark:border-brand-800 shadow-2xs">
+            <span className="p-2.5 bg-[var(--accent-primary)] dark:from-brand-950/70 dark:to-surface-800 text-brand-600 dark:text-brand-400 rounded-2xl border border-brand-200/70 dark:border-brand-800 shadow-2xs">
               <FileText className="w-5 h-5" />
             </span>
             <div>
@@ -1550,7 +1550,7 @@ export default function ZohoNewQuoteModal({
                 </div>
 
                 {/* Hero Total Card */}
-                <div className="p-5 rounded-2xl bg-gradient-to-r from-brand-900 via-brand-800 to-purple-950 text-white shadow-xl shadow-brand-950/25 space-y-2">
+                <div className="p-5 rounded-2xl bg-[var(--accent-primary)] text-white shadow-xl shadow-brand-950/25 space-y-2">
                   <div className="flex justify-between items-center text-brand-200 text-xs font-semibold tracking-wider uppercase">
                     <span>Grand Total Payable</span>
                     <span className="px-2 py-0.5 rounded-full bg-brand-700/60 text-white font-mono text-[10px]">
@@ -1663,7 +1663,7 @@ export default function ZohoNewQuoteModal({
               type="button"
               disabled={isSaving}
               onClick={() => handleSubmit('sent')}
-              className="px-6 py-2.5 bg-gradient-to-r from-brand-600 to-purple-700 hover:from-brand-700 hover:to-purple-800 text-white font-black rounded-xl shadow-md shadow-brand-600/30 transition-all text-xs flex items-center gap-2 cursor-pointer active:scale-95 disabled:opacity-60"
+              className="px-6 py-2.5 bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white font-black rounded-xl shadow-md shadow-brand-600/30 transition-all text-xs flex items-center gap-2 cursor-pointer active:scale-95 disabled:opacity-60"
             >
               {isSaving ? (
                 <>

@@ -166,6 +166,9 @@ export default function ChatGptSidebar({
                     <NavLink
                       key={iIdx}
                       to={item.path}
+                      onClick={(e) => {
+                        if (item.onClick) item.onClick(e);
+                      }}
                       onMouseEnter={(e) => {
                         if (!isExpanded) {
                           const rect = e.currentTarget.getBoundingClientRect();
@@ -193,7 +196,7 @@ export default function ChatGptSidebar({
                         <div className="flex items-center justify-between flex-1 min-w-0">
                           <span className="truncate">{item.name}</span>
                           {item.badge && (
-                            <span className="ml-1.5 px-1.5 py-0.2 text-[9px] font-bold uppercase rounded bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-2xs">
+                            <span className="ml-1.5 px-1.5 py-0.2 text-[9px] font-bold uppercase rounded bg-[var(--accent-primary)] text-white shadow-2xs">
                               {item.badge}
                             </span>
                           )}

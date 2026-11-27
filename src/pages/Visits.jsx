@@ -1282,10 +1282,36 @@ function AdminVisitModule({ token, user }) {
 
   return (
     <div className="space-y-6">
-      
-      {/* Top Module Header & Tab Navigation */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-surface-250 dark:border-surface-700 pb-4">
-        <div className="flex flex-wrap items-center gap-3 min-w-0">
+      {/* Page Top Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">
+            Field Operations
+          </h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            Live field road trajectories, geo-tracking logs, and site dispatch control
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2.5 self-start sm:self-auto shrink-0">
+          <button
+            onClick={() => {
+              refreshLive();
+              if (adminTab !== 'login_geo') refreshHistory();
+              toast.success('Live records refreshed');
+            }}
+            className="p-2 rounded-lg bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-surface-600 dark:text-surface-300 transition-colors flex items-center gap-1.5 text-xs font-semibold"
+            title="Refresh Data"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Refresh</span>
+          </button>
+          <NotificationBell />
+        </div>
+      </div>
+
+      {/* Tab Navigation */}
+      <div className="flex flex-wrap items-center gap-3 border-b border-surface-250 dark:border-surface-700 pb-4">
           <button
             onClick={() => setAdminTab('road_trajectory')}
             className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs transition-all ${
@@ -1324,23 +1350,6 @@ function AdminVisitModule({ token, user }) {
             <Navigation className="w-4 h-4 text-brand-400" />
             Field Dispatch & Site Locator
           </button>
-        </div>
-
-        <div className="flex items-center gap-2.5 self-start sm:self-auto shrink-0">
-          <button
-            onClick={() => {
-              refreshLive();
-              if (adminTab !== 'login_geo') refreshHistory();
-              toast.success('Live records refreshed');
-            }}
-            className="p-2 rounded-lg bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-surface-600 dark:text-surface-300 transition-colors flex items-center gap-1.5 text-xs font-semibold"
-            title="Refresh Data"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>Refresh</span>
-          </button>
-          <NotificationBell />
-        </div>
       </div>
 
       {/* TAB 1: FIELD ROAD TRAJECTORY TRACKING */}
@@ -1349,7 +1358,7 @@ function AdminVisitModule({ token, user }) {
           {/* Overview Analytics Dashboard */}
           {metrics && (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-              <div className="card p-6 border-t-2 border-brand-500">
+              <div className="card p-6">
                 <h3 className="text-surface-500 text-xs font-semibold uppercase tracking-wider mb-2">Total Visits Initiated</h3>
                 <p className="text-3xl font-black text-surface-900 dark:text-white"><RollingNumber value={metrics.summary.total} /></p>
                 <div className="flex items-center gap-1.5 mt-2 text-xs text-brand-650 font-medium">
@@ -1357,7 +1366,7 @@ function AdminVisitModule({ token, user }) {
                 </div>
               </div>
 
-              <div className="card p-6 border-t-2 border-emerald-500">
+              <div className="card p-6">
                 <h3 className="text-surface-500 text-xs font-semibold uppercase tracking-wider mb-2">Completed Visits</h3>
                 <p className="text-3xl font-black text-emerald-600 dark:text-emerald-400"><RollingNumber value={metrics.summary.success} /></p>
                 <div className="flex items-center gap-1.5 mt-2 text-xs text-emerald-700 font-medium">
@@ -1365,7 +1374,7 @@ function AdminVisitModule({ token, user }) {
                 </div>
               </div>
 
-              <div className="card p-6 border-t-2 border-amber-500">
+              <div className="card p-6">
                 <h3 className="text-surface-500 text-xs font-semibold uppercase tracking-wider mb-2">Ongoing Visits</h3>
                 <p className="text-3xl font-black text-amber-600 dark:text-amber-400"><RollingNumber value={metrics.summary.ongoing} /></p>
                 <div className="flex items-center gap-1.5 mt-2 text-xs text-amber-700 font-medium">
@@ -1373,7 +1382,7 @@ function AdminVisitModule({ token, user }) {
                 </div>
               </div>
 
-              <div className="card p-6 border-t-2 border-purple-500">
+              <div className="card p-6">
                 <h3 className="text-surface-500 text-xs font-semibold uppercase tracking-wider mb-2">Active CST Tracking</h3>
                 <p className="text-3xl font-black text-purple-600 dark:text-purple-400"><RollingNumber value={activeVisits.length} /></p>
                 <div className="flex items-center gap-1.5 mt-2 text-xs text-purple-700 font-medium">
@@ -1384,7 +1393,7 @@ function AdminVisitModule({ token, user }) {
           )}
 
           {/* Ongoing Live CST Monitoring Panel */}
-          <div className="card p-6 border-t-2 border-brand-500">
+          <div className="card p-6">
             <h2 className="text-lg font-bold text-surface-900 dark:text-white mb-4 flex items-center gap-2">
               <Activity className="w-5 h-5 text-brand-500 animate-pulse" /> Live Field Monitoring
             </h2>

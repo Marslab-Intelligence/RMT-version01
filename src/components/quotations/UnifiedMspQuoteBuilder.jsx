@@ -1206,7 +1206,7 @@ export default function UnifiedMspQuoteBuilder({
                   }}
                   className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
                     isNewClient
-                      ? 'bg-gradient-to-r from-brand-600 to-indigo-600 text-white shadow-xs'
+                      ? 'bg-[var(--accent-primary)] text-white shadow-xs'
                       : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-white'
                   }`}
                 >
@@ -2091,7 +2091,7 @@ export default function UnifiedMspQuoteBuilder({
                       type="button"
                       onClick={() => handleDispatchQuotation(true)}
                       disabled={submitting || lineItems.length === 0}
-                      className="py-2.5 px-3 rounded-xl font-bold text-xs bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-700 hover:to-indigo-700 text-white flex items-center justify-center gap-1.5 shadow-md shadow-brand-600/30 transition-all cursor-pointer disabled:opacity-50"
+                      className="py-2.5 px-3 rounded-xl font-bold text-xs bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white flex items-center justify-center gap-1.5 shadow-md shadow-brand-600/30 transition-all cursor-pointer disabled:opacity-50"
                     >
                       <Send className="w-3.5 h-3.5" />
                       <span>{submitting ? 'Dispatching...' : 'Save & Send'}</span>

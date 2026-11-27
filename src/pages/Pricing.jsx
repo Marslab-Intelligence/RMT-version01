@@ -499,25 +499,31 @@ export default function Pricing() {
       {/* ── 1. Top Executive Plan & Pricing Header Bar ── */}
       <section className="ua-hero pricing-hero" aria-labelledby="pricing-page-title">
         <div className="ua-top">
-          <div className="pricing-hero-copy">
-            <p className="ua-kicker">
-              {isRegularUser ? (
-                <ShieldCheck />
-              ) : isDeptAdmin ? (
-                <Building2 />
-              ) : (
-                <Sparkles />
-              )}
-              {scopeBadgeText}
-              <span><ShieldCheck />Active ERP Margin Engine</span>
-              <span><Tag />Live Pricing Matrix</span>
-            </p>
+          <div className="flex items-start justify-between gap-4 w-full">
+            <div className="pricing-hero-copy">
+              <p className="ua-kicker">
+                {isRegularUser ? (
+                  <ShieldCheck />
+                ) : isDeptAdmin ? (
+                  <Building2 />
+                ) : (
+                  <Sparkles />
+                )}
+                {scopeBadgeText}
+                <span><ShieldCheck />Active ERP Margin Engine</span>
+                <span><Tag />Live Pricing Matrix</span>
+              </p>
 
-            <h1 id="pricing-page-title">{pageTitle}</h1>
+              <h1 id="pricing-page-title">{pageTitle}</h1>
 
-            <p className="ua-sub">
-              {pageSubtitle}
-            </p>
+              <p className="ua-sub">
+                {pageSubtitle}
+              </p>
+            </div>
+
+            <div className="pricing-notification-action shrink-0">
+              <NotificationBell />
+            </div>
           </div>
 
           <div className="ua-actions pricing-actionbar" aria-label="Pricing actions">
@@ -578,10 +584,6 @@ export default function Pricing() {
                 <span>Add Product Pricing</span>
                 <ArrowRight className="ua-arrow" />
               </button>
-
-              <div className="pricing-notification-action">
-                <NotificationBell />
-              </div>
             </div>
           </div>
         </div>
@@ -633,11 +635,11 @@ export default function Pricing() {
           </div>
 
           {/* AI / Non-Technical Business Takeaway Callout */}
-          <div className="glass-callout flex items-start gap-3.5">
+          <div className="flex items-start gap-3.5 p-4 rounded-2xl bg-slate-50/85 dark:bg-white/[0.03] border border-slate-200/80 dark:border-white/10 border-l-4 border-l-[var(--accent-primary)]">
             <div className="p-2 rounded-xl bg-[var(--glass-tint-primary)] text-[var(--accent-primary)] border border-[var(--glass-border-tint-primary)] flex-shrink-0 mt-0.5">
               <Sparkles className="w-4 h-4" />
             </div>
-            <div className="text-xs sm:text-sm leading-relaxed space-y-1">
+            <div className="text-xs sm:text-sm leading-relaxed space-y-0.5">
               <span className="font-extrabold text-[var(--accent-primary)] tracking-wide">
                 {isRegularUser ? 'Service Takeaway:' : isDeptAdmin ? 'Department Takeaway:' : 'Executive Takeaway:'}
               </span>
@@ -651,7 +653,7 @@ export default function Pricing() {
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             
             {/* KPI 1: Total Portfolio Value */}
-            <div className="glass-tile-primary p-5 space-y-2.5 rounded-2xl">
+            <div className="p-5 space-y-3 rounded-2xl bg-white/80 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 shadow-2xs hover:shadow-md transition-all">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-bold text-[var(--text-muted)] uppercase tracking-wider">Portfolio Revenue</span>
                 <span className="p-2 rounded-xl bg-[var(--glass-tint-primary)] text-[var(--accent-primary)] border border-[var(--glass-border-tint-primary)]">
@@ -659,7 +661,7 @@ export default function Pricing() {
                 </span>
               </div>
               <div>
-                <p className="text-xl sm:text-2xl font-black text-[var(--text-primary)] tracking-tight">
+                <p className="text-xl sm:text-2xl font-black text-[var(--text-primary)] tracking-tight tabular-nums">
                   <RollingNumber value={formatINR(analytics.total_revenue)} />
                 </p>
                 <div className="flex items-center gap-1.5 mt-1.5 text-[11px] text-[var(--text-secondary)] font-semibold">
@@ -670,7 +672,7 @@ export default function Pricing() {
             </div>
 
             {/* KPI 2: Total Purchase Cost */}
-            <div className="glass-tile-warning p-5 space-y-2.5 rounded-2xl">
+            <div className="p-5 space-y-3 rounded-2xl bg-white/80 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 shadow-2xs hover:shadow-md transition-all">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-bold text-[var(--text-muted)] uppercase tracking-wider">Procurement Cost</span>
                 <span className="p-2 rounded-xl bg-[var(--glass-tint-warning)] text-[var(--accent-warning)] border border-[var(--glass-border-tint-warning)]">
@@ -678,12 +680,12 @@ export default function Pricing() {
                 </span>
               </div>
               <div>
-                <p className="text-xl sm:text-2xl font-black text-[var(--text-primary)] tracking-tight">
+                <p className="text-xl sm:text-2xl font-black text-[var(--text-primary)] tracking-tight tabular-nums">
                   <RollingNumber value={formatINR(analytics.total_purchase_cost)} />
                 </p>
                 <div className="flex items-center gap-1.5 mt-1.5 text-[11px] text-[var(--text-secondary)] font-semibold">
                   <span className="text-[var(--text-muted)]">Cost of Goods (COGS):</span>
-                  <span className="font-bold text-[var(--accent-warning)]">
+                  <span className="font-bold text-[var(--accent-warning)] tabular-nums">
                     {Math.round((analytics.total_purchase_cost / (analytics.total_revenue || 1)) * 100)}%
                   </span>
                 </div>
@@ -691,7 +693,7 @@ export default function Pricing() {
             </div>
 
             {/* KPI 3: Catalog Avg ERP Margin */}
-            <div className="glass-tile-success p-5 space-y-2.5 rounded-2xl">
+            <div className="p-5 space-y-3 rounded-2xl bg-white/80 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 shadow-2xs hover:shadow-md transition-all">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-bold text-[var(--text-muted)] uppercase tracking-wider">Target Catalog Margin</span>
                 <span className="p-2 rounded-xl bg-[var(--glass-tint-success)] text-[var(--accent-success)] border border-[var(--glass-border-tint-success)]">
@@ -699,7 +701,7 @@ export default function Pricing() {
                 </span>
               </div>
               <div>
-                <p className="text-xl sm:text-2xl font-black text-[var(--accent-success)] tracking-tight">
+                <p className="text-xl sm:text-2xl font-black text-[var(--accent-success)] tracking-tight tabular-nums">
                   <RollingNumber value={`${analytics.catalog_avg_margin_percent}%`} />
                 </p>
                 <div className="flex items-center gap-1.5 mt-1.5 text-[11px] text-[var(--text-secondary)] font-semibold">
@@ -710,7 +712,7 @@ export default function Pricing() {
             </div>
 
             {/* KPI 4: Expired Contract Risk */}
-            <div className="glass-tile-danger p-5 space-y-2.5 rounded-2xl">
+            <div className="p-5 space-y-3 rounded-2xl bg-white/80 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 shadow-2xs hover:shadow-md transition-all">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-bold text-[var(--text-muted)] uppercase tracking-wider">Expired Churn Exposure</span>
                 <span className="p-2 rounded-xl bg-[var(--glass-tint-danger)] text-[var(--accent-danger)] border border-[var(--glass-border-tint-danger)]">
@@ -718,11 +720,11 @@ export default function Pricing() {
                 </span>
               </div>
               <div>
-                <p className="text-xl sm:text-2xl font-black text-[var(--accent-danger)] tracking-tight">
+                <p className="text-xl sm:text-2xl font-black text-[var(--accent-danger)] tracking-tight tabular-nums">
                   <RollingNumber value={formatINR(analytics.total_loss_value)} />
                 </p>
                 <div className="flex items-center gap-1.5 mt-1.5 text-[11px] text-[var(--text-secondary)] font-semibold">
-                  <span className="font-bold text-[var(--accent-danger)]">{analytics.expired_contracts_count} accounts</span>
+                  <span className="font-bold text-[var(--accent-danger)] tabular-nums">{analytics.expired_contracts_count} accounts</span>
                   <span>pending renewal</span>
                 </div>
               </div>
@@ -736,7 +738,7 @@ export default function Pricing() {
               <span className="font-bold text-[var(--text-secondary)]">
                 Portfolio Capital Allocation Spread:
               </span>
-              <div className="flex items-center gap-4 text-[11px]">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] tabular-nums">
                 <span className="flex items-center gap-1.5 font-bold text-[var(--accent-success)]">
                   <span className="w-2.5 h-2.5 rounded-full bg-[var(--accent-success)]" />
                   Net Profit ({analytics.net_margin_percent}%) • {formatINR(analytics.total_profit)}
@@ -754,7 +756,7 @@ export default function Pricing() {
               </div>
             </div>
             
-            <div className="h-3.5 w-full rounded-full overflow-hidden flex glass-tile p-0.5 border border-[var(--glass-border)] shadow-inner">
+            <div className="h-3 w-full rounded-full overflow-hidden flex gap-0.5 bg-slate-100 dark:bg-white/[0.05] p-0.5 border border-slate-200/70 dark:border-white/10">
               <div 
                 style={{ 
                   width: `${Math.min(100, Math.max(8, (analytics.total_profit / (analytics.total_revenue + analytics.total_loss_value || 1)) * 100))}%`

@@ -39,7 +39,7 @@ function fileToAvatar(file) {
 
 export default function Settings() {
   const { user, token, setUser, logout } = useAuth();
-  const { isDarkMode, setTheme, themeMode, setThemeMode } = useTheme();
+  const { isDarkMode, setTheme, themeMode, setThemeMode, glassDepth, setGlassDepth } = useTheme();
   const { currency, setCurrency, availableCurrencies, currencyConfig } = useCurrency();
   const [params] = useSearchParams();
   const [activeTab, setActiveTab] = useState(['profile', 'appearance', 'custom_dashboard', 'security', 'support', 'system', 'theme_changer', 'sintonia'].includes(params.get('tab')) ? (params.get('tab') === 'sintonia' || params.get('tab') === 'theme_changer' ? 'appearance' : params.get('tab')) : 'profile');
@@ -402,6 +402,59 @@ export default function Settings() {
                   <span className="text-slate-400 dark:text-slate-500 text-[11px] sm:text-xs">
                     Preferences are stored in your browser and preserved across sessions.
                   </span>
+                </div>
+              </div>
+
+              {/* Liquid Glass Depth */}
+              <div className="card p-6 sm:p-7 border-slate-200/80 dark:border-white/10 shadow-xl space-y-4 bg-white dark:bg-slate-900/90 rounded-2xl">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-base font-black text-slate-900 dark:text-white tracking-tight">Liquid Glass Depth</h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                      Controls how strong the frosted-glass blur looks across sidebars, panels and the Remi assistant.
+                    </p>
+                  </div>
+                  <output className="shrink-0 text-sm font-bold tabular-nums text-brand-600 dark:text-brand-400 bg-brand-500/10 border border-brand-500/20 rounded-lg px-2.5 py-1">
+                    {Math.round(glassDepth * 100)}%
+                  </output>
+                </div>
+                <div className="sn-deslizador">
+                  <input
+                    type="range"
+                    className="sn-rango"
+                    min={50}
+                    max={240}
+                    step={10}
+                    value={Math.round(glassDepth * 100)}
+                    aria-label="Liquid glass depth"
+                    aria-valuetext={`${Math.round(glassDepth * 100)}%`}
+                    style={{
+                      '--p': `${Math.max(0, Math.min(100, ((Math.round(glassDepth * 100) - 50) / (240 - 50)) * 100))}%`,
+                      '--sn-acento': 'var(--accent-primary)',
+                      '--sn-acento-2': 'var(--accent-primary)',
+                    }}
+                    onChange={(e) => setGlassDepth(Number(e.target.value) / 100)}
+                  />
+                  <div className="sn-marcas" aria-hidden="true">
+                    <span>Flat</span>
+                    <span>Deep</span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  {[['Flat', 0.7], ['Balanced', 1.3], ['Deep', 2]].map(([label, val]) => (
+                    <button
+                      key={label}
+                      type="button"
+                      onClick={() => setGlassDepth(val)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                        Math.round(glassDepth * 100) === Math.round(val * 100)
+                          ? 'bg-brand-600 border-brand-600 text-white'
+                          : 'bg-slate-50 dark:bg-slate-950/60 border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:border-brand-400'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
                 </div>
               </div>
 

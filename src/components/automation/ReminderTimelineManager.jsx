@@ -318,7 +318,7 @@ export default function ReminderTimelineManager({ token, user }) {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-surface-100 dark:border-surface-700/60">
           <div>
             <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-purple-600 to-brand-500 flex items-center justify-center text-white shadow-md shadow-purple-500/20">
+              <div className="w-9 h-9 rounded-xl bg-[var(--accent-primary)] flex items-center justify-center text-white shadow-md shadow-purple-500/20">
                 <Clock className="w-5 h-5" />
               </div>
               <div>

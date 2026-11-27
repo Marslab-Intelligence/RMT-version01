@@ -510,10 +510,10 @@ export default function Layout({ children }) {
         {
           label: 'Insights',
           items: [
+            { name: 'Field Operations', path: '/visits', icon: MapPin },
             { name: 'Analytics', path: '/reports', icon: BarChart3 },
             { name: 'Financial Intelligence', path: '/finance-intel', icon: Coins },
             { name: 'Team Performance', path: '/analytics', icon: TrendingUp },
-            { name: 'Field Operations', path: '/visits', icon: MapPin },
           ],
         },
       ];

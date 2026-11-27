@@ -395,7 +395,7 @@ export default function Billing() {
   const isTrial = currentPlanName === 'trial' || subscription?.status === 'trialing';
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-8 animate-fade-in">
+    <div className="space-y-8 animate-fade-in">
       {loadError && <ResourceError error={loadError} onRetry={fetchData} />}
       {/* ── Page Header ─────────────────────────────────────────── */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-surface-200/60 dark:border-surface-800/60 pb-6">

@@ -59,7 +59,7 @@ export default function CodeSignIn({ initialIdentifier = '', onSuccess, onUsePas
       </div>
       <button
         type="submit" disabled={busy || code.length < 6 || !identifier.trim()}
-        className="w-full flex justify-center items-center gap-2 py-2.5 px-4 rounded-xl shadow-lg bg-gradient-to-r from-purple-500 to-indigo-600 hover:from-purple-600 hover:to-indigo-700 text-sm font-semibold text-white transition disabled:opacity-50 cursor-pointer"
+        className="w-full flex justify-center items-center gap-2 py-2.5 px-4 rounded-xl shadow-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-sm font-semibold text-white transition disabled:opacity-50 cursor-pointer"
       >
         {busy ? <><Loader2 className="w-4 h-4 animate-spin" /> Signing in…</> : 'Sign in with code'}
       </button>

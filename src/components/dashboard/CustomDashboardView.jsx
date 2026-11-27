@@ -21,18 +21,12 @@ import {
   ExternalLink,
   ChevronRight,
   PieChart as PieIcon,
-  BarChart3,
   Layers,
   ArrowUpRight,
   Zap,
   Info,
 } from 'lucide-react';
 import {
-  AreaChart,
-  Area,
-  XAxis,
-  YAxis,
-  CartesianGrid,
   Tooltip as RechartsTooltip,
   ResponsiveContainer,
   PieChart,
@@ -41,8 +35,8 @@ import {
   Legend,
 } from 'recharts';
 
-import { useTheme } from '../../context/ThemeContext';
 import RollingNumber from '../common/RollingNumber';
+import ProgressMetricCard from './ProgressMetricCard';
 
 const ACCENT_COLORS = {
   brand: {
@@ -86,7 +80,6 @@ const PIE_COLORS = ['#611c69', '#4f46e5', '#06b6d4', '#10b981', '#f59e0b', '#ec4
 
 export default function CustomDashboardView({ customConfig, onSwitchToStandard }) {
   const { user, token } = useAuth();
-  const { isDarkMode } = useTheme();
   const navigate = useNavigate();
 
   const [stats, setStats] = useState(null);
@@ -121,23 +114,6 @@ export default function CustomDashboardView({ customConfig, onSwitchToStandard }
         <div className="flex items-center justify-between gap-4 text-[11px] text-slate-300 font-mono">
           <span>Contracts:</span>
           <span className="font-black text-emerald-400">{item.value} ({sharePct}%)</span>
-        </div>
-      </div>
-    );
-  };
-
-  // High-Contrast Tooltip for 12-Month Area Chart
-  const CustomAreaTooltip = ({ active, payload, label }) => {
-    if (!active || !payload || !payload.length) return null;
-    const rev = payload.find((p) => p.dataKey === 'revenue')?.value;
-    return (
-      <div className="px-3.5 py-2.5 rounded-xl bg-slate-900/95 dark:bg-zinc-950/95 text-white shadow-2xl border border-slate-700/80 dark:border-white/20 text-xs backdrop-blur-xl pointer-events-none z-50 min-w-[150px]">
-        <p className="font-bold text-slate-300 text-[11px] border-b border-white/10 pb-1 mb-1.5">{label}</p>
-        <div className="flex items-center justify-between gap-3 text-xs">
-          <span className="text-slate-400 font-medium">Revenue:</span>
-          <span className="font-mono font-black text-emerald-400">
-            {rev != null ? formatCurrency(rev) : '—'}
-          </span>
         </div>
       </div>
     );
@@ -469,34 +445,23 @@ export default function CustomDashboardView({ customConfig, onSwitchToStandard }
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* Monthly Trend Chart */}
             {activeWidgets.includes('chart_monthly_trend') && (
-              <div className={`card p-6 border-slate-200/80 dark:border-white/10 shadow-xl ${activeWidgets.includes('chart_service_distribution') ? 'lg:col-span-8' : 'lg:col-span-12'}`}>
-                <div className="flex items-center justify-between pb-4 mb-4 border-b border-slate-100 dark:border-white/10">
-                  <div className="flex items-center gap-2">
-                    <BarChart3 className="w-5 h-5 text-brand-500" />
-                    <div>
-                      <h3 className="text-sm font-black text-slate-900 dark:text-white">12-Month Renewals & Revenue Trajectory</h3>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">Monthly contract volume and closed revenue run-rate.</p>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="h-64 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={monthlyData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                      <defs>
-                        <linearGradient id="customRevGrad" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor="#611c69" stopOpacity={0.6} />
-                          <stop offset="95%" stopColor="#611c69" stopOpacity={0.0} />
-                        </linearGradient>
-                      </defs>
-                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={isDarkMode ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)'} />
-                      <XAxis dataKey="month" tick={{ fontSize: 11, fill: isDarkMode ? '#94a3b8' : '#64748b' }} stroke={isDarkMode ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.1)'} />
-                      <YAxis tick={{ fontSize: 11, fill: isDarkMode ? '#94a3b8' : '#64748b' }} stroke={isDarkMode ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.1)'} tickFormatter={(val) => `₹${(val / 100000).toFixed(0)}L`} />
-                      <RechartsTooltip content={<CustomAreaTooltip />} />
-                      <Area type="monotone" dataKey="revenue" stroke="#611c69" strokeWidth={2.5} fillOpacity={1} fill="url(#customRevGrad)" />
-                    </AreaChart>
-                  </ResponsiveContainer>
-                </div>
+              <div className={`h-full ${activeWidgets.includes('chart_service_distribution') ? 'lg:col-span-8' : 'lg:col-span-12'}`}>
+                <ProgressMetricCard
+                  title="12-Month Renewals & Revenue Trajectory"
+                  deltaLabel="vs previous month"
+                  accent="brand"
+                  size="md"
+                  data={monthlyData.map((d) => ({ date: d.month, value: d.revenue }))}
+                  valueFormatter={formatCurrency}
+                  dateFormatter={(d) => d}
+                  periodOptions={[
+                    { label: 'Past 3 months', points: 3 },
+                    { label: 'Past 6 months', points: 6 },
+                    { label: 'Full year' },
+                  ]}
+                  period="Full year"
+                  className="h-full"
+                />
               </div>
             )}
 

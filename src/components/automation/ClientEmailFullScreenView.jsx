@@ -153,7 +153,7 @@ export default function ClientEmailFullScreenView({ clientName, initialEmailId =
           <div className="h-5 w-px bg-surface-200 dark:bg-surface-700 hidden sm:block" />
 
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-brand-500 to-indigo-600 text-white flex items-center justify-center font-black text-sm shrink-0 shadow-sm">
+            <div className="w-8 h-8 rounded-xl bg-[var(--accent-primary)] text-white flex items-center justify-center font-black text-sm shrink-0 shadow-sm">
               <Building2 className="w-4 h-4" />
             </div>
             <div className="min-w-0">
@@ -466,7 +466,7 @@ export default function ClientEmailFullScreenView({ clientName, initialEmailId =
                       /* High-fidelity simulation of the dispatched renewal notice email */
                       <div className="bg-white dark:bg-surface-900 rounded-3xl border border-surface-200 dark:border-surface-800 shadow-sm max-w-2xl mx-auto overflow-hidden">
                         {/* Email Branding Top Header */}
-                        <div className="bg-gradient-to-r from-brand-600 to-indigo-600 p-6 text-white text-center">
+                        <div className="bg-[var(--accent-primary)] p-6 text-white text-center">
                           <p className="text-xs uppercase tracking-widest font-black text-brand-100">
                             Official Renewal Notice
                           </p>

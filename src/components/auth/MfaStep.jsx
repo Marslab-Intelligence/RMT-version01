@@ -80,7 +80,7 @@ function VerifyStep({ challenge, onSuccess, onCancel }) {
 
         <button
           type="submit" disabled={busy || (backup ? code.length < 8 : code.length < 6)}
-          className="w-full flex justify-center items-center gap-2 py-2.5 px-4 rounded-xl shadow-lg bg-gradient-to-r from-purple-500 to-indigo-600 hover:from-purple-600 hover:to-indigo-700 text-sm font-semibold text-white transition disabled:opacity-50 cursor-pointer"
+          className="w-full flex justify-center items-center gap-2 py-2.5 px-4 rounded-xl shadow-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-sm font-semibold text-white transition disabled:opacity-50 cursor-pointer"
         >
           {busy ? <><Loader2 className="w-4 h-4 animate-spin" /> Verifying…</> : 'Verify and sign in'}
         </button>
@@ -161,7 +161,7 @@ function EnrolStep({ challenge, onSuccess, onCancel }) {
           <li className="flex gap-3"><span className="w-6 h-6 shrink-0 rounded-full bg-purple-500/20 text-purple-300 text-xs font-bold flex items-center justify-center">3</span>
             <span>Type the 6-digit code the app shows, then save your backup codes.</span></li>
         </ol>
-        <button type="button" onClick={() => setStep(2)} className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-purple-500 to-indigo-600 hover:from-purple-600 hover:to-indigo-700 text-sm font-semibold text-white transition cursor-pointer">
+        <button type="button" onClick={() => setStep(2)} className="w-full py-2.5 px-4 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-sm font-semibold text-white transition cursor-pointer">
           I have the app — continue
         </button>
       </Shell>
@@ -191,7 +191,7 @@ function EnrolStep({ challenge, onSuccess, onCancel }) {
         <div className="text-xs text-zinc-300 text-center mb-3">Then enter the 6-digit code from the app</div>
         <CodeInput value={code} onChange={setCode} onComplete={(c) => confirm(c)} disabled={busy || !qr} autoFocus={false} />
         {challenge.rememberDays > 0 && <p className="mt-4 text-[11px] text-zinc-500 text-center">This device will be remembered after setup.</p>}
-        <button type="button" disabled={busy || code.length < 6 || !qr} onClick={() => confirm()} className="mt-5 w-full flex justify-center items-center gap-2 py-2.5 px-4 rounded-xl bg-gradient-to-r from-purple-500 to-indigo-600 hover:from-purple-600 hover:to-indigo-700 text-sm font-semibold text-white transition disabled:opacity-50 cursor-pointer">
+        <button type="button" disabled={busy || code.length < 6 || !qr} onClick={() => confirm()} className="mt-5 w-full flex justify-center items-center gap-2 py-2.5 px-4 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-sm font-semibold text-white transition disabled:opacity-50 cursor-pointer">
           {busy ? <><Loader2 className="w-4 h-4 animate-spin" /> Checking…</> : 'Verify code'}
         </button>
       </Shell>
@@ -212,7 +212,7 @@ function EnrolStep({ challenge, onSuccess, onCancel }) {
         <input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} className="accent-purple-500 w-3.5 h-3.5 mt-0.5" />
         I have saved these codes somewhere safe.
       </label>
-      <button type="button" disabled={!saved} onClick={() => onSuccess(done.loginData)} className="w-full flex justify-center items-center gap-2 py-2.5 px-4 rounded-xl bg-gradient-to-r from-purple-500 to-indigo-600 hover:from-purple-600 hover:to-indigo-700 text-sm font-semibold text-white transition disabled:opacity-50 cursor-pointer">
+      <button type="button" disabled={!saved} onClick={() => onSuccess(done.loginData)} className="w-full flex justify-center items-center gap-2 py-2.5 px-4 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-sm font-semibold text-white transition disabled:opacity-50 cursor-pointer">
         <CheckCircle2 className="w-4 h-4" /> Finish and sign in
       </button>
     </Shell>
