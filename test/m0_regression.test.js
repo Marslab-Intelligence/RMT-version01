@@ -6,7 +6,7 @@ import crypto from 'crypto';
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import db from '../server/db.js';
-import { ensureTestDb } from './setupTestDb.js';
+import { ensureTestDb, startTestServer } from './setupTestDb.js';
 import { computeRenewalFinancials } from '../server/utils/financials.js';
 import authRouter, { issueSession, issueRefreshToken } from '../server/routes/auth.js';
 import adminUsersRouter from '../server/routes/adminUsers.js';
@@ -106,7 +106,7 @@ before(async () => {
   testApp.use('/api/admin/users', adminUsersRouter);
   testApp.use('/api/renewals', renewalsRouter);
 
-  server = testApp.listen(0);
+  server = await startTestServer(testApp);
   const port = server.address().port;
   baseUrl = `http://127.0.0.1:${port}`;
 });

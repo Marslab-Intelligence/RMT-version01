@@ -1,9 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
+import { ensureTestDb } from './setupTestDb.js';
+import { issueLicense } from '../server/services/licenseIssuer.js';
 import db from '../server/db.js';
 import { LicenseService } from '../server/services/licenseService.js';
 
 test('Milestone M14: Private Deployment, Offline License & Clock-Rollback Guard', async (t) => {
+  await ensureTestDb();
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519', {
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+  });
+  const verify = LicenseService.verifyLicenseString.bind(LicenseService);
+  t.mock.method(LicenseService, 'verifyLicenseString', (token) => verify(token, publicKey));
   let validLicenseKey;
 
   await t.test('Clean test license state in DB', async () => {
@@ -12,13 +22,13 @@ test('Milestone M14: Private Deployment, Offline License & Clock-Rollback Guard'
 
   await t.test('Issue and cryptographically verify signed license key', async () => {
     const validUntil = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(); // +30 days
-    validLicenseKey = LicenseService.issueLicense({
+    validLicenseKey = issueLicense({
       customer_name: 'Defense Airgap Lab',
       plan: 'enterprise_airgap',
       limits: { users: 100, renewals: 50000 },
       valid_until: validUntil,
       grace_days: 14
-    });
+    }, privateKey);
 
     assert.ok(validLicenseKey);
     assert.ok(validLicenseKey.includes('.'));
@@ -82,11 +92,11 @@ test('Milestone M14: Private Deployment, Offline License & Clock-Rollback Guard'
   await t.test('Clock-Rollback Guard: monotonic time enforcement and tampering lockout', async () => {
     // 1. Re-install fresh license
     const futureDate = new Date(Date.now() + 60 * 24 * 60 * 60 * 1000).toISOString();
-    const freshKey = LicenseService.issueLicense({
+    const freshKey = issueLicense({
       customer_name: 'Clock Guard Lab',
       valid_until: futureDate,
       grace_days: 14
-    });
+    }, privateKey);
     await LicenseService.installLicense(freshKey);
 
     // Advance clock to Day 10

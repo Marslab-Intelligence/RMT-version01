@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { X, ArrowRight, ArrowUp, ArrowDown, Database, ThumbsUp, ThumbsDown, SquarePen, Link2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useRemiChat } from '../context/RemiChatContext';
+import RemiVoiceButton from './assistant/RemiVoiceButton';
 import ActionCard from './common/ActionCard';
 import DotGlobe from './assistant/DotGlobe';
 
@@ -677,6 +678,7 @@ export default function AgentDrawer() {
                 enterKeyHint="send"
                 maxLength={500}
               />
+              <RemiVoiceButton />
               <button ref={sendRef} type="submit" className="ask-send" aria-label="Send" disabled={busy || !input.trim()}><ArrowUp /></button>
             </div>
           </form>

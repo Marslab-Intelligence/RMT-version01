@@ -5,7 +5,7 @@ import jwt from 'jsonwebtoken';
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import db from '../server/db.js';
-import { ensureTestDb } from './setupTestDb.js';
+import { ensureTestDb, startTestServer } from './setupTestDb.js';
 import { runWithTenantContext } from '../server/context/tenantContext.js';
 import { resolveTenant } from '../server/middleware/tenant.js';
 import { getNextRenewalId, getNextRenewalIdsBatch } from '../server/utils/idGenerator.js';
@@ -101,7 +101,7 @@ before(async () => {
   app.use('/api/auth', authRouter);
   app.use('/api/renewals', renewalsRouter);
 
-  server = app.listen(0);
+  server = await startTestServer(app);
   baseUrl = `http://127.0.0.1:${server.address().port}`;
 });
 

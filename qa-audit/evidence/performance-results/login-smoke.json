@@ -1,0 +1,14 @@
+[
+  {
+    "name": "desktop",
+    "viewport": 1440,
+    "bodyWidth": 1440,
+    "loginFormReadyMs": 304
+  },
+  {
+    "name": "mobile",
+    "viewport": 390,
+    "bodyWidth": 390,
+    "loginFormReadyMs": 76
+  }
+]

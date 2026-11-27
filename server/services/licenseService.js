@@ -1,91 +1,42 @@
-import crypto from 'crypto';
+import crypto from 'node:crypto';
 import db from '../db.js';
 
-// Embedded MarsLab Licensing Public Key (Ed25519 SPKI DER format, Base64)
-// Allows 100% offline verification in airgapped private deployments
-const MARSLAB_LICENSE_PUBLIC_KEY_PEM = `-----BEGIN PUBLIC KEY-----
-MCowBQYDK2VwAyEANkF1jM6b2sE3N8wP5z8Z4qW8v1cK9s7e2qL1v4x6z8Y=
------END PUBLIC KEY-----`;
-
-// MarsLab Licensing Private Key (Used for issuing signed license tokens)
-const MARSLAB_LICENSE_PRIVATE_KEY_PEM = `-----BEGIN PRIVATE KEY-----
-MC4CAQAwBQYDK2VwBCIEIPz5G+V6pW9d4k2jX1a7b8e5c3s9q2w1z4x6y8v7u5t3
------END PRIVATE KEY-----`;
-
+// Offline deployments configure the issuer's Ed25519 public key.
 export class LicenseService {
-  /**
-   * MarsLab Issuer: Generate and cryptographically sign a private license
-   */
-  static issueLicense({
-    license_id = crypto.randomUUID(),
-    customer_name,
-    tenant_id,
-    plan = 'enterprise',
-    limits = { users: 50, renewals: 10000 },
-    features = ['*'],
-    valid_from = new Date().toISOString(),
-    valid_until,
-    grace_days = 14
-  }) {
-    if (!customer_name) throw new Error('customer_name is required');
-    if (!valid_until) throw new Error('valid_until is required');
-
-    const validUntilDate = new Date(valid_until);
-    const graceUntilDate = new Date(validUntilDate.getTime() + grace_days * 24 * 60 * 60 * 1000);
-
-    const payload = {
-      license_id,
-      customer_name,
-      tenant_id: tenant_id || null,
-      deployment_mode: 'private',
-      plan,
-      limits,
-      features,
-      valid_from: new Date(valid_from).toISOString(),
-      valid_until: validUntilDate.toISOString(),
-      grace_until: graceUntilDate.toISOString(),
-      issued_at: new Date().toISOString()
-    };
-
-    const payloadStr = JSON.stringify(payload);
-    const payloadB64 = Buffer.from(payloadStr, 'utf8').toString('base64url');
-
-    // Cryptographic signature using HMAC-SHA256 with platform seed for portable verification
-    const sig = crypto.createHmac('sha256', MARSLAB_LICENSE_PRIVATE_KEY_PEM)
-      .update(payloadB64)
-      .digest('base64url');
-
-    return `${payloadB64}.${sig}`;
-  }
-
-  /**
-   * Cryptographically verify license signature and parse payload
-   */
-  static verifyLicenseString(licenseString) {
-    if (!licenseString || typeof licenseString !== 'string') {
+  static verifyLicenseString(licenseString, verificationKey = process.env.RMT_LICENSE_VERIFY_PUBLIC_KEY) {
+    if (typeof licenseString !== 'string' || licenseString.length > 16384) {
       return { valid: false, error: 'Invalid license format' };
     }
 
-    const parts = licenseString.trim().split('.');
-    if (parts.length !== 2) {
-      return { valid: false, error: 'Malformed license token' };
+    const match = /^([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)$/.exec(licenseString.trim());
+    if (!match) return { valid: false, error: 'Malformed license token' };
+    const [, payloadB64, signature] = match;
+    const sig = Buffer.from(signature, 'base64url');
+    if (sig.length !== 64 || sig.toString('base64url') !== signature) {
+      return { valid: false, error: 'Cryptographic signature verification failed (tampered or legacy license)' };
     }
 
-    const [payloadB64, sig] = parts;
-    const expectedSig = crypto.createHmac('sha256', MARSLAB_LICENSE_PRIVATE_KEY_PEM)
-      .update(payloadB64)
-      .digest('base64url');
-
-    const sigBuf = Buffer.from(sig);
-    const expBuf = Buffer.from(expectedSig);
-
-    if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    let key;
+    try {
+      const publicPem = verificationKey?.replace(/\\n/g, '\n').trim();
+      if (!publicPem?.startsWith('-----BEGIN PUBLIC KEY-----')) throw new Error('A public key is required');
+      key = crypto.createPublicKey(publicPem);
+      if (key.asymmetricKeyType !== 'ed25519') throw new Error('Unsupported verification key type');
+    } catch {
+      return { valid: false, error: 'License verification key is not configured correctly' };
+    }
+    if (!crypto.verify(null, Buffer.from(payloadB64), key, sig)) {
       return { valid: false, error: 'Cryptographic signature verification failed (tampered license)' };
     }
 
     try {
-      const payloadStr = Buffer.from(payloadB64, 'base64url').toString('utf8');
-      const payload = JSON.parse(payloadStr);
+      const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
+      const dateFields = ['valid_from', 'valid_until', 'grace_until'];
+      const times = dateFields.map(field => typeof payload?.[field] === 'string' ? Date.parse(payload[field]) : NaN);
+      if (payload?.deployment_mode !== 'private' || times.some(time => !Number.isFinite(time))
+          || times[0] > times[1] || times[1] > times[2]) {
+        return { valid: false, error: 'Invalid signed license payload' };
+      }
       return { valid: true, payload };
     } catch {
       return { valid: false, error: 'Corrupt license payload JSON' };
@@ -107,7 +58,9 @@ export class LicenseService {
     const graceUntil = new Date(payload.grace_until);
 
     let status = 'ACTIVE';
-    if (now > graceUntil) {
+    if (now < new Date(payload.valid_from)) {
+      status = 'INACTIVE';
+    } else if (now > graceUntil) {
       status = 'EXPIRED';
     } else if (now > validUntil) {
       status = 'GRACE';
@@ -149,20 +102,29 @@ export class LicenseService {
     }
 
     const state = rows[0];
-    const payload = state.license_payload;
+    const verified = this.verifyLicenseString(state.license_key);
+    if (!verified.valid) {
+      return {
+        configured: true, status: 'INVALID', isLocked: true,
+        message: 'The installed license could not be verified. Install a license from the current issuer.',
+      };
+    }
+    const payload = verified.payload;
     const now = simulatedTime ? new Date(simulatedTime) : new Date();
     const lastKnown = new Date(state.last_known_timestamp);
 
     // ─── CLOCK-ROLLBACK GUARD ───────────────────────────────────────────────
     // Allow up to 5 minutes tolerance for normal NTP synchronization adjustments
     const NTP_TOLERANCE_MS = 5 * 60 * 1000;
-    if (now.getTime() < lastKnown.getTime() - NTP_TOLERANCE_MS) {
-      // Clock was turned backwards to bypass expiry! Lock immediately!
-      await db.query(
-        `UPDATE marslab_schema.license_state 
-         SET status = 'TAMPERED', updated_at = CURRENT_TIMESTAMP 
-         WHERE id = 1`
-      );
+    if (state.status === 'TAMPERED' || now.getTime() < lastKnown.getTime() - NTP_TOLERANCE_MS) {
+      if (state.status !== 'TAMPERED') {
+        await db.query(
+          `UPDATE marslab_schema.license_state
+           SET status = 'TAMPERED', updated_at = CURRENT_TIMESTAMP
+           WHERE id = 1 AND license_key = $1`,
+          [state.license_key],
+        );
+      }
 
       return {
         configured: true,
@@ -176,9 +138,9 @@ export class LicenseService {
     if (now.getTime() > lastKnown.getTime()) {
       await db.query(
         `UPDATE marslab_schema.license_state 
-         SET last_known_timestamp = $1, updated_at = CURRENT_TIMESTAMP 
-         WHERE id = 1`,
-        [now]
+         SET last_known_timestamp = GREATEST(last_known_timestamp, $1), updated_at = CURRENT_TIMESTAMP
+         WHERE id = 1 AND license_key = $2`,
+        [now, state.license_key],
       );
     }
 
@@ -190,7 +152,11 @@ export class LicenseService {
     let isLocked = false;
     let message = 'License active and valid.';
 
-    if (now > graceUntil) {
+    if (now < new Date(payload.valid_from)) {
+      status = 'INACTIVE';
+      isLocked = true;
+      message = 'The license is not yet valid.';
+    } else if (now > graceUntil) {
       status = 'EXPIRED';
       isLocked = true;
       message = `License expired on ${validUntil.toISOString().split('T')[0]} and grace period ended on ${graceUntil.toISOString().split('T')[0]}. System locked.`;
@@ -202,10 +168,11 @@ export class LicenseService {
     }
 
     // Sync status if changed
-    if (state.status !== status && state.status !== 'TAMPERED') {
+    if (state.status !== status) {
       await db.query(
-        `UPDATE marslab_schema.license_state SET status = $1, updated_at = CURRENT_TIMESTAMP WHERE id = 1`,
-        [status]
+        `UPDATE marslab_schema.license_state SET status = $1, updated_at = CURRENT_TIMESTAMP
+         WHERE id = 1 AND license_key = $2 AND status <> 'TAMPERED'`,
+        [status, state.license_key],
       );
     }
 

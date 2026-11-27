@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import { initDb } from '../server/db.js';
 
 let initialized = false;
@@ -11,4 +12,10 @@ export async function ensureTestDb() {
     initialized = true;
   })();
   return initPromise;
+}
+
+export async function startTestServer(app) {
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  return server;
 }

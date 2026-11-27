@@ -1,0 +1,6 @@
+/api/health 200
+/api/version 500
+/api/assistant/tasks 500
+/api/account/remi-profile 500
+/login 200
+/ask 200

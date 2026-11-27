@@ -1,0 +1,9 @@
+{
+  "frontend_routes": 61,
+  "mounted_literal_api_operations": 505,
+  "page_source_files": 54,
+  "route_source_files": 43,
+  "migrations": 44,
+  "test_files": 42,
+  "remi_tools": 12
+}

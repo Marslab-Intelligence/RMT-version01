@@ -82,6 +82,30 @@ function RemiChatStore({ children, storageKey, authFetch, profileEnabled }) {
     }));
   };
 
+  const saveVoiceBriefing = (id, voiceRequestId, { answer, table }) => {
+    const { activeSessionId, sessions } = current.current;
+    if (id !== activeSessionId || requests.current.has(id)) return false;
+    const session = sessions.find(item => item.id === id);
+    const replyId = `voice-${voiceRequestId}`;
+    if (session?.messages.some(message => message.id === replyId)) return true;
+
+    const timestamp = Date.now();
+    const updated = {
+      id,
+      title: session?.title || 'Portfolio briefing',
+      createdAt: session?.createdAt ?? timestamp,
+      lastUpdated: timestamp,
+      context: session?.context || {},
+      messages: [
+        ...(session?.messages || EMPTY_MESSAGES),
+        { id: newId(), role: 'user', text: 'Run a portfolio briefing (voice)', createdAt: timestamp },
+        { id: replyId, role: 'assistant', text: answer, table, createdAt: timestamp },
+      ],
+    };
+    update(state => ({ ...state, sessions: [updated, ...state.sessions.filter(item => item.id !== id)].slice(0, 30) }));
+    return true;
+  };
+
   const sendQuestion = (text, { retry = false } = {}) => {
     const question = text.trim();
     const { activeSessionId: id, sessions } = current.current;
@@ -200,6 +224,7 @@ function RemiChatStore({ children, storageKey, authFetch, profileEnabled }) {
       selectChat,
       deleteChat,
       sendQuestion,
+      saveVoiceBriefing,
       rateMessage,
       pendingActions,
       beginAction,

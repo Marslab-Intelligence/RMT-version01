@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useRemiChat } from '../../context/RemiChatContext';
+import RemiVoiceButton from '../assistant/RemiVoiceButton';
 import ActionCard from '../common/ActionCard';
 import { RemiSettingsPanel } from '../assistant/RemiWorkspacePanels';
 
@@ -302,6 +303,7 @@ export default function CeoChatHome({ onOpenClassic }) {
           rows={1}
           className="flex-1 bg-transparent resize-none text-sm text-surface-900 dark:text-white placeholder-surface-400 focus:outline-none px-2 py-2 max-h-40"
         />
+        <RemiVoiceButton />
         {busy ? (
           <button
             type="button"

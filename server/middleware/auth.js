@@ -84,9 +84,14 @@ export async function authenticateToken(req, res, next) {
       const url = req.originalUrl || '';
       const isAuthSelfAction = (url.startsWith('/api/auth/') && !url.startsWith('/api/auth/recovery/admin-assist')) || url.startsWith('/api/support/') || url.startsWith('/api/account/');
       const isIntelligenceQuery = url.startsWith('/api/ceo/intelligence/query') || url.startsWith('/api/assistant/ask');
+      const voicePath = url.split('?')[0];
+      const isVoiceRequest = (req.method === 'POST' && (
+        voicePath === '/api/assistant/voice/sessions'
+        || /^\/api\/assistant\/voice\/sessions\/[a-f0-9-]{36}\/briefing$/.test(voicePath)
+      )) || (req.method === 'DELETE' && /^\/api\/assistant\/voice\/sessions\/[a-f0-9-]{36}$/.test(voicePath));
       // The CEO's own review preferences (alert lines, monthly email) are not operational data
       const isOwnReviewSetting = url.startsWith('/api/ceo/compare/settings') || url.startsWith('/api/ceo/compare/send-test');
-      if (!isAuthSelfAction && !isIntelligenceQuery && !isOwnReviewSetting) {
+      if (!isAuthSelfAction && !isIntelligenceQuery && !isOwnReviewSetting && !isVoiceRequest) {
         return res.status(403).json({ error: 'Forbidden: CEO role has strictly read-only access. Operational mutations are not permitted.' });
       }
     }

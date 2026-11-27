@@ -22,7 +22,6 @@
     "allowJs": true,
 
     /* Paths */
-    "baseUrl": ".",
     "paths": {
       "@/*": ["./src/*"]
     }

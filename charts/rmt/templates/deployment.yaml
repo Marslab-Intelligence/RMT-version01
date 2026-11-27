@@ -53,12 +53,24 @@ spec:
                 name: {{ include "rmt.fullname" . }}-app-secret
           readinessProbe:
             httpGet:
-              path: /api/health
+              path: /api/ready
               port: {{ .Values.app.port }}
             initialDelaySeconds: 10
             periodSeconds: 10
             timeoutSeconds: 5
             failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /api/live
+              port: {{ .Values.app.port }}
+            periodSeconds: 10
+            timeoutSeconds: 5
+          startupProbe:
+            httpGet:
+              path: /api/live
+              port: {{ .Values.app.port }}
+            periodSeconds: 5
+            failureThreshold: 60
           resources:
             {{- toYaml .Values.app.resources | nindent 12 }}
           volumeMounts:

@@ -50,7 +50,7 @@ const formatNumber = (value, { decimals, separator }) => {
   return parts.join('.');
 };
 
-export default forwardRef(function CountUp({
+const CountUp = forwardRef(function CountUp({
   target = 0,
   prefix = '',
   suffix = '',
@@ -142,6 +142,7 @@ export default forwardRef(function CountUp({
         : `${prefix}${formatNumber(animated, { decimals, separator })}${suffix}`}
     </span>
   );
-}
+});
 
 CountUp.displayName = 'CountUp';
+export default CountUp;

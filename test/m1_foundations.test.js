@@ -4,7 +4,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import express from 'express';
 import db from '../server/db.js';
-import { ensureTestDb } from './setupTestDb.js';
+import { ensureTestDb, startTestServer } from './setupTestDb.js';
 import { formatDate } from '../server/utils/dateFormat.js';
 import adminUsersRouter from '../server/routes/adminUsers.js';
 import renewalsRouter from '../server/routes/renewals.js';
@@ -78,8 +78,8 @@ before(async () => {
   app.use('/api/admin/users', adminUsersRouter);
   app.use('/api/renewals', renewalsRouter);
 
-  server = app.listen(0);
-  baseUrl = `http://localhost:${server.address().port}`;
+  server = await startTestServer(app);
+  baseUrl = `http://127.0.0.1:${server.address().port}`;
 
   await startRealtimeSubscriber();
 });

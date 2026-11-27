@@ -1,9 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { ensureTestDb } from './setupTestDb.js';
+import { hashPassword } from '../server/utils/passwordPolicy.js';
 import db from '../server/db.js';
 import { applyScheduledPlanChanges } from '../server/services/scheduler.js';
 
 test('Plan Change Request & Master Console Approval Flow', async (t) => {
+  await ensureTestDb();
   // Setup: create a test tenant and subscription
   const testSlug = `test-plan-tenant-${Date.now()}`;
   let tenantId;
@@ -25,12 +29,13 @@ test('Plan Change Request & Master Console Approval Flow', async (t) => {
     assert.ok(growthRows.length > 0, 'Growth plan exists');
     growthPlanId = growthRows[0].id;
 
-    // Get a master admin
-    const { rows: adminRows } = await db.query(
-      `SELECT id FROM platform.master_admins LIMIT 1`
+    const adminId = randomUUID();
+    const { rows: [admin] } = await db.query(
+      `INSERT INTO platform.master_admins (email, username, password_hash, full_name, is_active)
+       VALUES ($1, $2, $3, 'Plan QA Admin', false) RETURNING id`,
+      [`${adminId}@example.invalid`, adminId, await hashPassword(randomUUID())],
     );
-    assert.ok(adminRows.length > 0, 'Master admin exists');
-    masterAdminId = adminRows[0].id;
+    masterAdminId = admin.id;
 
     // Create test tenant
     const { rows: tenantRows } = await db.query(`
@@ -198,5 +203,6 @@ test('Plan Change Request & Master Console Approval Flow', async (t) => {
     await db.query(`DELETE FROM platform.tenant_subscriptions WHERE tenant_id = $1`, [tenantId]);
     await db.query(`DELETE FROM marslab_schema.tenant_usage WHERE tenant_id = $1`, [tenantId]);
     await db.query(`DELETE FROM marslab_schema.tenants WHERE id = $1`, [tenantId]);
+    await db.query('DELETE FROM platform.master_admins WHERE id = $1', [masterAdminId]);
   });
 });

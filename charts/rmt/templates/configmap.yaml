@@ -16,6 +16,9 @@ data:
   PRODUCTION_FRONTEND_URL: "https://{{ .Values.hostname }}"
   PGHOST: "{{ include "rmt.fullname" . }}-postgres"
   PGPORT: "5432"
+  {{- if .Values.app.licenseVerificationPublicKey }}
+  RMT_LICENSE_VERIFY_PUBLIC_KEY: {{ .Values.app.licenseVerificationPublicKey | quote }}
+  {{- end }}
   {{- if .Values.secrets.smtp.enabled }}
   EMAIL_ENABLED: "true"
   SMTP_HOST: {{ .Values.secrets.smtp.host | quote }}

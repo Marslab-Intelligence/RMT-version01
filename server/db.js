@@ -39,12 +39,16 @@ const pool = new Pool({
   password: process.env.PGPASSWORD || 'marslab123',
   port: process.env.PGPORT ? parseInt(process.env.PGPORT) : 5432,
   options: '-c search_path=marslab_schema,public',
+  connectionTimeoutMillis: 2500,
+  allowExitOnIdle: process.env.NODE_ENV === 'test',
 });
 
 
 export const initDb = async () => {
+  const client = await pool.connect();
   try {
-    await pool.query(`
+    await client.query('SELECT pg_advisory_lock(771427025)');
+    await client.query(`
       CREATE SCHEMA IF NOT EXISTS marslab_schema;
       CREATE SCHEMA IF NOT EXISTS client_tracking_schema;
 
@@ -238,7 +242,7 @@ export const initDb = async () => {
     `);
 
     // Ensure all required columns exist in the renewals table (in case it was created previously)
-    await pool.query(`
+    await client.query(`
       ALTER TABLE renewals ADD COLUMN IF NOT EXISTS renewal_confirmation VARCHAR(50) DEFAULT 'pending';
       ALTER TABLE renewals ADD COLUMN IF NOT EXISTS edit_status VARCHAR(50) DEFAULT NULL;
       ALTER TABLE renewals ADD COLUMN IF NOT EXISTS edit_reason TEXT DEFAULT NULL;
@@ -377,7 +381,7 @@ export const initDb = async () => {
     `);
 
     // Create GPS tracking tables
-    await pool.query(`
+    await client.query(`
       CREATE TABLE IF NOT EXISTS visits (
         id SERIAL PRIMARY KEY,
         renewal_id INTEGER NOT NULL REFERENCES renewals(id) ON DELETE CASCADE,
@@ -449,14 +453,14 @@ export const initDb = async () => {
     `);
 
     // Update existing renewals with dummy coordinates if not set (around Chennai/Bangalore)
-    await pool.query(`
+    await client.query(`
       UPDATE renewals
       SET client_latitude = 12.9716, client_longitude = 77.5946
       WHERE client_latitude IS NULL OR client_longitude IS NULL;
     `);
 
     // Auto-update statuses based on renewal dates on startup
-    await pool.query(`
+    await client.query(`
       UPDATE renewals 
       SET status = CASE 
         WHEN renewal_date - CURRENT_DATE < 0 THEN 'Expired'::varchar
@@ -479,12 +483,12 @@ export const initDb = async () => {
     `);
 
     // Add is_active column if it doesn't exist (migration)
-    await pool.query(`
+    await client.query(`
       ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE;
     `);
 
     // Migrate existing finance users and constraints
-    await pool.query(`
+    await client.query(`
       UPDATE users SET role = 'sales' WHERE role = 'finance';
       ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
       ALTER TABLE users ADD CONSTRAINT users_role_check CHECK(role IN ('sales', 'admin', 'super_admin', 'dept_admin', 'user', 'ceo', 'infra_manager'));
@@ -520,13 +524,13 @@ export const initDb = async () => {
     // still-old-only constraint from the block above would reject them.
     // Tightened to new-values-only at the very end, once every row holds a
     // valid new-model role.
-    await pool.query(`
+    await client.query(`
       ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
       ALTER TABLE users ADD CONSTRAINT users_role_check
         CHECK(role IN ('sales', 'admin', 'super_admin', 'dept_admin', 'user', 'ceo', 'infra_manager'));
     `);
 
-    await pool.query(`
+    await client.query(`
       ALTER TABLE renewals ADD COLUMN IF NOT EXISTS department_id INTEGER REFERENCES departments(id);
       ALTER TABLE renewals ADD COLUMN IF NOT EXISTS category_id INTEGER REFERENCES categories(id);
       ALTER TABLE trash_renewals ADD COLUMN IF NOT EXISTS department_id INTEGER;
@@ -573,7 +577,7 @@ export const initDb = async () => {
 
     // Starter departments are no longer auto-seeded on every boot (they would
     // reappear after being deleted). Opt in with SEED_DEFAULT_DEPARTMENTS=true.
-    if (process.env.SEED_DEFAULT_DEPARTMENTS === 'true') await pool.query(`
+    if (process.env.SEED_DEFAULT_DEPARTMENTS === 'true') await client.query(`
       INSERT INTO departments (name, slug) VALUES
         ('Software Renewals', 'software-renewals'),
         ('Hardware Renewals', 'hardware-renewals')
@@ -595,7 +599,7 @@ export const initDb = async () => {
     // Migrate existing role values. Both steps are self-limiting (they only
     // match the OLD role strings), so once migrated they're no-ops on every
     // later boot even though this file re-runs unconditionally.
-    await pool.query(`
+    await client.query(`
       -- Promote the earliest-created 'admin' to 'super_admin' — only if no
       -- super_admin exists yet, so this never re-fires or promotes a second
       -- one. The system needs at least one super_admin to be able to create
@@ -606,14 +610,14 @@ export const initDb = async () => {
         AND NOT EXISTS (SELECT 1 FROM users WHERE role = 'super_admin');
     `);
 
-    const { rows: userColRows } = await pool.query(`
+    const { rows: userColRows } = await client.query(`
       SELECT 1 FROM information_schema.columns 
       WHERE table_schema = 'marslab_schema' AND table_name = 'users' AND column_name = 'tenant_id'
     `);
     const hasTenantIdCol = userColRows.length > 0;
 
     if (hasTenantIdCol) {
-      await pool.query(`
+      await client.query(`
         -- Any remaining 'admin' rows default into dept_admin of Software —
         -- a starting point, reassignable via the Departments UI.
         UPDATE users SET role = 'dept_admin', department_id = (SELECT id FROM departments WHERE slug = 'software-renewals' AND tenant_id = users.tenant_id ORDER BY id ASC LIMIT 1)
@@ -637,7 +641,7 @@ export const initDb = async () => {
         WHERE u.id = su.id AND u.role = 'sales';
       `);
     } else {
-      await pool.query(`
+      await client.query(`
         UPDATE users SET role = 'dept_admin', department_id = (SELECT id FROM departments WHERE slug = 'software-renewals' ORDER BY id ASC LIMIT 1)
         WHERE role = 'admin';
 
@@ -661,64 +665,20 @@ export const initDb = async () => {
     }
 
     // Ensure all remaining legacy roles are migrated even if categories/departments were empty
-    await pool.query(`
+    await client.query(`
       UPDATE users SET role = 'dept_admin' WHERE role = 'admin';
       UPDATE users SET role = 'user' WHERE role = 'sales';
     `);
 
     // Only now, after every row has a valid new-model role, tighten the
     // constraint — done last on purpose (see comment above).
-    await pool.query(`
+    await client.query(`
       ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
       ALTER TABLE users ADD CONSTRAINT users_role_check CHECK(role IN ('super_admin', 'dept_admin', 'user', 'ceo', 'infra_manager'));
     `);
 
-    // Apply Schema Migrations in order (001 through 037+) before dependent queries
-    try {
-      const migrationsDir = path.join(__dirname, 'migrations');
-      if (fs.existsSync(migrationsDir)) {
-        const migrationFiles = fs.readdirSync(migrationsDir)
-          .filter(f => f.endsWith('.sql'))
-          .sort();
-        for (const file of migrationFiles) {
-          const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf8');
-          await pool.query(sql);
-        }
-        await pool.query(`
-          DO $$
-          BEGIN
-            IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'rmt_app') THEN
-              CREATE ROLE rmt_app LOGIN PASSWORD 'rmt_app_pass';
-            END IF;
-          END $$;
-          GRANT USAGE ON SCHEMA marslab_schema TO rmt_app;
-          GRANT ALL ON ALL TABLES IN SCHEMA marslab_schema TO rmt_app;
-          GRANT ALL ON ALL SEQUENCES IN SCHEMA marslab_schema TO rmt_app;
-          ALTER DEFAULT PRIVILEGES IN SCHEMA marslab_schema GRANT ALL ON TABLES TO rmt_app;
-          ALTER DEFAULT PRIVILEGES IN SCHEMA marslab_schema GRANT ALL ON SEQUENCES TO rmt_app;
-          GRANT rmt_app TO CURRENT_USER;
-        `);
-        console.log('✅ Milestone Schema Migrations & RLS policies configured successfully');
-      }
-    } catch (mErr) {
-      console.error('Error applying migrations:', mErr.message);
-    }
-
-    // Seed CEO demo user only when SEED_DEMO_USERS is explicitly true and NOT in production (D-21)
-    if (process.env.NODE_ENV !== 'production' && process.env.SEED_DEMO_USERS === 'true') {
-      const { rows: ceoExists } = await pool.query("SELECT 1 FROM users WHERE role = 'ceo' OR email = 'ceo.demo@marslab.work'");
-      if (ceoExists.length === 0) {
-        const ceoPassHash = await bcrypt.hash('admin123', 10);
-        await pool.query(`
-          INSERT INTO users (username, email, password, full_name, role, avatar_color, is_active)
-          VALUES ('ceo.demo', 'ceo.demo@marslab.work', $1, 'Executive Leadership', 'ceo', '#0ea5e9', TRUE)
-          ON CONFLICT (tenant_id, email) DO NOTHING
-        `, [ceoPassHash]);
-      }
-    }
-
-    // Create automation settings & log tables
-    await pool.query(`
+    // Base tables required by tenant isolation and later quotation migrations.
+    await client.query(`
       CREATE TABLE IF NOT EXISTS automation_settings (
         key VARCHAR(255) PRIMARY KEY,
         value VARCHAR(255) NOT NULL,
@@ -775,8 +735,52 @@ export const initDb = async () => {
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
-
       ALTER TABLE quotations ADD COLUMN IF NOT EXISTS department_id INTEGER REFERENCES departments(id);
+    `);
+
+    // Apply migrations in order before seeding data or serving requests.
+    const migrationsDir = path.join(__dirname, 'migrations');
+    const migrationFiles = fs.readdirSync(migrationsDir)
+      .filter(f => f.endsWith('.sql'))
+      .sort();
+    for (const file of migrationFiles) {
+      const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf8');
+      try {
+        await client.query(sql);
+      } catch (error) {
+        throw new Error(`Database migration ${file} failed: ${error.message}`, { cause: error });
+      }
+    }
+    await client.query(`
+      DO $$
+      BEGIN
+        IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'rmt_app') THEN
+          CREATE ROLE rmt_app LOGIN PASSWORD 'rmt_app_pass';
+        END IF;
+      END $$;
+      GRANT USAGE ON SCHEMA marslab_schema TO rmt_app;
+      GRANT ALL ON ALL TABLES IN SCHEMA marslab_schema TO rmt_app;
+      GRANT ALL ON ALL SEQUENCES IN SCHEMA marslab_schema TO rmt_app;
+      ALTER DEFAULT PRIVILEGES IN SCHEMA marslab_schema GRANT ALL ON TABLES TO rmt_app;
+      ALTER DEFAULT PRIVILEGES IN SCHEMA marslab_schema GRANT ALL ON SEQUENCES TO rmt_app;
+      GRANT rmt_app TO CURRENT_USER;
+    `);
+    console.log('✅ Milestone Schema Migrations & RLS policies configured successfully');
+
+    // Seed CEO demo user only when SEED_DEMO_USERS is explicitly true and NOT in production (D-21)
+    if (process.env.NODE_ENV !== 'production' && process.env.SEED_DEMO_USERS === 'true') {
+      const { rows: ceoExists } = await client.query("SELECT 1 FROM users WHERE role = 'ceo' OR email = 'ceo.demo@marslab.work'");
+      if (ceoExists.length === 0) {
+        const ceoPassHash = await bcrypt.hash('admin123', 10);
+        await client.query(`
+          INSERT INTO users (username, email, password, full_name, role, avatar_color, is_active)
+          VALUES ('ceo.demo', 'ceo.demo@marslab.work', $1, 'Executive Leadership', 'ceo', '#0ea5e9', TRUE)
+          ON CONFLICT (tenant_id, email) DO NOTHING
+        `, [ceoPassHash]);
+      }
+    }
+
+    await client.query(`
       ALTER TABLE quotations ADD COLUMN IF NOT EXISTS tenant_id UUID REFERENCES tenants(id);
       ALTER TABLE quotations ADD COLUMN IF NOT EXISTS is_new_client BOOLEAN DEFAULT FALSE;
       ALTER TABLE quotations ADD COLUMN IF NOT EXISTS contact_person VARCHAR(255) DEFAULT '';
@@ -855,9 +859,9 @@ export const initDb = async () => {
     `);
 
     // Seed default automation settings only if an active tenant exists
-    const { rows: tenantCheckRows } = await pool.query('SELECT id FROM tenants LIMIT 1');
+    const { rows: tenantCheckRows } = await client.query('SELECT id FROM tenants LIMIT 1');
     if (tenantCheckRows.length > 0) {
-      await pool.query(`
+      await client.query(`
         INSERT INTO automation_settings (tenant_id, key, value)
         VALUES ($1, 'email_automation', 'start')
         ON CONFLICT (tenant_id, key) DO NOTHING
@@ -865,7 +869,7 @@ export const initDb = async () => {
     }
 
     // Seed product pricing catalog directly from client renewal records if empty or sync missing entries
-    await pool.query(`
+    await client.query(`
       INSERT INTO product_pricing (tenant_id, vendor, product_name, service_category, list_price, erp_price, purchase_cost, sales_cost, coupon_discount_percent, description)
       SELECT 
         r.tenant_id,
@@ -908,7 +912,7 @@ export const initDb = async () => {
     console.log('✅ Product Pricing Catalog synced with default ERP price = 0.00.');
 
     // Synchronize PostgreSQL ID sequences to prevent duplicate key constraint violations
-    await pool.query(`
+    await client.query(`
       SELECT setval(pg_get_serial_sequence('product_pricing', 'id'), COALESCE((SELECT MAX(id) FROM product_pricing), 0) + 1, false);
       SELECT setval(pg_get_serial_sequence('automation_logs', 'id'), COALESCE((SELECT MAX(id) FROM automation_logs), 0) + 1, false);
       SELECT setval(pg_get_serial_sequence('notifications', 'id'), COALESCE((SELECT MAX(id) FROM notifications), 0) + 1, false);
@@ -919,14 +923,14 @@ export const initDb = async () => {
     `);
 
     // Fix email_logs recipient_type constraint to include 'admin' and 'finance'
-    await pool.query(`
+    await client.query(`
       ALTER TABLE email_logs DROP CONSTRAINT IF EXISTS email_logs_recipient_type_check;
       ALTER TABLE email_logs ADD CONSTRAINT email_logs_recipient_type_check
         CHECK(recipient_type IN ('client', 'sales', 'admin', 'finance'));
     `);
 
     // Preserve email logs even if a client renewal is deleted from system
-    await pool.query(`
+    await client.query(`
       ALTER TABLE email_logs ADD COLUMN IF NOT EXISTS client_name VARCHAR(255);
       ALTER TABLE email_logs ADD COLUMN IF NOT EXISTS service VARCHAR(255);
       -- who sent a mailbox email, so each person's "Sent" folder shows only their own
@@ -944,7 +948,7 @@ export const initDb = async () => {
     `);
 
     // Create trigger to automatically reset sent flags on date changes (Insert or Update)
-    await pool.query(`
+    await client.query(`
       CREATE OR REPLACE FUNCTION recalc_renewal_sent_flags()
       RETURNS TRIGGER AS $$
       BEGIN
@@ -974,7 +978,7 @@ export const initDb = async () => {
     `);
 
     // Reset sent flags on startup for active/pending renewals that need email evaluation
-    await pool.query(`
+    await client.query(`
       UPDATE renewals SET
         day_30_sent   = 'No',
         day_20_sent   = 'No',
@@ -993,14 +997,14 @@ export const initDb = async () => {
     // Users removed from the application are permanently deleted from the database.
 
     console.log('PostgreSQL database tables initialized');    // Check if client_tracking_schema.visits table exists before attaching triggers
-    const { rows: ctsVisitsExists } = await pool.query(`
+    const { rows: ctsVisitsExists } = await client.query(`
       SELECT 1 FROM information_schema.tables 
       WHERE table_schema = 'client_tracking_schema' AND table_name = 'visits'
     `);
 
     if (ctsVisitsExists.length > 0) {
       // Create DB-level triggers to auto-sync visits and locations from client_tracking_schema to marslab_schema
-      await pool.query(`
+      await client.query(`
         CREATE OR REPLACE FUNCTION client_tracking_schema.sync_visit_to_rms_trigger_fn()
         RETURNS TRIGGER AS $$
         DECLARE
@@ -1135,10 +1139,17 @@ export const initDb = async () => {
       `);
       console.log('✅ CTS-to-RMS Database Triggers configured successfully');
     }
-  } catch (err) {
-    console.error('Error initializing database:', err);
+  } finally {
+    try {
+      await client.query('SELECT pg_advisory_unlock(771427025)');
+      client.release();
+    } catch (error) {
+      client.release(error);
+    }
   }
 };
+
+export const checkDatabaseReady = () => pool.query({ text: 'SELECT 1', query_timeout: 2000 });
 
 /**
  * Multi-Tenant Database Proxy (Section 3.2):

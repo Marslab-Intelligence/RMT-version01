@@ -6,7 +6,7 @@ import express from 'express';
 import cookieParser from 'cookie-parser';
 import { generate as generateTotp } from 'otplib';
 import db from '../server/db.js';
-import { ensureTestDb } from './setupTestDb.js';
+import { ensureTestDb, startTestServer } from './setupTestDb.js';
 import { resolveTenant } from '../server/middleware/tenant.js';
 import { hashPassword, verifyPassword, validatePasswordStrength } from '../server/utils/passwordPolicy.js';
 import { decryptSecret } from '../server/utils/crypto.js';
@@ -69,7 +69,7 @@ before(async () => {
   app.use(resolveTenant);
   app.use('/api/auth', authRouter);
 
-  server = app.listen(0);
+  server = await startTestServer(app);
   baseUrl = `http://127.0.0.1:${server.address().port}`;
 });
 

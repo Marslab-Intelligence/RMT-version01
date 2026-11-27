@@ -58,6 +58,7 @@ import clientRoutes from './routes/clients.js';
 import { notifyRouter, openRouter } from './routes/notify.js';
 import financeIntelRoutes from './routes/financeIntel.js';
 import nlqRoutes from './routes/nlq.js';
+import remiVoiceRoutes from './routes/remiVoice.js';
 import { ssoAdminRouter, ssoPublicRouter } from './routes/sso.js';
 import agentDotsRoutes from './routes/agentDots.js';
 import infraRoutes from './routes/infra.js';
@@ -306,6 +307,22 @@ import clientPortalRoutes from './routes/clientPortal.js';
 import tenantPaymentsRoutes from './routes/tenantPayments.js';
 
 import { resolveTenant } from './middleware/tenant.js';
+import { checkDatabaseReady, initDb } from './db.js';
+
+app.get('/api/live', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ status: 'ok' });
+});
+
+app.get(['/api/ready', '/api/health'], async (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    await checkDatabaseReady();
+    res.json({ status: 'ok', timestamp: new Date().toISOString() });
+  } catch {
+    res.status(503).json({ status: 'unavailable' });
+  }
+});
 
 // ============================================================
 // M7 Master Admin Control Plane & Core Authentication
@@ -343,6 +360,7 @@ app.use('/api/integrations/hub', hubRouter);
 app.use('/api/clients', clientRoutes);
 app.use('/api/notify', notifyRouter);
 app.use('/api/finance-intel', financeIntelRoutes);
+app.use('/api/assistant/voice', remiVoiceRoutes);
 app.use('/api/assistant', nlqRoutes);
 app.use('/api/nlq', nlqRoutes);
 app.use('/api/sso', ssoAdminRouter);
@@ -389,11 +407,6 @@ app.post('/api/log-error', express.json({ limit: '10kb' }), (req, res) => {
   const safeStack = stack.replace(/[\r\n]/g, ' | ');
   console.error('❌ [Client Error]:', safeMsg, safeStack ? `\n${safeStack}` : '');
   res.sendStatus(200);
-});
-
-// Health check — minimal, no internal details exposed
-app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
 
 // Live Version check endpoint — return current app version with explicit no-cache headers
@@ -463,13 +476,18 @@ app.use((err, req, res, _next) => {
   });
 });
 
-import { initDb } from './db.js';
 import { startRealtimeSubscriber } from './services/realtime.js';
 
-app.listen(PORT, async () => {
+try {
   await initDb();
-  await startRealtimeSubscriber();
+} catch (error) {
+  console.error('Database initialization failed:', error.message);
+  process.exit(1);
+}
+
+app.listen(PORT, async () => {
   console.log(`🚀 RMT API running on http://localhost:${PORT}`);
+  await startRealtimeSubscriber();
 
   startScheduler();
 

@@ -1,0 +1,506 @@
+Method,Path,Source,Inline role gate
+DELETE,/api/admin/users/:id,server/routes/adminUsers.js:477,See route and mount middleware
+DELETE,/api/admin/users/:id/permanent,server/routes/adminUsers.js:631,See route and mount middleware
+DELETE,/api/auth/profile/avatar,server/routes/auth.js:1436,See route and mount middleware
+DELETE,/api/auth/sessions/:id,server/routes/auth.js:832,See route and mount middleware
+DELETE,/api/automation/templates/:key,server/routes/automation.js:896,super_admin
+DELETE,/api/automation/timelines/:id,server/routes/automation.js:403,super_admin
+DELETE,/api/dashboard/custom-config,server/routes/dashboard.js:614,See route and mount middleware
+DELETE,/api/finance/integrations/:id,server/routes/finance.js:38,See route and mount middleware
+DELETE,/api/integrations/hub/:id,server/routes/integrationHub.js:67,See route and mount middleware
+DELETE,/api/notify/templates/:event/:channel,server/routes/notify.js:51,See route and mount middleware
+DELETE,/api/paas/keys/:id,server/routes/apiKeys.js:39,super_admin
+DELETE,/api/paas/webhooks/:id,server/routes/apiKeys.js:79,super_admin
+DELETE,/api/platform/customers/:tenantId,server/platform/customers.js:531,See route and mount middleware
+DELETE,/api/platform/demo/:demoId,server/platform/demo.js:682,See route and mount middleware
+DELETE,/api/pricing/:id,server/routes/pricing.js:599,See route and mount middleware
+DELETE,/api/quotations/:id,server/routes/quotations.js:2825,See route and mount middleware
+DELETE,/api/quotations/templates/:id,server/routes/quotations.js:551,See route and mount middleware
+DELETE,/api/renewals/:id,server/routes/renewals.js:2510,"super_admin, dept_admin"
+DELETE,/api/renewals/:id/permanent,server/routes/renewals.js:1297,"super_admin, dept_admin"
+DELETE,/api/seat-rightsizing/integrations/:id,server/routes/seatRightsizing.js:50,"super_admin, dept_admin"
+DELETE,/api/sso/:id,server/routes/sso.js:83,See route and mount middleware
+GET,/api/account/remi-profile,server/routes/account.js:37,See route and mount middleware
+GET,/api/account/sessions,server/routes/account.js:133,See route and mount middleware
+GET,/api/actions,server/routes/renewalIntel.js:217,See route and mount middleware
+GET,/api/admin/payment-config,server/routes/tenantPayments.js:48,"super_admin, dept_admin"
+GET,/api/admin/users,server/routes/adminUsers.js:75,See route and mount middleware
+GET,/api/admin/users/mfa-policy,server/routes/adminUsers.js:810,See route and mount middleware
+GET,/api/agent-dots/dots,server/routes/agentDots.js:105,See route and mount middleware
+GET,/api/agent-dots/dots/preview,server/routes/agentDots.js:119,See route and mount middleware
+GET,/api/agent-dots/steps,server/routes/agentDots.js:63,See route and mount middleware
+GET,/api/agent-dots/tools,server/routes/agentDots.js:23,See route and mount middleware
+GET,/api/agent/episodes,server/routes/agent.js:84,See route and mount middleware
+GET,/api/agent/guardian-health,server/routes/agent.js:225,"super_admin, dept_admin"
+GET,/api/agent/health,server/routes/agent.js:25,See route and mount middleware
+GET,/api/agent/jobs/:id,server/routes/agent.js:68,See route and mount middleware
+GET,/api/agent/my-requests,server/routes/agent.js:55,See route and mount middleware
+GET,/api/agent/usage,server/routes/agent.js:19,See route and mount middleware
+GET,/api/analytics/expiry-cliff,server/routes/analytics.js:71,"super_admin, dept_admin"
+GET,/api/analytics/leaderboard,server/routes/analytics.js:126,"super_admin, dept_admin"
+GET,/api/analytics/vendor-concentration,server/routes/analytics.js:26,"super_admin, dept_admin"
+GET,/api/anomalies,server/routes/renewalIntel.js:164,See route and mount middleware
+GET,/api/anomalies/:type,server/routes/renewalIntel.js:165,See route and mount middleware
+GET,/api/anomaly-config,server/routes/renewalIntel.js:213,See route and mount middleware
+GET,/api/assistant/action-logs,server/routes/nlq.js:119,See route and mount middleware
+GET,/api/assistant/briefing,server/routes/nlq.js:91,"super_admin, dept_admin, user, ceo"
+GET,/api/assistant/capabilities,server/routes/nlq.js:46,See route and mount middleware
+GET,/api/assistant/health,server/routes/nlq.js:76,See route and mount middleware
+GET,/api/assistant/learning,server/routes/nlq.js:36,See route and mount middleware
+GET,/api/assistant/proactive-alerts,server/routes/nlq.js:106,See route and mount middleware
+GET,/api/assistant/tasks,server/routes/nlq.js:48,"super_admin, dept_admin, user, ceo"
+GET,/api/auth/demo-accounts,server/routes/auth.js:141,See route and mount middleware
+GET,/api/auth/me,server/routes/auth.js:1480,See route and mount middleware
+GET,/api/auth/mfa/status,server/routes/auth.js:665,See route and mount middleware
+GET,/api/auth/sessions,server/routes/auth.js:808,See route and mount middleware
+GET,/api/auth/sso/oidc/:id/callback,server/routes/sso.js:113,See route and mount middleware
+GET,/api/auth/sso/oidc/:id/start,server/routes/sso.js:106,See route and mount middleware
+GET,/api/auth/sso/options,server/routes/sso.js:100,See route and mount middleware
+GET,/api/auth/sso/saml/:id/login,server/routes/sso.js:131,See route and mount middleware
+GET,/api/auth/sso/saml/:id/metadata,server/routes/sso.js:130,See route and mount middleware
+GET,/api/auth/verify-invite,server/routes/auth.js:1141,See route and mount middleware
+GET,/api/automation/cc-departments,server/routes/automation.js:717,See route and mount middleware
+GET,/api/automation/dry-run,server/routes/automation.js:206,"super_admin, dept_admin"
+GET,/api/automation/email-config,server/routes/automation.js:487,super_admin
+GET,/api/automation/send-time,server/routes/automation.js:316,See route and mount middleware
+GET,/api/automation/status,server/routes/automation.js:28,See route and mount middleware
+GET,/api/automation/templates,server/routes/automation.js:675,super_admin
+GET,/api/automation/templates/:key,server/routes/automation.js:694,super_admin
+GET,/api/automation/templates/variables,server/routes/automation.js:686,super_admin
+GET,/api/automation/timelines,server/routes/automation.js:281,See route and mount middleware
+GET,/api/billing/invoices,server/routes/billing.js:112,See route and mount middleware
+GET,/api/billing/invoices/:id,server/routes/billing.js:144,See route and mount middleware
+GET,/api/billing/invoices/:id/html,server/routes/billing.js:163,See route and mount middleware
+GET,/api/billing/plan-change-request,server/routes/billing.js:425,See route and mount middleware
+GET,/api/billing/plans,server/routes/billing.js:58,See route and mount middleware
+GET,/api/billing/proration-preview,server/routes/billing.js:184,See route and mount middleware
+GET,/api/billing/subscription,server/routes/billing.js:76,See route and mount middleware
+GET,/api/billing/subscription/events,server/routes/billing.js:890,See route and mount middleware
+GET,/api/billing/usage,server/routes/billing.js:44,See route and mount middleware
+GET,/api/ceo/compare,server/routes/ceoCompare.js:17,See route and mount middleware
+GET,/api/ceo/compare/contracts,server/routes/ceoCompare.js:22,See route and mount middleware
+GET,/api/ceo/compare/contracts.csv,server/routes/ceoCompare.js:26,See route and mount middleware
+GET,/api/ceo/departments,server/routes/ceo.js:383,See route and mount middleware
+GET,/api/ceo/drilldown/:type/:id,server/routes/ceo.js:970,See route and mount middleware
+GET,/api/ceo/health-score,server/routes/ceo.js:285,See route and mount middleware
+GET,/api/ceo/insights,server/routes/ceo.js:868,See route and mount middleware
+GET,/api/ceo/intelligence/anomalies,server/routes/ceo.js:1221,See route and mount middleware
+GET,/api/ceo/intelligence/brief,server/routes/ceo.js:1189,See route and mount middleware
+GET,/api/ceo/intelligence/forecast,server/routes/ceo.js:1205,See route and mount middleware
+GET,/api/ceo/intelligence/quality,server/routes/ceo.js:1232,See route and mount middleware
+GET,/api/ceo/overview,server/routes/ceo.js:124,See route and mount middleware
+GET,/api/ceo/products,server/routes/ceo.js:466,See route and mount middleware
+GET,/api/ceo/renewals-command,server/routes/ceo.js:678,See route and mount middleware
+GET,/api/ceo/services,server/routes/ceo.js:531,See route and mount middleware
+GET,/api/ceo/trends,server/routes/ceo.js:798,See route and mount middleware
+GET,/api/ceo/vendors,server/routes/ceo.js:598,See route and mount middleware
+GET,/api/channels/config,server/routes/channels.js:15,super_admin
+GET,/api/channels/demo-renewals,server/routes/channels.js:228,See route and mount middleware
+GET,/api/clients,server/routes/clients.js:14,See route and mount middleware
+GET,/api/clients/:id,server/routes/clients.js:32,See route and mount middleware
+GET,/api/config/data-sync,server/routes/dataSync.js:13,See route and mount middleware
+GET,/api/config/data-sync/audit,server/routes/dataSync.js:23,See route and mount middleware
+GET,/api/config/data-sync/conflicts,server/routes/dataSync.js:18,See route and mount middleware
+GET,/api/config/data-sync/export,server/routes/dataSync.js:37,See route and mount middleware
+GET,/api/config/data-sync/status,server/routes/dataSync.js:14,See route and mount middleware
+GET,/api/dashboard/actionable-items,server/routes/dashboard.js:135,See route and mount middleware
+GET,/api/dashboard/activity-logs,server/routes/dashboard.js:169,"super_admin, dept_admin"
+GET,/api/dashboard/charts/monthly,server/routes/dashboard.js:531,See route and mount middleware
+GET,/api/dashboard/charts/services,server/routes/dashboard.js:494,See route and mount middleware
+GET,/api/dashboard/charts/status,server/routes/dashboard.js:482,See route and mount middleware
+GET,/api/dashboard/client-email-history,server/routes/dashboard.js:254,See route and mount middleware
+GET,/api/dashboard/custom-config,server/routes/dashboard.js:568,See route and mount middleware
+GET,/api/dashboard/email-logs,server/routes/dashboard.js:193,"super_admin, dept_admin"
+GET,/api/dashboard/notification-center,server/routes/dashboard.js:359,See route and mount middleware
+GET,/api/dashboard/notifications,server/routes/dashboard.js:428,See route and mount middleware
+GET,/api/dashboard/stats,server/routes/dashboard.js:34,See route and mount middleware
+GET,/api/dashboard/stats/by-department,server/routes/dashboard.js:114,super_admin
+GET,/api/domain/approvals,server/routes/domain.js:128,See route and mount middleware
+GET,/api/domain/config,server/routes/domain.js:26,See route and mount middleware
+GET,/api/domain/ext,server/routes/domain.js:148,See route and mount middleware
+GET,/api/domain/renewals/:id,server/routes/domain.js:102,See route and mount middleware
+GET,/api/domain/templates,server/routes/domain.js:27,See route and mount middleware
+GET,/api/finance-intel/at-risk,server/routes/financeIntel.js:69,See route and mount middleware
+GET,/api/finance-intel/discrepancies,server/routes/financeIntel.js:86,See route and mount middleware
+GET,/api/finance-intel/export.csv,server/routes/financeIntel.js:96,See route and mount middleware
+GET,/api/finance-intel/margins,server/routes/financeIntel.js:52,See route and mount middleware
+GET,/api/finance-intel/summary,server/routes/financeIntel.js:25,See route and mount middleware
+GET,/api/finance-intel/trend,server/routes/financeIntel.js:61,See route and mount middleware
+GET,/api/finance/integrations,server/routes/finance.js:18,See route and mount middleware
+GET,/api/finance/invoices,server/routes/finance.js:65,See route and mount middleware
+GET,/api/finance/logs,server/routes/finance.js:81,See route and mount middleware
+GET,/api/finance/providers,server/routes/finance.js:16,See route and mount middleware
+GET,/api/finance/summary,server/routes/finance.js:63,See route and mount middleware
+GET,/api/health,server/index.js:395,See route and mount middleware
+GET,/api/import/formats,server/routes/smartImport.js:362,See route and mount middleware
+GET,/api/import/history,server/routes/smartImport.js:319,See route and mount middleware
+GET,/api/import/template.csv,server/routes/smartImport.js:355,See route and mount middleware
+GET,/api/infra/dashboard,server/routes/infra.js:26,See route and mount middleware
+GET,/api/infra/emails,server/routes/infra.js:245,See route and mount middleware
+GET,/api/infra/notifications,server/routes/infra.js:279,See route and mount middleware
+GET,/api/infra/renewals,server/routes/infra.js:69,See route and mount middleware
+GET,/api/infra/renewals/:id/client,server/routes/infra.js:110,See route and mount middleware
+GET,/api/integrations/hub,server/routes/integrationHub.js:42,See route and mount middleware
+GET,/api/integrations/hub/:id/runs,server/routes/integrationHub.js:74,See route and mount middleware
+GET,/api/integrations/hub/health,server/routes/integrationHub.js:43,See route and mount middleware
+GET,/api/integrations/hub/providers,server/routes/integrationHub.js:41,See route and mount middleware
+GET,/api/intel/assignees,server/routes/renewalIntel.js:247,See route and mount middleware
+GET,/api/intel/executive-summary,server/routes/renewalIntel.js:294,See route and mount middleware
+GET,/api/intel/model-status,server/routes/renewalIntel.js:281,See route and mount middleware
+GET,/api/intel/risk-list,server/routes/renewalIntel.js:108,See route and mount middleware
+GET,/api/intel/summary,server/routes/renewalIntel.js:125,See route and mount middleware
+GET,/api/license/status,server/routes/license.js:11,See route and mount middleware
+GET,/api/mailbox/emails,server/routes/mailbox.js:23,See route and mount middleware
+GET,/api/nlq/action-logs,server/routes/nlq.js:119,See route and mount middleware
+GET,/api/nlq/briefing,server/routes/nlq.js:91,"super_admin, dept_admin, user, ceo"
+GET,/api/nlq/capabilities,server/routes/nlq.js:46,See route and mount middleware
+GET,/api/nlq/health,server/routes/nlq.js:76,See route and mount middleware
+GET,/api/nlq/learning,server/routes/nlq.js:36,See route and mount middleware
+GET,/api/nlq/proactive-alerts,server/routes/nlq.js:106,See route and mount middleware
+GET,/api/nlq/tasks,server/routes/nlq.js:48,"super_admin, dept_admin, user, ceo"
+GET,/api/notify/channels,server/routes/notify.js:58,See route and mount middleware
+GET,/api/notify/events,server/routes/notify.js:16,See route and mount middleware
+GET,/api/notify/log,server/routes/notify.js:78,See route and mount middleware
+GET,/api/notify/open/:token.gif,server/routes/notify.js:97,See route and mount middleware
+GET,/api/notify/prefs,server/routes/notify.js:18,See route and mount middleware
+GET,/api/notify/templates,server/routes/notify.js:31,See route and mount middleware
+GET,/api/onboarding/:id/status,server/routes/onboarding.js:19,"super_admin, dept_admin"
+GET,/api/onboarding/current,server/routes/onboarding.js:13,"super_admin, dept_admin"
+GET,/api/paas/keys,server/routes/apiKeys.js:12,super_admin
+GET,/api/paas/openapi.json,server/routes/apiKeys.js:127,See route and mount middleware
+GET,/api/paas/webhooks,server/routes/apiKeys.js:52,super_admin
+GET,/api/paas/webhooks/:id/deliveries,server/routes/apiKeys.js:93,super_admin
+GET,/api/platform/auth/me,server/platform/platformAuth.js:328,See route and mount middleware
+GET,/api/platform/auth/settings,server/platform/platformAuth.js:362,See route and mount middleware
+GET,/api/platform/customers,server/platform/customers.js:29,See route and mount middleware
+GET,/api/platform/customers/:tenantId,server/platform/customers.js:146,See route and mount middleware
+GET,/api/platform/demo,server/platform/demo.js:655,See route and mount middleware
+GET,/api/platform/metrics,server/platform/metrics.js:18,See route and mount middleware
+GET,/api/platform/metrics/audit-log,server/platform/metrics.js:166,See route and mount middleware
+GET,/api/platform/plan-requests,server/platform/planRequests.js:22,See route and mount middleware
+GET,/api/platform/support/agents,server/platform/support.js:248,See route and mount middleware
+GET,/api/platform/support/summary,server/platform/support.js:41,See route and mount middleware
+GET,/api/platform/support/tickets,server/platform/support.js:50,See route and mount middleware
+GET,/api/platform/support/tickets/:id,server/platform/support.js:80,See route and mount middleware
+GET,/api/platform/tenants/:tenantId/setup-dossier,server/platform/onboarding.js:568,See route and mount middleware
+GET,/api/portal/renewals,server/routes/clientPortal.js:74,See route and mount middleware
+GET,/api/portal/verify/:token,server/routes/clientPortal.js:51,See route and mount middleware
+GET,/api/pricing,server/routes/pricing.js:71,See route and mount middleware
+GET,/api/pricing/analytics,server/routes/pricing.js:309,See route and mount middleware
+GET,/api/quotations,server/routes/quotations.js:1815,See route and mount middleware
+GET,/api/quotations/:id,server/routes/quotations.js:2284,See route and mount middleware
+GET,/api/quotations/admin-filters,server/routes/quotations.js:1732,See route and mount middleware
+GET,/api/quotations/branding,server/routes/quotations.js:564,See route and mount middleware
+GET,/api/quotations/catalog-services,server/routes/quotations.js:77,See route and mount middleware
+GET,/api/quotations/client-services/:clientName,server/routes/quotations.js:390,See route and mount middleware
+GET,/api/quotations/clients,server/routes/quotations.js:229,See route and mount middleware
+GET,/api/quotations/compare,server/routes/quotations.js:1072,See route and mount middleware
+GET,/api/quotations/invoices,server/routes/quotations.js:2228,See route and mount middleware
+GET,/api/quotations/next-number,server/routes/quotations.js:33,See route and mount middleware
+GET,/api/quotations/one-click-respond,server/routes/quotations.js:1501,See route and mount middleware
+GET,/api/quotations/templates,server/routes/quotations.js:519,See route and mount middleware
+GET,/api/quotations/verify-token/:token,server/routes/quotations.js:1154,See route and mount middleware
+GET,/api/renewals,server/routes/renewals.js:254,See route and mount middleware
+GET,/api/renewals/:id,server/routes/renewals.js:1352,See route and mount middleware
+GET,/api/renewals/:id/anomalies,server/routes/renewalIntel.js:62,See route and mount middleware
+GET,/api/renewals/:id/approve-edit-email,server/routes/renewals.js:2673,See route and mount middleware
+GET,/api/renewals/:id/history,server/routes/renewals.js:2566,See route and mount middleware
+GET,/api/renewals/:id/intelligence,server/routes/renewalIntel.js:50,See route and mount middleware
+GET,/api/renewals/:id/next-action,server/routes/renewalIntel.js:66,See route and mount middleware
+GET,/api/renewals/:id/pricing-recommendation,server/routes/renewalIntel.js:255,See route and mount middleware
+GET,/api/renewals/:id/risk,server/routes/renewalIntel.js:54,See route and mount middleware
+GET,/api/renewals/:id/risk/history,server/routes/renewalIntel.js:58,See route and mount middleware
+GET,/api/renewals/:id/unsubscribe,server/routes/renewals.js:853,See route and mount middleware
+GET,/api/renewals/client-suggestions,server/routes/renewals.js:160,See route and mount middleware
+GET,/api/renewals/edits-history,server/routes/renewals.js:573,See route and mount middleware
+GET,/api/renewals/events,server/routes/renewals.js:112,See route and mount middleware
+GET,/api/renewals/expired-no-reason,server/routes/renewals.js:1322,See route and mount middleware
+GET,/api/renewals/export-all,server/routes/renewals.js:1584,"super_admin, dept_admin"
+GET,/api/renewals/trash,server/routes/renewals.js:628,"super_admin, dept_admin"
+GET,/api/renewals/trash/count,server/routes/renewals.js:613,"super_admin, dept_admin"
+GET,/api/renewals/vendors,server/routes/renewals.js:837,See route and mount middleware
+GET,/api/risk-config,server/routes/renewalIntel.js:211,See route and mount middleware
+GET,/api/seat-rightsizing/analytics,server/routes/seatRightsizing.js:77,See route and mount middleware
+GET,/api/seat-rightsizing/integrations,server/routes/seatRightsizing.js:11,"super_admin, dept_admin"
+GET,/api/sso,server/routes/sso.js:35,See route and mount middleware
+GET,/api/sso/:id,server/routes/sso.js:36,See route and mount middleware
+GET,/api/sso/:id/metadata,server/routes/sso.js:93,See route and mount middleware
+GET,/api/status,server/routes/status.js:7,See route and mount middleware
+GET,/api/support/tickets,server/routes/support.js:54,See route and mount middleware
+GET,/api/support/tickets/:id,server/routes/support.js:75,See route and mount middleware
+GET,/api/tenants/checklist,server/routes/tenants.js:123,See route and mount middleware
+GET,/api/tenants/deletion-status,server/routes/tenants.js:212,See route and mount middleware
+GET,/api/tenants/settings,server/routes/tenants.js:13,See route and mount middleware
+GET,/api/tiles/:z/:x/:yFile,server/routes/tiles.js:8,See route and mount middleware
+GET,/api/user-activity/:id/activity,server/routes/userActivity.js:43,See route and mount middleware
+GET,/api/user-activity/recent,server/routes/userActivity.js:9,See route and mount middleware
+GET,/api/users/:id/activity,server/routes/userActivity.js:43,See route and mount middleware
+GET,/api/users/recent,server/routes/userActivity.js:9,See route and mount middleware
+GET,/api/v1/renewals,server/routes/paasRenewals.js:14,See route and mount middleware
+GET,/api/v1/renewals/:id,server/routes/paasRenewals.js:91,See route and mount middleware
+GET,/api/version,server/index.js:400,See route and mount middleware
+GET,/api/visits/active,server/routes/visits.js:70,See route and mount middleware
+GET,/api/visits/admin/active,server/routes/visits.js:431,See route and mount middleware
+GET,/api/visits/admin/history,server/routes/visits.js:465,See route and mount middleware
+GET,/api/visits/admin/history/:id,server/routes/visits.js:535,See route and mount middleware
+GET,/api/visits/admin/metrics,server/routes/visits.js:588,See route and mount middleware
+GET,/api/visits/user-logins,server/routes/visits.js:644,See route and mount middleware
+PATCH,/api/admin/users/:id,server/routes/adminUsers.js:312,See route and mount middleware
+PATCH,/api/agent-dots/dots/:id,server/routes/agentDots.js:115,See route and mount middleware
+PATCH,/api/assistant/tasks/:id,server/routes/nlq.js:58,"super_admin, dept_admin, user"
+PATCH,/api/nlq/tasks/:id,server/routes/nlq.js:58,"super_admin, dept_admin, user"
+PATCH,/api/renewals/:id/invoice,server/routes/renewals.js:777,"super_admin, dept_admin, user"
+PATCH,/api/renewals/:id/payment,server/routes/renewals.js:1096,"super_admin, dept_admin, user"
+PATCH,/api/renewals/:id/product-costs,server/routes/renewals.js:2380,"super_admin, dept_admin, user"
+PATCH,/api/renewals/:id/stop-email,server/routes/renewals.js:949,"super_admin, dept_admin, user"
+PATCH,/api/tenants/settings,server/routes/tenants.js:38,See route and mount middleware
+POST,/api/account/email/confirm,server/routes/account.js:83,See route and mount middleware
+POST,/api/account/email/request,server/routes/account.js:63,See route and mount middleware
+POST,/api/account/sessions/revoke-others,server/routes/account.js:138,See route and mount middleware
+POST,/api/account/transfer-ownership,server/routes/account.js:105,See route and mount middleware
+POST,/api/actions/assign,server/routes/renewalIntel.js:233,See route and mount middleware
+POST,/api/admin/payment-config,server/routes/tenantPayments.js:87,super_admin
+POST,/api/admin/payment-config/portal-link/:renewalId,server/routes/tenantPayments.js:174,"super_admin, dept_admin, user"
+POST,/api/admin/payment-config/test,server/routes/tenantPayments.js:147,super_admin
+POST,/api/admin/users,server/routes/adminUsers.js:104,See route and mount middleware
+POST,/api/admin/users/:id/reset-mfa,server/routes/adminUsers.js:834,See route and mount middleware
+POST,/api/admin/users/:id/reset-password,server/routes/adminUsers.js:697,See route and mount middleware
+POST,/api/admin/users/:id/unlock,server/routes/adminUsers.js:772,See route and mount middleware
+POST,/api/admin/users/mfa-policy,server/routes/adminUsers.js:821,See route and mount middleware
+POST,/api/agent-dots/dots,server/routes/agentDots.js:109,See route and mount middleware
+POST,/api/agent-dots/feedback,server/routes/agentDots.js:121,See route and mount middleware
+POST,/api/agent-dots/plan,server/routes/agentDots.js:25,See route and mount middleware
+POST,/api/agent-dots/run,server/routes/agentDots.js:37,See route and mount middleware
+POST,/api/agent-dots/steps/:id/approve,server/routes/agentDots.js:70,See route and mount middleware
+POST,/api/agent-dots/steps/:id/reject,server/routes/agentDots.js:85,See route and mount middleware
+POST,/api/agent-dots/writes/:id/undo,server/routes/agentDots.js:91,See route and mount middleware
+POST,/api/agent/daily-sweep,server/routes/agent.js:213,"super_admin, dept_admin"
+POST,/api/agent/episodes/:id/verdict,server/routes/agent.js:117,"super_admin, dept_admin"
+POST,/api/agent/nl-edit/confirm,server/routes/agent.js:250,See route and mount middleware
+POST,/api/agent/nl-edit/parse,server/routes/agent.js:236,See route and mount middleware
+POST,/api/agent/query,server/routes/agent.js:36,See route and mount middleware
+POST,/api/assistant/ask,server/routes/nlq.js:12,"super_admin, dept_admin, user, ceo"
+POST,/api/assistant/auto-draft-quote,server/routes/nlq.js:291,See route and mount middleware
+POST,/api/assistant/execute-action,server/routes/nlq.js:140,See route and mount middleware
+POST,/api/assistant/feedback,server/routes/nlq.js:24,See route and mount middleware
+POST,/api/auth/change-password,server/routes/auth.js:1529,See route and mount middleware
+POST,/api/auth/first-login-password,server/routes/auth.js:1593,See route and mount middleware
+POST,/api/auth/forgot-password,server/routes/auth.js:896,See route and mount middleware
+POST,/api/auth/login,server/routes/auth.js:321,See route and mount middleware
+POST,/api/auth/logout,server/routes/auth.js:1385,See route and mount middleware
+POST,/api/auth/mfa/backup-codes,server/routes/auth.js:686,See route and mount middleware
+POST,/api/auth/mfa/enroll/confirm,server/routes/auth.js:609,See route and mount middleware
+POST,/api/auth/mfa/enroll/start,server/routes/auth.js:585,See route and mount middleware
+POST,/api/auth/mfa/trusted-devices/revoke,server/routes/auth.js:700,See route and mount middleware
+POST,/api/auth/mfa/verify,server/routes/auth.js:630,See route and mount middleware
+POST,/api/auth/password-reset/totp,server/routes/auth.js:756,See route and mount middleware
+POST,/api/auth/password-reset/totp/complete,server/routes/auth.js:774,See route and mount middleware
+POST,/api/auth/recovery/admin-assist,server/routes/auth.js:1034,See route and mount middleware
+POST,/api/auth/refresh,server/routes/auth.js:1286,See route and mount middleware
+POST,/api/auth/reset-password,server/routes/auth.js:954,See route and mount middleware
+POST,/api/auth/sessions/revoke-others,server/routes/auth.js:858,See route and mount middleware
+POST,/api/auth/set-password,server/routes/auth.js:1188,See route and mount middleware
+POST,/api/auth/signup,server/routes/auth.js:245,See route and mount middleware
+POST,/api/auth/sso/ldap/login,server/routes/sso.js:150,See route and mount middleware
+POST,/api/auth/sso/saml/:id/acs,server/routes/sso.js:136,See route and mount middleware
+POST,/api/auth/sso/ticket,server/routes/sso.js:168,See route and mount middleware
+POST,/api/auth/step-up,server/routes/auth.js:1104,See route and mount middleware
+POST,/api/auth/support-request,server/routes/auth.js:1449,See route and mount middleware
+POST,/api/auth/totp-login,server/routes/auth.js:736,See route and mount middleware
+POST,/api/automation/email-config,server/routes/automation.js:522,super_admin
+POST,/api/automation/email-config/cancel-verification,server/routes/automation.js:650,super_admin
+POST,/api/automation/email-config/verify,server/routes/automation.js:565,super_admin
+POST,/api/automation/send-digest,server/routes/automation.js:663,super_admin
+POST,/api/automation/send-time,server/routes/automation.js:325,super_admin
+POST,/api/automation/templates,server/routes/automation.js:821,super_admin
+POST,/api/automation/templates/:key/test-send,server/routes/automation.js:913,super_admin
+POST,/api/automation/templates/preview,server/routes/automation.js:761,super_admin
+POST,/api/automation/test-send,server/routes/automation.js:217,super_admin
+POST,/api/automation/timelines,server/routes/automation.js:348,super_admin
+POST,/api/automation/toggle,server/routes/automation.js:73,super_admin
+POST,/api/billing/cancel-downgrade,server/routes/billing.js:687,See route and mount middleware
+POST,/api/billing/cancel-plan-request,server/routes/billing.js:451,See route and mount middleware
+POST,/api/billing/cancel-subscription,server/routes/billing.js:724,See route and mount middleware
+POST,/api/billing/downgrade,server/routes/billing.js:594,See route and mount middleware
+POST,/api/billing/payment-method,server/routes/billing.js:800,See route and mount middleware
+POST,/api/billing/recalculate-usage,server/routes/billing.js:877,See route and mount middleware
+POST,/api/billing/request-change,server/routes/billing.js:282,See route and mount middleware
+POST,/api/billing/subscribe,server/routes/billing.js:223,See route and mount middleware
+POST,/api/billing/subscription/toggle-auto-renew,server/routes/billing.js:699,See route and mount middleware
+POST,/api/billing/test-payment,server/routes/billing.js:857,See route and mount middleware
+POST,/api/billing/upgrade,server/routes/billing.js:500,See route and mount middleware
+POST,/api/billing/webhook,server/routes/billing.js:834,See route and mount middleware
+POST,/api/ceo/compare/send-test,server/routes/ceoCompare.js:42,See route and mount middleware
+POST,/api/ceo/intelligence/query,server/routes/ceo.js:1243,See route and mount middleware
+POST,/api/channels/config,server/routes/channels.js:60,super_admin
+POST,/api/channels/dispatch-renewal/:renewalId,server/routes/channels.js:264,super_admin
+POST,/api/channels/test-team,server/routes/channels.js:173,super_admin
+POST,/api/channels/test-whatsapp,server/routes/channels.js:141,super_admin
+POST,/api/clients/merge,server/routes/clients.js:56,super_admin
+POST,/api/config/data-sync/conflicts/:id/resolve,server/routes/dataSync.js:22,See route and mount middleware
+POST,/api/config/data-sync/import,server/routes/dataSync.js:38,See route and mount middleware
+POST,/api/config/data-sync/test,server/routes/dataSync.js:31,See route and mount middleware
+POST,/api/dashboard/ai-suggest,server/routes/dashboard.js:595,See route and mount middleware
+POST,/api/dashboard/custom-config,server/routes/dashboard.js:584,See route and mount middleware
+POST,/api/dashboard/trigger-scheduler,server/routes/dashboard.js:476,"super_admin, dept_admin"
+POST,/api/domain/apply-template,server/routes/domain.js:29,See route and mount middleware
+POST,/api/domain/approvals/:id/decide,server/routes/domain.js:139,"super_admin, dept_admin"
+POST,/api/domain/renewals/:id/stage,server/routes/domain.js:120,See route and mount middleware
+POST,/api/finance/integrations,server/routes/finance.js:22,See route and mount middleware
+POST,/api/finance/integrations/:id/push-quotation,server/routes/finance.js:55,See route and mount middleware
+POST,/api/finance/integrations/:id/sync,server/routes/finance.js:49,See route and mount middleware
+POST,/api/finance/integrations/:id/test,server/routes/finance.js:43,See route and mount middleware
+POST,/api/finance/invoices/:id/link,server/routes/finance.js:76,See route and mount middleware
+POST,/api/import/:id/commit,server/routes/smartImport.js:166,See route and mount middleware
+POST,/api/import/:id/departments/:deptId/services,server/routes/smartImport.js:137,See route and mount middleware
+POST,/api/import/:id/preview,server/routes/smartImport.js:145,See route and mount middleware
+POST,/api/import/:id/sheet,server/routes/smartImport.js:130,See route and mount middleware
+POST,/api/import/analyze,server/routes/smartImport.js:96,See route and mount middleware
+POST,/api/import/history/:batchId/undo,server/routes/smartImport.js:328,"super_admin, dept_admin"
+POST,/api/infra/renewals/:id/send-email,server/routes/infra.js:141,See route and mount middleware
+POST,/api/infra/send-email,server/routes/infra.js:200,See route and mount middleware
+POST,/api/integrations/hub,server/routes/integrationHub.js:48,See route and mount middleware
+POST,/api/integrations/hub/:id/rotate-secret,server/routes/integrationHub.js:68,See route and mount middleware
+POST,/api/integrations/hub/:id/sync,server/routes/integrationHub.js:73,See route and mount middleware
+POST,/api/integrations/hub/:id/test,server/routes/integrationHub.js:69,See route and mount middleware
+POST,/api/integrations/inbound/:id,server/routes/integrationHub.js:77,See route and mount middleware
+POST,/api/intel/executive-summary/send,server/routes/renewalIntel.js:307,See route and mount middleware
+POST,/api/intel/train-model,server/routes/renewalIntel.js:270,See route and mount middleware
+POST,/api/license/heartbeat,server/routes/license.js:45,super_admin
+POST,/api/license/install,server/routes/license.js:24,super_admin
+POST,/api/log-error,server/index.js:384,See route and mount middleware
+POST,/api/mailbox/send-email,server/routes/mailbox.js:53,See route and mount middleware
+POST,/api/nlq/ask,server/routes/nlq.js:12,"super_admin, dept_admin, user, ceo"
+POST,/api/nlq/auto-draft-quote,server/routes/nlq.js:291,See route and mount middleware
+POST,/api/nlq/execute-action,server/routes/nlq.js:140,See route and mount middleware
+POST,/api/nlq/feedback,server/routes/nlq.js:24,See route and mount middleware
+POST,/api/notify/channels/test,server/routes/notify.js:71,See route and mount middleware
+POST,/api/notify/digest/run,server/routes/notify.js:93,See route and mount middleware
+POST,/api/notify/templates/preview,server/routes/notify.js:52,See route and mount middleware
+POST,/api/notify/test,server/routes/notify.js:89,See route and mount middleware
+POST,/api/onboarding/:id/abandon,server/routes/onboarding.js:27,See route and mount middleware
+POST,/api/onboarding/:id/complete,server/routes/onboarding.js:20,See route and mount middleware
+POST,/api/onboarding/start,server/routes/onboarding.js:12,See route and mount middleware
+POST,/api/paas/keys,server/routes/apiKeys.js:22,super_admin
+POST,/api/paas/webhooks,server/routes/apiKeys.js:68,super_admin
+POST,/api/paas/webhooks/:id/test,server/routes/apiKeys.js:110,super_admin
+POST,/api/platform/auth/change-password,server/platform/platformAuth.js:465,See route and mount middleware
+POST,/api/platform/auth/login,server/platform/platformAuth.js:93,See route and mount middleware
+POST,/api/platform/auth/logout,server/platform/platformAuth.js:308,See route and mount middleware
+POST,/api/platform/auth/mfa/backup-codes/regenerate,server/platform/platformAuth.js:610,See route and mount middleware
+POST,/api/platform/auth/mfa/confirm,server/platform/platformAuth.js:547,See route and mount middleware
+POST,/api/platform/auth/mfa/disable,server/platform/platformAuth.js:575,See route and mount middleware
+POST,/api/platform/auth/mfa/setup,server/platform/platformAuth.js:527,See route and mount middleware
+POST,/api/platform/auth/sessions/revoke-others,server/platform/platformAuth.js:647,See route and mount middleware
+POST,/api/platform/auth/totp/verify,server/platform/platformAuth.js:202,See route and mount middleware
+POST,/api/platform/customers/:tenantId/actions/:action,server/platform/customers.js:237,See route and mount middleware
+POST,/api/platform/customers/:tenantId/reset-super-admin-mfa,server/platform/customers.js:219,See route and mount middleware
+POST,/api/platform/demo/create,server/platform/demo.js:640,See route and mount middleware
+POST,/api/platform/demo/reset,server/platform/demo.js:601,See route and mount middleware
+POST,/api/platform/plan-requests/:id/apply-now,server/platform/planRequests.js:324,See route and mount middleware
+POST,/api/platform/plan-requests/:id/approve,server/platform/planRequests.js:121,See route and mount middleware
+POST,/api/platform/plan-requests/:id/reject,server/platform/planRequests.js:237,See route and mount middleware
+POST,/api/platform/support/agents,server/platform/support.js:253,See route and mount middleware
+POST,/api/platform/support/agents/:id/active,server/platform/support.js:272,See route and mount middleware
+POST,/api/platform/support/tickets/:id/assign,server/platform/support.js:153,See route and mount middleware
+POST,/api/platform/support/tickets/:id/fix,server/platform/support.js:175,See route and mount middleware
+POST,/api/platform/support/tickets/:id/reply,server/platform/support.js:110,See route and mount middleware
+POST,/api/platform/support/tickets/:id/status,server/platform/support.js:134,See route and mount middleware
+POST,/api/platform/tenants/:tenantId/impersonate,server/platform/onboarding.js:701,See route and mount middleware
+POST,/api/platform/tenants/:tenantId/resend-welcome,server/platform/onboarding.js:412,See route and mount middleware
+POST,/api/platform/tenants/:tenantId/setup-sso,server/platform/onboarding.js:835,See route and mount middleware
+POST,/api/platform/tenants/onboard,server/platform/onboarding.js:52,See route and mount middleware
+POST,/api/portal/change-request/:id,server/routes/clientPortal.js:167,See route and mount middleware
+POST,/api/portal/e-approval/:id,server/routes/clientPortal.js:88,See route and mount middleware
+POST,/api/portal/pay-now/:id,server/routes/clientPortal.js:151,See route and mount middleware
+POST,/api/pricing,server/routes/pricing.js:461,See route and mount middleware
+POST,/api/pricing/bulk-import,server/routes/pricing.js:677,See route and mount middleware
+POST,/api/quotations/:id/agree,server/routes/quotations.js:1643,See route and mount middleware
+POST,/api/quotations/:id/convert-to-invoice,server/routes/quotations.js:2469,See route and mount middleware
+POST,/api/quotations/:id/disagree,server/routes/quotations.js:1687,See route and mount middleware
+POST,/api/quotations/:id/duplicate,server/routes/quotations.js:2721,See route and mount middleware
+POST,/api/quotations/:id/payments,server/routes/quotations.js:2596,See route and mount middleware
+POST,/api/quotations/:id/resend,server/routes/quotations.js:2005,See route and mount middleware
+POST,/api/quotations/:id/send-invoice,server/routes/quotations.js:2053,See route and mount middleware
+POST,/api/quotations/:id/status,server/routes/quotations.js:2691,See route and mount middleware
+POST,/api/quotations/ai-assist,server/routes/quotations.js:461,See route and mount middleware
+POST,/api/quotations/ai-counter-pitch,server/routes/quotations.js:2195,See route and mount middleware
+POST,/api/quotations/auto-draft/:renewalId,server/routes/quotations.js:56,See route and mount middleware
+POST,/api/quotations/clients,server/routes/quotations.js:315,See route and mount middleware
+POST,/api/quotations/generate,server/routes/quotations.js:703,See route and mount middleware
+POST,/api/quotations/respond,server/routes/quotations.js:1411,See route and mount middleware
+POST,/api/quotations/templates,server/routes/quotations.js:531,See route and mount middleware
+POST,/api/renewals,server/routes/renewals.js:1383,"super_admin, dept_admin, user"
+POST,/api/renewals/:id/action-history,server/routes/renewalIntel.js:94,See route and mount middleware
+POST,/api/renewals/:id/opt-out,server/routes/renewals.js:916,See route and mount middleware
+POST,/api/renewals/batch-delete,server/routes/renewals.js:1070,"super_admin, dept_admin"
+POST,/api/renewals/batch-send-reminder,server/routes/renewals.js:1023,"super_admin, dept_admin, user"
+POST,/api/renewals/batch-stop-email,server/routes/renewals.js:974,"super_admin, dept_admin, user"
+POST,/api/renewals/batch-update-status,server/routes/renewals.js:995,"super_admin, dept_admin, user"
+POST,/api/renewals/delete-batch,server/routes/renewals.js:2447,"super_admin, dept_admin"
+POST,/api/renewals/events/ticket,server/routes/renewals.js:106,See route and mount middleware
+POST,/api/renewals/import,server/routes/renewals.js:1692,"super_admin, dept_admin"
+POST,/api/renewals/trash/delete-batch,server/routes/renewals.js:730,"super_admin, dept_admin"
+POST,/api/renewals/trash/restore-batch,server/routes/renewals.js:656,"super_admin, dept_admin"
+POST,/api/renewals/trigger-scheduler,server/routes/renewals.js:601,"super_admin, dept_admin"
+POST,/api/risk/recalculate-all,server/routes/renewalIntel.js:140,See route and mount middleware
+POST,/api/seat-rightsizing/integrations,server/routes/seatRightsizing.js:30,"super_admin, dept_admin"
+POST,/api/seat-rightsizing/sync/:id,server/routes/seatRightsizing.js:64,"super_admin, dept_admin"
+POST,/api/sso/:id/ldap-preview,server/routes/sso.js:97,See route and mount middleware
+POST,/api/sso/:id/test,server/routes/sso.js:85,See route and mount middleware
+POST,/api/sso/ldap,server/routes/sso.js:58,See route and mount middleware
+POST,/api/sso/oidc,server/routes/sso.js:38,See route and mount middleware
+POST,/api/sso/saml,server/routes/sso.js:48,See route and mount middleware
+POST,/api/support/tickets,server/routes/support.js:28,See route and mount middleware
+POST,/api/support/tickets/:id/close,server/routes/support.js:106,See route and mount middleware
+POST,/api/support/tickets/:id/reply,server/routes/support.js:88,See route and mount middleware
+POST,/api/tenants/cancel-deletion,server/routes/tenants.js:202,See route and mount middleware
+POST,/api/tenants/delete-request,server/routes/tenants.js:184,See route and mount middleware
+POST,/api/v1/renewals,server/routes/paasRenewals.js:37,See route and mount middleware
+POST,/api/visits/:id/check-in,server/routes/visits.js:217,See route and mount middleware
+POST,/api/visits/:id/check-out,server/routes/visits.js:359,See route and mount middleware
+POST,/api/visits/:id/location,server/routes/visits.js:163,See route and mount middleware
+POST,/api/visits/:id/notes,server/routes/visits.js:302,See route and mount middleware
+POST,/api/visits/start,server/routes/visits.js:99,See route and mount middleware
+POST,/api/webhooks/generic-payments/:tenantId,server/routes/webhooks.js:231,See route and mount middleware
+POST,/api/webhooks/razorpay/client-payments/:tenantId,server/routes/webhooks.js:148,See route and mount middleware
+POST,/api/webhooks/zoho-books,server/routes/webhooks.js:36,See route and mount middleware
+PUT,/api/account/remi-profile,server/routes/account.js:47,See route and mount middleware
+PUT,/api/admin/users/:id/deactivate,server/routes/adminUsers.js:556,See route and mount middleware
+PUT,/api/admin/users/:id/reactivate,server/routes/adminUsers.js:600,See route and mount middleware
+PUT,/api/admin/users/:id/role,server/routes/adminUsers.js:409,See route and mount middleware
+PUT,/api/anomalies/:id/status,server/routes/renewalIntel.js:170,See route and mount middleware
+PUT,/api/anomaly-config,server/routes/renewalIntel.js:214,See route and mount middleware
+PUT,/api/auth/profile,server/routes/auth.js:1409,See route and mount middleware
+PUT,/api/auth/profile/avatar,server/routes/auth.js:1422,See route and mount middleware
+PUT,/api/ceo/compare/settings,server/routes/ceoCompare.js:37,See route and mount middleware
+PUT,/api/clients/:id,server/routes/clients.js:43,See route and mount middleware
+PUT,/api/config/data-sync/:field,server/routes/dataSync.js:45,See route and mount middleware
+PUT,/api/dashboard/notifications/:id/read,server/routes/dashboard.js:449,See route and mount middleware
+PUT,/api/dashboard/notifications/read-all,server/routes/dashboard.js:464,See route and mount middleware
+PUT,/api/domain/renewals/:id/details,server/routes/domain.js:112,See route and mount middleware
+PUT,/api/domain/terminology,server/routes/domain.js:39,See route and mount middleware
+PUT,/api/finance/integrations/:id,server/routes/finance.js:32,See route and mount middleware
+PUT,/api/infra/notifications/read-all,server/routes/infra.js:332,See route and mount middleware
+PUT,/api/integrations/hub/:id,server/routes/integrationHub.js:58,See route and mount middleware
+PUT,/api/intel/executive-summary/targets,server/routes/renewalIntel.js:298,See route and mount middleware
+PUT,/api/notify/channels,server/routes/notify.js:63,See route and mount middleware
+PUT,/api/notify/prefs,server/routes/notify.js:19,See route and mount middleware
+PUT,/api/notify/templates/:event/:channel,server/routes/notify.js:38,See route and mount middleware
+PUT,/api/onboarding/:id/step,server/routes/onboarding.js:18,See route and mount middleware
+PUT,/api/platform/auth/profile,server/platform/platformAuth.js:415,See route and mount middleware
+PUT,/api/platform/tenants/:tenantId/setup-business,server/platform/onboarding.js:741,See route and mount middleware
+PUT,/api/pricing/:id,server/routes/pricing.js:521,See route and mount middleware
+PUT,/api/quotations/:id,server/routes/quotations.js:2307,See route and mount middleware
+PUT,/api/quotations/branding,server/routes/quotations.js:605,See route and mount middleware
+PUT,/api/renewals/:id,server/routes/renewals.js:2084,"super_admin, dept_admin, user"
+PUT,/api/renewals/:id/approve-edit,server/routes/renewals.js:2807,"super_admin, dept_admin"
+PUT,/api/renewals/:id/confirm-renewal,server/routes/renewals.js:2893,"super_admin, dept_admin, user"
+PUT,/api/renewals/:id/expiry-reason,server/routes/renewals.js:3210,"super_admin, dept_admin, user"
+PUT,/api/renewals/:id/follow-up,server/routes/renewals.js:2058,"super_admin, dept_admin, user"
+PUT,/api/renewals/:id/next-action,server/routes/renewalIntel.js:72,See route and mount middleware
+PUT,/api/renewals/:id/renew,server/routes/renewals.js:1961,"super_admin, dept_admin, user"
+PUT,/api/renewals/:id/request-edit,server/routes/renewals.js:2584,user
+PUT,/api/renewals/:id/restore,server/routes/renewals.js:1243,"super_admin, dept_admin"
+PUT,/api/risk-config,server/routes/renewalIntel.js:212,See route and mount middleware
+PUT,/api/sso/:id,server/routes/sso.js:68,See route and mount middleware

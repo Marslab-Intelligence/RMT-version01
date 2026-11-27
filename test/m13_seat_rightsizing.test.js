@@ -92,7 +92,7 @@ test('Milestone M13: Seat Right-Sizing Engine and Cloud Connectors', async (t) =
   await t.test('Register Google Workspace connector', async () => {
     const rawCreds = {
       client_email: 'service-acct@enterprise.iam.gserviceaccount.com',
-      private_key: '-----BEGIN PRIVATE KEY-----\nMIIEvgIBADANBgk...',
+      private_key: 'google-service-account-test-fixture',
       admin_subject: 'admin@enterprise.com'
     };
 

@@ -31,6 +31,7 @@ import {
 import { motion } from 'framer-motion';
 import { useAuth } from '../context/AuthContext';
 import { useRemiChat } from '../context/RemiChatContext';
+import RemiVoiceButton from '../components/assistant/RemiVoiceButton';
 import PageHeader from '../components/common/PageHeader';
 import ActionCard from '../components/common/ActionCard';
 import NotificationBell from '../components/common/NotificationBell';
@@ -182,6 +183,7 @@ export default function Ask() {
             <AnimatedIcon icon={Plus} preset="rotate" iconClassName="w-3.5 h-3.5" />
             <span>New Chat</span>
           </button>
+          <RemiVoiceButton />
           <NotificationBell />
         </div>
       </div>
