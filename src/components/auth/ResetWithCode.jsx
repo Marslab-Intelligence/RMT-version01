@@ -78,7 +78,7 @@ export default function ResetWithCode({ initialIdentifier = '', onDone }) {
             </label>
             <CodeInput value={code} onChange={setCode} onComplete={verify} disabled={busy} autoFocus={false} />
           </div>
-          <button type="button" disabled={busy || code.length < 6 || !identifier.trim()} onClick={() => verify()} className="w-full flex justify-center items-center gap-2 py-2.5 px-4 rounded-xl bg-gradient-to-r from-purple-500 to-indigo-600 hover:from-purple-600 hover:to-indigo-700 text-sm font-semibold text-white transition disabled:opacity-50 cursor-pointer">
+          <button type="button" disabled={busy || code.length < 6 || !identifier.trim()} onClick={() => verify()} className="w-full flex justify-center items-center gap-2 py-2.5 px-4 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-sm font-semibold text-white transition disabled:opacity-50 cursor-pointer">
             {busy ? <><Loader2 className="w-4 h-4 animate-spin" /> Checking…</> : 'Verify and continue'}
           </button>
           <p className="text-[11px] text-zinc-500 text-center">Works only if you have already set up the authenticator app. Otherwise use the email link.</p>
@@ -97,7 +97,7 @@ export default function ResetWithCode({ initialIdentifier = '', onDone }) {
             <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500" />
             <input type={show ? 'text' : 'password'} value={pw2} onChange={(e) => setPw2(e.target.value)} placeholder="Confirm new password" autoComplete="new-password" className={field} />
           </div>
-          <button type="submit" disabled={busy || !pw || !pw2} className="w-full flex justify-center items-center gap-2 py-2.5 px-4 rounded-xl bg-gradient-to-r from-purple-500 to-indigo-600 hover:from-purple-600 hover:to-indigo-700 text-sm font-semibold text-white transition disabled:opacity-50 cursor-pointer">
+          <button type="submit" disabled={busy || !pw || !pw2} className="w-full flex justify-center items-center gap-2 py-2.5 px-4 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-sm font-semibold text-white transition disabled:opacity-50 cursor-pointer">
             {busy ? <><Loader2 className="w-4 h-4 animate-spin" /> Saving…</> : 'Set new password'}
           </button>
         </form>

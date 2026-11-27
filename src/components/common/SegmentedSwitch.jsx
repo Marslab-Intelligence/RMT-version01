@@ -44,12 +44,12 @@ export default function SegmentedSwitch({
             {active && (
               <motion.span
                 layoutId={`segmented-highlight-${uid}`}
-                className="absolute inset-0 rounded-full bg-gradient-to-br from-brand-600 to-indigo-600 shadow-md shadow-brand-500/30"
-                style={{ zIndex: -1 }}
+                className="absolute inset-0 z-0 rounded-full bg-[var(--accent-primary)] shadow-md"
+                style={{ boxShadow: '0 4px 12px -2px rgba(var(--accent-primary-rgb), 0.35)' }}
                 transition={{ type: 'spring', stiffness: 500, damping: 34 }}
               />
             )}
-            <span className="relative flex items-center gap-1.5 whitespace-nowrap">
+            <span className="relative z-10 flex items-center gap-1.5 whitespace-nowrap">
               {optIcon}
               {optLabel}
             </span>

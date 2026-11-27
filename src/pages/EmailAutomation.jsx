@@ -13,6 +13,7 @@ import EmailTemplateStudio from '../components/automation/EmailTemplateStudio';
 import SenderConfigCard from '../components/automation/SenderConfigCard';
 import ReminderTimelineManager from '../components/automation/ReminderTimelineManager';
 import ClientEmailFullScreenView from '../components/automation/ClientEmailFullScreenView';
+import InfraMailboxDrawer from '../components/infra/InfraMailboxDrawer';
 import NotificationBell from '../components/common/NotificationBell';
 import PageLoader from '../components/common/PageLoader';
 
@@ -355,8 +356,21 @@ export default function EmailAutomation() {
         </div>
       </div>
 
+      {/* Client Mailbox — embedded inline, full view */}
+      <div className="h-[72vh] min-h-[560px] rounded-[28px] overflow-hidden border border-surface-200/60 dark:border-surface-700/40 shadow-sm">
+        <InfraMailboxDrawer
+          inline
+          isOpen
+          onClose={() => {}}
+          token={token}
+          user={user}
+          apiBase="/api/mailbox"
+          title="Client Mailbox"
+        />
+      </div>
+
       {/* Tabs */}
-      <div className="flex border-b border-surface-200 dark:border-surface-700 gap-2 overflow-x-auto pb-px">
+      <div id="automation-settings" className="scroll-mt-6 flex border-b border-surface-200 dark:border-surface-700 gap-2 overflow-x-auto pb-px">
         <button
           onClick={() => setActiveTab('email-logs')}
           className={`px-4 py-2 text-sm font-semibold border-b-2 transition-all flex items-center gap-2 whitespace-nowrap ${

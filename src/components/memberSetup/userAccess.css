@@ -59,7 +59,7 @@
 .pricing-secondary-action:hover:not(:disabled) { color: var(--ms-ink); border-color: var(--ms-accent); background: var(--ms-accent-s); transform: translateY(-1px); }
 .pricing-secondary-action:disabled { opacity: .55; cursor: wait; }
 .pricing-primary-action { height: 44px; padding-inline: 20px 18px; font-size: 13px; }
-.pricing-notification-action { display: flex; align-items: center; padding-left: 9px; margin-left: 2px; border-left: 1px solid var(--ms-line); }
+.pricing-notification-action { display: flex; align-items: center; }
 
 @media (max-width: 900px) {
   .pricing-actionbar { align-items: stretch; }

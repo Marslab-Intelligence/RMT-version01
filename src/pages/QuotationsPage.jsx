@@ -882,7 +882,7 @@ export default function QuotationsPage() {
                 <h1 className="text-2xl font-black text-surface-900 dark:text-white tracking-tight">
                   Quotation Hub &amp; Command Center
                 </h1>
-                <span className="px-2 py-0.5 text-[10px] font-extrabold uppercase rounded-full bg-gradient-to-r from-purple-500 to-indigo-500 text-white shadow-xs">
+                <span className="px-2 py-0.5 text-[10px] font-extrabold uppercase rounded-full bg-[var(--accent-primary)] text-white shadow-xs">
                   AI Powered
                 </span>
 
@@ -1010,22 +1010,22 @@ export default function QuotationsPage() {
 
       {/* Main Mode Navigation Tabs */}
       {!selectedQuoteForView && (
-        <div className="flex flex-wrap items-center gap-2 border-b border-surface-200 dark:border-surface-800 pb-1">
+        <div className="flex flex-wrap items-center gap-1 p-1 rounded-2xl bg-black/[0.03] dark:bg-white/[0.04] border border-surface-200/60 dark:border-surface-800/60 w-fit">
           <button
             type="button"
             onClick={() => {
               setActiveTab('quotes');
               setSelectedQuoteForView(null);
             }}
-            className={`flex items-center gap-2 py-2 px-3.5 text-xs font-bold rounded-xl transition-all cursor-pointer ${
+            className={`flex items-center gap-2 py-1.5 px-3.5 text-xs font-bold rounded-xl transition-all cursor-pointer ${
               activeTab === 'quotes'
                 ? 'bg-brand-600 text-white shadow-sm'
-                : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-white hover:bg-surface-100 dark:hover:bg-surface-800'
+                : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-white hover:bg-white/70 dark:hover:bg-surface-800'
             }`}
           >
             <FileSpreadsheet className="w-3.5 h-3.5" />
             <span>All Quotes</span>
-            <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-brand-800/60 text-white font-mono">
+            <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono leading-none ${activeTab === 'quotes' ? 'bg-white/20 text-white' : 'bg-brand-500/15 text-brand-700 dark:text-brand-300'}`}>
               {quotations.length}
             </span>
           </button>
@@ -1037,20 +1037,20 @@ export default function QuotationsPage() {
               setActiveTab('ledger');
               setSelectedQuoteForView(null);
             }}
-            className={`flex items-center gap-2 py-2 px-3.5 text-xs font-bold rounded-xl transition-all cursor-pointer ${
+            className={`flex items-center gap-2 py-1.5 px-3.5 text-xs font-bold rounded-xl transition-all cursor-pointer ${
               activeTab === 'ledger'
                 ? 'bg-brand-600 text-white shadow-sm'
-                : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-white hover:bg-surface-100 dark:hover:bg-surface-800'
+                : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-white hover:bg-white/70 dark:hover:bg-surface-800'
             }`}
           >
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+            <CheckCircle2 className={`w-3.5 h-3.5 ${activeTab === 'ledger' ? 'text-emerald-300' : 'text-emerald-500 dark:text-emerald-400'}`} />
             <span>Live Approvals</span>
             {stats.agreedCount > 0 ? (
-              <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-emerald-600 text-white font-mono font-bold">
+              <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold leading-none ${activeTab === 'ledger' ? 'bg-white/20 text-white' : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'}`}>
                 {stats.agreedCount} Won
               </span>
             ) : (
-              <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-brand-800/60 text-white font-mono">
+              <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono leading-none ${activeTab === 'ledger' ? 'bg-white/20 text-white' : 'bg-brand-500/15 text-brand-700 dark:text-brand-300'}`}>
                 {quotations.filter(q => q.status === 'sent' || q.status === 'agreed' || q.status === 'disagreed').length}
               </span>
             )}
@@ -1062,10 +1062,10 @@ export default function QuotationsPage() {
               setEditingQuote(null);
               setActiveTab('compose');
             }}
-            className={`flex items-center gap-2 py-2 px-3.5 text-xs font-bold rounded-xl transition-all cursor-pointer ${
+            className={`flex items-center gap-2 py-1.5 px-3.5 text-xs font-bold rounded-xl transition-all cursor-pointer ${
               activeTab === 'compose'
                 ? 'bg-brand-600 text-white shadow-sm'
-                : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-white hover:bg-surface-100 dark:hover:bg-surface-800'
+                : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-white hover:bg-white/70 dark:hover:bg-surface-800'
             }`}
           >
             <Sparkles className="w-3.5 h-3.5" />
@@ -1078,15 +1078,15 @@ export default function QuotationsPage() {
               setActiveTab('invoices');
               setSelectedQuoteForView(null);
             }}
-            className={`flex items-center gap-2 py-2 px-3.5 text-xs font-bold rounded-xl transition-all cursor-pointer ${
+            className={`flex items-center gap-2 py-1.5 px-3.5 text-xs font-bold rounded-xl transition-all cursor-pointer ${
               activeTab === 'invoices'
                 ? 'bg-emerald-600 text-white shadow-sm'
-                : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-white hover:bg-surface-100 dark:hover:bg-surface-800'
+                : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-white hover:bg-white/70 dark:hover:bg-surface-800'
             }`}
           >
             <Receipt className="w-3.5 h-3.5" />
             <span>Invoices</span>
-            <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-emerald-800/60 text-white font-mono">
+            <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono leading-none ${activeTab === 'invoices' ? 'bg-white/20 text-white' : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'}`}>
               {quotations.filter(q => q.status === 'invoiced' || q.invoice_number).length}
             </span>
           </button>
@@ -1094,16 +1094,16 @@ export default function QuotationsPage() {
           <button
             type="button"
             onClick={() => setActiveTab('counter')}
-            className={`flex items-center gap-2 py-2 px-3.5 text-xs font-bold rounded-xl transition-all cursor-pointer ${
+            className={`flex items-center gap-2 py-1.5 px-3.5 text-xs font-bold rounded-xl transition-all cursor-pointer ${
               activeTab === 'counter'
-                ? 'bg-purple-600 text-white shadow-sm'
-                : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-white hover:bg-surface-100 dark:hover:bg-surface-800'
+                ? 'bg-[var(--accent-primary)] text-white shadow-sm shadow-brand-500/30'
+                : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-white hover:bg-white/70 dark:hover:bg-surface-800'
             }`}
           >
-            <Award className="w-3.5 h-3.5 text-amber-400" />
+            <Award className={`w-3.5 h-3.5 ${activeTab === 'counter' ? 'text-amber-200' : 'text-amber-500'}`} />
             <span>AI Counter Desk</span>
             {stats.disagreedCount > 0 && (
-              <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-brand-600 text-white font-bold animate-pulse">
+              <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-white/20 text-white font-bold leading-none animate-pulse">
                 {stats.disagreedCount}
               </span>
             )}
@@ -1771,7 +1771,7 @@ export default function QuotationsPage() {
                   <button
                     type="button"
                     onClick={handleApplyCounterToComposer}
-                    className="w-full py-2.5 rounded-xl font-bold text-xs bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white flex items-center justify-center gap-2 shadow-md cursor-pointer"
+                    className="w-full py-2.5 rounded-xl font-bold text-xs bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white flex items-center justify-center gap-2 shadow-md cursor-pointer"
                   >
                     <Check className="w-4 h-4" />
                     <span>Apply Counter-Proposal to Quote Revision</span>

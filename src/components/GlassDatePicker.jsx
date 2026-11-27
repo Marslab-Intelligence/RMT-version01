@@ -592,7 +592,7 @@ export default function GlassDatePicker({
                         }}
                         className={`relative w-8 h-8 mx-auto flex items-center justify-center rounded-xl text-xs font-semibold transition-all duration-150 cursor-pointer ${
                           isSelected
-                            ? 'bg-gradient-to-br from-brand-500 to-brand-600 text-white shadow-md shadow-brand-500/40 font-bold scale-105 ring-2 ring-brand-400/40'
+                            ? 'bg-[var(--accent-primary)] text-white shadow-md shadow-brand-500/40 font-bold scale-105 ring-2 ring-brand-400/40'
                             : item.isCurrentMonth
                             ? 'text-slate-800 dark:text-slate-100 hover:bg-black/5 dark:hover:bg-white/10 hover:scale-105'
                             : 'text-slate-400/50 dark:text-slate-600 hover:text-slate-600 dark:hover:text-slate-400'

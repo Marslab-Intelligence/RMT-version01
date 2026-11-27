@@ -94,7 +94,7 @@ export default function InvoiceSenderModal({ invoice, onClose, onSuccess, apiTok
       <div className="bg-white dark:bg-surface-850 rounded-2xl shadow-2xl border border-slate-200 dark:border-surface-700 w-full max-w-2xl overflow-hidden flex flex-col max-h-[90vh]">
         
         {/* Header */}
-        <div className="p-4 px-6 bg-gradient-to-r from-brand-700 to-purple-800 text-white flex items-center justify-between">
+        <div className="p-4 px-6 bg-[var(--accent-primary)] text-white flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <div className="p-2 bg-white/10 rounded-xl">
               <Mail className="w-5 h-5 text-white" />

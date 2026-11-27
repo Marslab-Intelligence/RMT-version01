@@ -54,6 +54,9 @@ export default function ThemeSlider({
           step={step}
           value={currentValue}
           aria-valuetext={`${currentValue} ${unit}`}
+          style={{
+            '--p': `${Math.max(0, Math.min(100, ((currentValue - min) / (max - min)) * 100))}%`,
+          }}
           onChange={handleChange}
         />
         <div className="sn-marcas" aria-hidden="true">

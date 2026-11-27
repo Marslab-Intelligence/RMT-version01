@@ -369,7 +369,7 @@ export default function QuotationSenderModal({
         {/* Modal Header */}
         <div className="px-6 py-4 border-b border-surface-200 dark:border-surface-800 flex items-center justify-between bg-surface-50/50 dark:bg-surface-800/40">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-brand-600 to-indigo-600 text-white flex items-center justify-center shadow-lg shadow-brand-500/25">
+            <div className="w-10 h-10 rounded-2xl bg-[var(--accent-primary)] text-white flex items-center justify-center shadow-lg shadow-brand-500/25">
               <FileText className="w-5 h-5" />
             </div>
             <div>
@@ -612,10 +612,10 @@ export default function QuotationSenderModal({
               </div>
 
               {/* AI INTELLIGENCE LAYER: Pricing Optimizer & Executive Pitch */}
-              <div className="bg-gradient-to-r from-purple-50/60 to-indigo-50/60 dark:from-purple-950/20 dark:to-indigo-950/20 border border-purple-200/80 dark:border-purple-800/50 rounded-2xl p-4">
+              <div className="bg-[var(--accent-primary)] dark:from-purple-950/20 dark:to-indigo-950/20 border border-purple-200/80 dark:border-purple-800/50 rounded-2xl p-4">
                 <div className="flex items-center justify-between mb-3">
                   <div className="flex items-center gap-2">
-                    <span className="p-1 rounded-md bg-gradient-to-br from-brand-500 to-fuchsia-500 text-white inline-flex shrink-0">
+                    <span className="p-1 rounded-md bg-[var(--accent-primary)] text-white inline-flex shrink-0">
                       <Sparkles className="w-3.5 h-3.5" />
                     </span>
                     <h3 className="font-bold text-xs text-purple-950 dark:text-purple-200">
@@ -945,7 +945,7 @@ export default function QuotationSenderModal({
               type="button"
               disabled={sending || lineItems.length === 0 || !selectedClientName}
               onClick={handleSendQuotation}
-              className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-500 hover:to-indigo-500 text-white font-bold text-xs shadow-lg shadow-brand-500/25 transition-all cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white font-bold text-xs shadow-lg shadow-brand-500/25 transition-all cursor-pointer disabled:opacity-50"
             >
               {sending ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
               <span>{sending ? 'Dispatching...' : 'Send Quotation Email'}</span>

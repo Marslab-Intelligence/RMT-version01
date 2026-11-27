@@ -119,7 +119,7 @@ export default function PaymentCardModal({
         {/* Header */}
         <div className="px-6 py-4 border-b border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-850 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-brand-500 to-purple-600 text-white flex items-center justify-center shadow-sm">
+            <div className="w-10 h-10 rounded-xl bg-[var(--accent-primary)] text-white flex items-center justify-center shadow-sm">
               <CreditCard className="w-5 h-5" />
             </div>
             <div>
@@ -292,7 +292,7 @@ export default function PaymentCardModal({
                   className={`flex-[2] py-3 px-5 rounded-xl font-bold flex items-center justify-center gap-2 text-white shadow-lg transition-all cursor-pointer ${
                     isSuccess
                       ? 'bg-emerald-600'
-                      : 'bg-gradient-to-r from-brand-600 via-purple-600 to-indigo-600 hover:brightness-110 active:scale-98'
+                      : 'bg-[var(--accent-primary)] hover:brightness-110 active:scale-98'
                   }`}
                 >
                   {isSuccess ? (

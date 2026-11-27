@@ -49,36 +49,39 @@ export default function RenewalIntelCard({ renewalId }) {
       </div>
 
       {risk && (
-        <div className="grid lg:grid-cols-[auto_1fr_240px] gap-5 items-start">
+        <div className="grid lg:grid-cols-[auto_1fr_220px] gap-6 items-start">
           <RiskRing score={risk.score} tier={risk.tier} />
           <div className="min-w-0">
             <p className="text-sm text-slate-700 dark:text-slate-200 leading-snug">{risk.summary}</p>
             {risk.overrides?.length > 0 && <p className="text-[11px] text-amber-600 mt-1">{risk.overrides.join(' ')}</p>}
             {risk.tier !== 'closed' && (
-              <ul className="mt-3 space-y-1.5">
+              <ul className="mt-3 space-y-1">
                 {risk.top.map(f => (
                   <li key={f.key} className="text-xs">
-                    <button onClick={() => setOpen(open === f.key ? null : f.key)} className="w-full text-left">
-                      <div className="flex items-center gap-2">
+                    <button onClick={() => setOpen(open === f.key ? null : f.key)} className="w-full text-left rounded-lg px-1.5 py-1.5 -mx-1.5 transition-colors hover:bg-slate-50 dark:hover:bg-white/5">
+                      <div className="flex items-center gap-2.5">
                         <span className="font-semibold text-slate-700 dark:text-slate-200 w-36 flex-shrink-0 truncate">{f.label}</span>
-                        <div className="flex-1 h-1.5 rounded-full bg-slate-200 dark:bg-white/10 overflow-hidden"><div className="h-full rounded-full bg-gradient-to-r from-amber-400 to-rose-500" style={{ width: `${f.score}%` }} /></div>
-                        <span className="w-8 text-right tabular-nums text-slate-500">{f.score}</span>
-                        {open === f.key ? <ChevronUp className="w-3 h-3 text-slate-400" /> : <ChevronDown className="w-3 h-3 text-slate-400" />}
+                        <div className="flex-1 h-2 rounded-full bg-slate-200 dark:bg-white/10 overflow-hidden"><div className="h-full rounded-full bg-gradient-to-r from-amber-400 to-rose-500" style={{ width: `${f.score}%` }} /></div>
+                        <span className="w-8 text-right tabular-nums font-semibold text-slate-600 dark:text-slate-300">{f.score}</span>
+                        {open === f.key ? <ChevronUp className="w-3 h-3 text-slate-400 flex-shrink-0" /> : <ChevronDown className="w-3 h-3 text-slate-400 flex-shrink-0" />}
                       </div>
-                      <p className="text-slate-500 dark:text-slate-400 ml-0 mt-0.5">{f.value}</p>
+                      <p className="text-slate-500 dark:text-slate-400 ml-0 mt-1">{f.value}</p>
                     </button>
-                    {open === f.key && <div className="mt-1 ml-0 rounded-lg bg-slate-50 dark:bg-white/5 p-2 text-slate-600 dark:text-slate-300 space-y-1"><p>{f.why}</p><p className="flex items-start gap-1 text-brand-700 dark:text-brand-300"><Lightbulb className="w-3 h-3 mt-0.5 flex-shrink-0" />{f.action}</p><p className="text-[10px] text-slate-400">Weight {f.weight}% · adds {f.contribution} points to the score</p></div>}
+                    {open === f.key && <div className="mt-1 ml-0 rounded-lg bg-slate-50 dark:bg-white/5 p-2.5 text-slate-600 dark:text-slate-300 space-y-1.5"><p>{f.why}</p><p className="flex items-start gap-1 text-brand-700 dark:text-brand-300"><Lightbulb className="w-3 h-3 mt-0.5 flex-shrink-0" />{f.action}</p><p className="text-[10px] text-slate-400">Weight {f.weight}% · adds {f.contribution} points to the score</p></div>}
                   </li>
                 ))}
               </ul>
             )}
           </div>
-          <div><p className="text-[11px] font-semibold text-slate-500 mb-1">Risk over time</p><Sparkline points={history} /></div>
+          <div className="rounded-xl border border-surface-150 dark:border-surface-700 bg-slate-50/60 dark:bg-white/[0.03] p-3">
+            <p className="text-[11px] font-semibold text-slate-500 mb-1.5">Risk over time</p>
+            <Sparkline points={history} />
+          </div>
         </div>
       )}
 
       {/* next best action */}
-      <div className="rounded-xl border border-brand-200/70 dark:border-brand-500/25 bg-brand-50/50 dark:bg-brand-500/10 p-4">
+      <div className="rounded-xl border border-brand-200/70 dark:border-brand-500/25 bg-brand-50/50 dark:bg-brand-500/10 p-4 shadow-xs">
         <p className="text-[11px] font-bold uppercase tracking-wide text-brand-700 dark:text-brand-300 mb-1.5">Next best action</p>
         {na ? (
           <>

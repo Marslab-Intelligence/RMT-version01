@@ -325,7 +325,7 @@ CONFIDENTIAL & PROPRIETARY — FOR CLIENT AUTHORIZED SUPER ADMIN ONLY
       <div className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-3xl w-full max-w-5xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
         
         {/* Modal Header */}
-        <div className="p-6 border-b border-slate-200 dark:border-zinc-800 flex items-center justify-between bg-gradient-to-r from-purple-500/10 via-slate-50 to-indigo-500/10 dark:from-purple-950/40 dark:via-zinc-900 dark:to-indigo-950/40">
+        <div className="p-6 border-b border-slate-200 dark:border-zinc-800 flex items-center justify-between bg-[var(--accent-primary)] dark:from-purple-950/40 dark:via-zinc-900 dark:to-indigo-950/40">
           <div className="flex items-center gap-3">
             <div className="w-12 h-12 rounded-2xl bg-purple-600/15 dark:bg-purple-500/20 text-purple-600 dark:text-purple-400 border border-purple-500/30 flex items-center justify-center shadow-xs">
               <Building2 className="w-6 h-6" />
@@ -1044,7 +1044,7 @@ CONFIDENTIAL & PROPRIETARY — FOR CLIENT AUTHORIZED SUPER ADMIN ONLY
                         type="button"
                         onClick={handleLaunchWorkspace}
                         disabled={impersonating}
-                        className="px-5 py-2.5 rounded-xl text-xs font-bold bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white shadow-xs transition cursor-pointer flex items-center gap-2"
+                        className="px-5 py-2.5 rounded-xl text-xs font-bold bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white shadow-xs transition cursor-pointer flex items-center gap-2"
                       >
                         {impersonating ? (
                           <RefreshCw className="w-4 h-4 animate-spin" />

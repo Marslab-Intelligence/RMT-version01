@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
+import { useNavigate } from 'react-router-dom';
 import {
   Mail, Send, Inbox, Star, Edit3, X, Archive, Clock,
   Search, RefreshCw, Paperclip, Check,
-  Sun, Sunrise, CalendarDays, Reply, ArrowLeft, ArrowUp, ExternalLink, Plus
+  Sun, Sunrise, CalendarDays, Reply, ArrowLeft, ArrowUp, ExternalLink, Plus, Settings
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { springEasing } from '../../lib/useTableMotion';
@@ -100,7 +101,9 @@ export default function InfraMailboxDrawer({
   initialMessage = '',
   apiBase = '/api/infra',               // '/api/mailbox' for everyone outside the Infra profile
   title = 'Infra Operations Mailbox',
+  inline = false,                       // render embedded in page flow instead of a modal overlay
 }) {
+  const navigate = useNavigate();
   const [folder, setFolder] = useState('inbox'); // 'inbox' | 'sent' | 'starred' | 'snoozed'
   const [openId, setOpenId] = useState(null);     // the email in the reading pane
   const [selId, setSelId] = useState(null);       // the highlighted row (J / K)
@@ -451,7 +454,7 @@ export default function InfraMailboxDrawer({
       if (isComposing) { setIsComposing(false); return; }
       if (typing && e.target.value) { if (e.target.classList.contains('mbx-reply-field')) setReply(''); e.target.blur(); return; }
       if (openId) { closeReading(true); return; }
-      onClose();
+      if (!inline) onClose();
       return;
     }
     if (isComposing || snoozePop || typing || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -613,6 +616,15 @@ export default function InfraMailboxDrawer({
   if (!isOpen) return null;
 
   const folderIndex = FOLDERS.findIndex(f => f.key === folder);
+  const folderLabel = FOLDERS[folderIndex]?.label || 'Inbox';
+  const uniqueClients = React.useMemo(() => {
+    const seen = new Map();
+    for (const c of clientsDirectory) {
+      const key = (c.client_name || c.client_email || '').trim().toLowerCase();
+      if (key && !seen.has(key)) seen.set(key, c);
+    }
+    return Array.from(seen.values());
+  }, [clientsDirectory]);
   const counts = { inbox: unreadInboxCount, sent: sentEmails.length, starred: folderLists.starred.length, snoozed: folderLists.snoozed.length };
   const listSummary = folder === 'sent'
     ? `${currentEmails.length} email${currentEmails.length === 1 ? '' : 's'}`
@@ -621,62 +633,78 @@ export default function InfraMailboxDrawer({
   const inboxZero = folder === 'inbox' && !searchQuery.trim() && currentEmails.length === 0 && !loading && inboxEmails.length > 0;
   let rowIndex = 0;
 
-  return createPortal(
-    <div
-      className="mbx-overlay fixed inset-0 z-[230] flex items-center justify-center bg-black/50 backdrop-blur-xs animate-in fade-in"
-      onClick={onClose}
-    >
+  const drawer = (
       <aside
         ref={asideRef}
-        className="mbx-drawer mbx-window relative bg-white dark:bg-surface-900 flex flex-col border border-surface-200 dark:border-surface-700"
+        className={`mbx-drawer relative bg-white dark:bg-[#13141c] flex flex-col border border-slate-200/90 dark:border-white/10 ${inline ? 'w-full h-full rounded-[28px] overflow-hidden' : 'mbx-window'}`}
         style={{ '--mbx-spring': SPRING, '--mbx-pane': PANE }}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-label="Email Inbox"
       >
         {/* Top Header */}
-        <div className="p-4 border-b border-surface-200 dark:border-surface-700/80 bg-surface-50 dark:bg-surface-850 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-brand-500 to-purple-600 text-white flex items-center justify-center shadow-xs">
-              <Mail className="w-5 h-5" />
+        <div className="px-5 py-3.5 border-b border-slate-200/80 dark:border-white/10 bg-slate-50/80 dark:bg-white/[0.03] flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-[var(--accent-primary)] text-white flex items-center justify-center shadow-sm">
+              <Mail className="w-4.5 h-4.5" />
             </div>
             <div>
-              <h2 className="text-sm font-black text-surface-900 dark:text-white flex items-center gap-2">
+              <h2 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2 tracking-tight">
                 <span>{title}</span>
-                <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-brand-100 dark:bg-brand-900/60 text-brand-700 dark:text-purple-300 border border-brand-200/50 dark:border-brand-700/50">
+                <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-[var(--glass-tint-primary)] text-[var(--accent-primary)] dark:text-white border border-[var(--glass-border-tint-primary)]">
                   Real Webmail
                 </span>
               </h2>
-              <p className="text-[11px] text-surface-500 dark:text-surface-400">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 Connected to system SMTP • Outbound client communications
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-1.5">
+            {apiBase === '/api/mailbox' && (user?.role === 'super_admin' || user?.role === 'dept_admin') && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (inline) {
+                    document.getElementById('automation-settings')?.scrollIntoView({ behavior: 'smooth' });
+                    return;
+                  }
+                  onClose();
+                  navigate('/automation?settings=1');
+                }}
+                title="Email Automation Settings"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white bg-black/[0.04] dark:bg-white/[0.06] hover:bg-black/[0.08] dark:hover:bg-white/[0.12] border border-slate-200/70 dark:border-white/10 cursor-pointer transition-colors"
+              >
+                <Settings className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Automation Settings</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={fetchMailbox}
               title="Refresh mailbox"
-              className="p-1.5 rounded-lg text-surface-500 hover:text-surface-900 dark:text-surface-400 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer transition-colors"
+              className="p-2 rounded-xl text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer transition-colors"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
             </button>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close mailbox"
-              className="p-1.5 rounded-lg text-surface-500 hover:text-surface-900 dark:text-surface-400 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer transition-colors"
-            >
-              <X className="w-5 h-5" />
-            </button>
+            {!inline && (
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close mailbox"
+                className="p-2 rounded-xl text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer transition-colors"
+              >
+                <X className="w-4.5 h-4.5" />
+              </button>
+            )}
           </div>
         </div>
 
         {/* Folders · list · reading pane */}
         <div className={`mbx-body flex-1 min-h-0 ${openId ? 'is-reading' : ''}`}>
           {/* Left Folder Rail */}
-          <div className="border-r border-surface-200 dark:border-surface-750 p-3 flex flex-col gap-1 min-w-0 bg-surface-50/50 dark:bg-surface-900">
+          <div className="border-r border-slate-200/80 dark:border-white/10 p-3.5 flex flex-col gap-1 min-w-0 bg-slate-50/60 dark:bg-white/[0.02]">
             {/* Big Compose Button */}
             <button
               type="button"
@@ -684,11 +712,15 @@ export default function InfraMailboxDrawer({
                 setOpenId(null);
                 setIsComposing(true);
               }}
-              className="btn-primary w-full !justify-center flex items-center gap-2 text-xs py-2.5 font-bold shadow-md rounded-xl mb-3 cursor-pointer"
+              className="w-full flex items-center justify-center gap-2 text-xs py-2.5 px-4 font-bold rounded-xl mb-3 bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white shadow-sm transition-all active:scale-[0.98] cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               <span>Compose</span>
             </button>
+
+            <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider px-2 mb-1">
+              Folders
+            </span>
 
             {/* Folder Links, with a thumb that slides to the current one */}
             <nav className="mbx-folders" aria-label="Folders" style={{ '--mbx-i': folderIndex }}>
@@ -702,7 +734,7 @@ export default function InfraMailboxDrawer({
                   aria-current={folder === key ? 'page' : undefined}
                   className="mbx-folder"
                 >
-                  <span className="flex items-center gap-2">
+                  <span className="flex items-center gap-2.5">
                     <Icon className={`w-4 h-4 ${key === 'starred' ? 'text-amber-500' : ''}`} />
                     <span>{label}</span>
                   </span>
@@ -714,42 +746,75 @@ export default function InfraMailboxDrawer({
             </nav>
 
             {/* Client Directory Quick Picker */}
-            <div className="mt-4 pt-3 border-t border-surface-200 dark:border-surface-750 flex-1 overflow-y-auto">
-              <span className="text-[10px] font-bold text-surface-400 uppercase tracking-wider block px-2 mb-1.5">
-                Client Directory
-              </span>
-              <div className="space-y-0.5">
-                {clientsDirectory.slice(0, 10).map((c, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => { handleSelectClientSuggestion(c); setIsComposing(true); }}
-                    className="w-full text-left px-2 py-1.5 rounded-lg text-[11px] text-surface-600 dark:text-surface-400 hover:bg-brand-50 dark:hover:bg-brand-950/40 hover:text-brand-700 dark:hover:text-purple-300 truncate transition-colors cursor-pointer"
-                    title={`Click to compose email to ${c.client_name}`}
-                  >
-                    • {c.client_name}
-                  </button>
-                ))}
+            <div className="mt-4 pt-3.5 border-t border-slate-200/80 dark:border-white/10 flex-1 min-h-0 flex flex-col">
+              <div className="flex items-center justify-between px-2 mb-2">
+                <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
+                  Client Directory
+                </span>
+                {uniqueClients.length > 0 && (
+                  <span className="text-[10px] font-semibold text-slate-400 dark:text-slate-500 tabular-nums">
+                    {uniqueClients.length}
+                  </span>
+                )}
+              </div>
+              <div className="space-y-0.5 overflow-y-auto custom-scrollbar pr-0.5 flex-1">
+                {uniqueClients.slice(0, 12).map((c, idx) => {
+                  const initials = (c.client_name || 'CL').trim().split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
+                  return (
+                    <button
+                      key={c.client_name || idx}
+                      type="button"
+                      onClick={() => { handleSelectClientSuggestion(c); setIsComposing(true); }}
+                      className="group w-full flex items-center gap-2.5 text-left px-2 py-1.5 rounded-xl text-slate-700 dark:text-slate-300 hover:bg-black/5 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
+                      title={`Compose email to ${c.client_name}${c.client_email ? ` (${c.client_email})` : ''}`}
+                    >
+                      <span className="w-6 h-6 rounded-lg bg-[var(--glass-tint-primary)] text-[var(--accent-primary)] dark:text-white border border-[var(--glass-border-tint-primary)] text-[10px] font-bold flex items-center justify-center shrink-0">
+                        {initials}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-[11.5px] font-semibold truncate">{c.client_name}</span>
+                        {c.client_email && (
+                          <span className="block text-[10px] text-slate-400 dark:text-slate-500 truncate">{c.client_email}</span>
+                        )}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           </div>
 
           {/* Email List */}
-          <div className="relative flex flex-col min-w-0 min-h-0 bg-white dark:bg-surface-900">
-            {/* Search Bar */}
-            <div className="p-3 border-b border-surface-200 dark:border-surface-700/80 bg-surface-50/50 dark:bg-surface-850 flex items-center gap-2">
+          <div className="relative flex flex-col min-w-0 min-h-0 bg-white dark:bg-[#13141c]">
+            {/* Search & Toolbar Bar */}
+            <div className="px-4 py-2.5 border-b border-slate-200/80 dark:border-white/10 bg-slate-50/40 dark:bg-white/[0.02] flex items-center gap-3">
+              <span className="text-xs font-extrabold text-slate-800 dark:text-white tracking-tight hidden sm:inline shrink-0">
+                {folderLabel}
+              </span>
               <div className="relative flex-1">
-                <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-surface-400" />
+                <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder={`Search ${folder}...`}
                   aria-label={`Search ${folder}`}
-                  className="w-full pl-9 pr-3 py-1.5 rounded-xl bg-white dark:bg-surface-800 border border-surface-200 dark:border-surface-700 text-xs text-surface-900 dark:text-white placeholder:text-surface-400 dark:placeholder:text-surface-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
+                  className="w-full pl-9 pr-8 py-1.5 rounded-xl bg-white dark:bg-white/[0.05] border border-slate-200/90 dark:border-white/10 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]/30 focus:border-[var(--accent-primary)]"
                 />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="Clear search"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
-              <span className="text-[11px] font-semibold text-surface-400 dark:text-surface-400 whitespace-nowrap hidden sm:inline">{listSummary}</span>
+              <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-white/[0.06] px-2.5 py-1 rounded-full whitespace-nowrap hidden sm:inline">
+                {listSummary}
+              </span>
             </div>
 
             {/* List Items */}
@@ -1118,6 +1183,16 @@ export default function InfraMailboxDrawer({
           </div>
         )}
       </aside>
+  );
+
+  if (inline) return drawer;
+
+  return createPortal(
+    <div
+      className="mbx-overlay fixed inset-0 z-[230] flex items-center justify-center bg-black/55 backdrop-blur-md animate-in fade-in"
+      onClick={onClose}
+    >
+      {drawer}
     </div>,
     document.body
   );

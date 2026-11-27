@@ -362,7 +362,7 @@ export default function NotificationChannels() {
   }
 
   return (
-    <div className="space-y-6 max-w-6xl mx-auto pb-12 animate-fade-in">
+    <div className="space-y-6 pb-12 animate-fade-in">
       {/* Top Banner */}
       <div className="bg-gradient-to-r from-white via-brand-50/60 to-purple-50/40 dark:from-brand-950/40 dark:via-surface-900/80 dark:to-surface-900/60 p-6 rounded-3xl border border-brand-200/90 dark:border-brand-500/30 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
@@ -380,7 +380,7 @@ export default function NotificationChannels() {
         </div>
 
         {/* Status badges */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <span className="px-3 py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1.5 bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/30 shadow-2xs">
             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
             WhatsApp: {whatsappForm.businessNumber}

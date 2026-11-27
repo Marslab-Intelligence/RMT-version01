@@ -102,7 +102,7 @@ function ClientDrawer({ renewal, token, color, onClose }) {
       <aside className="w-full max-w-md h-full modal-glass !rounded-none !rounded-l-3xl overflow-y-auto animate-in slide-in-from-right duration-200" onMouseDown={(e) => e.stopPropagation()} role="dialog" aria-label="Client details">
         <div className="relative px-6 pt-8 pb-5 border-b border-surface-200/70 dark:border-surface-700/60">
           <button onClick={onClose} className="absolute top-4 right-4 p-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 text-surface-400 cursor-pointer" aria-label="Close"><X className="w-4 h-4" /></button>
-          <div className="w-14 h-14 rounded-2xl flex items-center justify-center text-lg font-black text-white shadow-lg bg-gradient-to-br from-brand-500 to-brand-700">{initials(renewal.client_name)}</div>
+          <div className="w-14 h-14 rounded-2xl flex items-center justify-center text-lg font-black text-white shadow-lg bg-[var(--accent-primary)]">{initials(renewal.client_name)}</div>
           <h2 className="text-lg font-black text-black dark:text-white mt-3">{renewal.client_name}</h2>
           <div className="flex items-center gap-2 mt-1.5">
             <span className="font-mono text-xs font-bold text-black dark:text-brand-400">{renewal.unique_id}</span>
@@ -458,7 +458,7 @@ export default function InfraRenewals() {
         </td>
         <td className="px-2 py-1.5">
           <button onClick={() => setOpen(r)} title="View client details" className="flex items-center gap-1.5 text-left max-w-full group">
-            <span className="w-4 h-4 rounded-full flex items-center justify-center text-[8px] font-bold text-white flex-shrink-0 bg-gradient-to-br from-brand-500 to-brand-700">{r.client_name?.charAt(0)?.toUpperCase() || '?'}</span>
+            <span className="w-4 h-4 rounded-full flex items-center justify-center text-[8px] font-bold text-white flex-shrink-0 bg-[var(--accent-primary)]">{r.client_name?.charAt(0)?.toUpperCase() || '?'}</span>
             <span className="font-bold text-black dark:text-brand-400 group-hover:text-slate-700 dark:group-hover:text-brand-300 transition-colors truncate text-[11px]">{r.client_name}</span>
           </button>
         </td>

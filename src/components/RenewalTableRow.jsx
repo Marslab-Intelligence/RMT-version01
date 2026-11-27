@@ -83,7 +83,7 @@ function RenewalTableRow({
             title={row.client_name}
             className="flex items-center gap-1.5 text-left w-full max-w-full group"
           >
-            <span className="w-4 h-4 rounded-full flex items-center justify-center text-[8px] font-bold text-white flex-shrink-0 bg-gradient-to-br from-brand-500 to-brand-700">
+            <span className="w-4 h-4 rounded-full flex items-center justify-center text-[8px] font-bold text-white flex-shrink-0 bg-[var(--accent-primary)]">
               {row.client_name?.charAt(0)?.toUpperCase() || '?'}
             </span>
             <span className="font-bold text-black dark:text-brand-400 group-hover:text-slate-700 dark:group-hover:text-brand-300 transition-colors truncate text-[11px]">

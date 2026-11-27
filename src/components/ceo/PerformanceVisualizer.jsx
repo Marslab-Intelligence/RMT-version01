@@ -427,7 +427,7 @@ export default function PerformanceVisualizer({
                         isHigh
                           ? 'bg-gradient-to-r from-emerald-500 to-teal-400'
                           : isModerate
-                          ? 'bg-gradient-to-r from-brand-500 to-indigo-400'
+                          ? 'bg-[var(--accent-primary)]'
                           : 'bg-gradient-to-r from-amber-500 to-rose-400'
                       }`}
                       style={{ width: `${Math.min(100, Math.max(8, d.margin))}%` }}

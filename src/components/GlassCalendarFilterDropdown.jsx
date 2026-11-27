@@ -446,7 +446,7 @@ export default function GlassCalendarFilterDropdown({
                         onClick={() => handleSelectDay(d.dateObj)}
                         className={`h-7 w-7 mx-auto rounded-lg text-xs flex items-center justify-center font-medium transition-all cursor-pointer relative ${
                           isSelected
-                            ? 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white font-bold shadow-xs'
+                            ? 'bg-[var(--accent-primary)] text-white font-bold shadow-xs'
                             : d.isCurrentMonth
                             ? 'text-surface-800 dark:text-surface-100 hover:bg-purple-100/70 dark:hover:bg-purple-950/60 hover:text-purple-600 dark:hover:text-purple-300'
                             : 'text-surface-300 dark:text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800'

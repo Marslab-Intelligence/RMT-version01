@@ -364,7 +364,7 @@ export default function ExecutiveBriefCard({ briefItems = [], attribution = null
               <button
                 type="button"
                 onClick={() => setIsOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-xl bg-gradient-to-r from-brand-600 via-indigo-600 to-purple-600 hover:from-brand-500 hover:to-purple-500 text-white shadow-sm hover:shadow-indigo-500/20 border border-brand-400/30 transition-all cursor-pointer group shrink-0"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white shadow-sm hover:shadow-indigo-500/20 border border-brand-400/30 transition-all cursor-pointer group shrink-0"
                 title="Expand full Executive Morning Brief"
               >
                 <Sparkles className="w-3.5 h-3.5 text-yellow-300 group-hover:rotate-12 transition-transform" />
@@ -401,7 +401,7 @@ export default function ExecutiveBriefCard({ briefItems = [], attribution = null
           {/* Header Row */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-white/10 relative z-10">
             <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-brand-400 via-violet-500 to-indigo-500 flex items-center justify-center shadow-lg shrink-0">
+              <div className="w-9 h-9 rounded-xl bg-[var(--accent-primary)] flex items-center justify-center shadow-lg shrink-0">
                 <Sparkles className="w-5 h-5 text-white" />
               </div>
               <div>
@@ -465,7 +465,7 @@ export default function ExecutiveBriefCard({ briefItems = [], attribution = null
               {/* Modal Header */}
               <div className="flex items-center justify-between pb-4 border-b border-white/10 shrink-0 relative z-10">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-brand-400 via-violet-500 to-indigo-500 flex items-center justify-center shadow-lg shrink-0">
+                  <div className="w-10 h-10 rounded-xl bg-[var(--accent-primary)] flex items-center justify-center shadow-lg shrink-0">
                     <Radio className="w-5 h-5 text-white animate-pulse" />
                   </div>
                   <div>

@@ -806,7 +806,7 @@ Warm regards,
           <button
             type="button"
             onClick={openCreateModal}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-bold bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white shadow-md shadow-purple-600/30 transition-all cursor-pointer whitespace-nowrap"
+            className="flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-bold bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white shadow-md shadow-purple-600/30 transition-all cursor-pointer whitespace-nowrap"
           >
             <Plus className="w-4 h-4" />
             <span>Create Custom Template</span>
@@ -1271,7 +1271,7 @@ Warm regards,
                 <button
                   type="submit"
                   disabled={creatingTemplate}
-                  className="flex items-center gap-1.5 px-5 py-2 rounded-xl text-xs font-bold bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white shadow-md shadow-purple-600/30 transition cursor-pointer disabled:opacity-60"
+                  className="flex items-center gap-1.5 px-5 py-2 rounded-xl text-xs font-bold bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white shadow-md shadow-purple-600/30 transition cursor-pointer disabled:opacity-60"
                 >
                   {creatingTemplate ? (
                     <>
@@ -2074,7 +2074,7 @@ Warm regards,
                   type="button"
                   disabled={savingTemplate}
                   onClick={handleSaveTemplate}
-                  className="flex items-center gap-2 px-5 py-2 rounded-xl text-xs font-bold bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white shadow-lg shadow-purple-500/20 transition-all"
+                  className="flex items-center gap-2 px-5 py-2 rounded-xl text-xs font-bold bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white shadow-lg shadow-purple-500/20 transition-all"
                 >
                   <CheckCircle2 className="w-4 h-4" />
                   {savingTemplate ? 'Saving & Publishing...' : 'Save & Publish Template'}

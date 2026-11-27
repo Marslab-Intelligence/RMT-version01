@@ -289,7 +289,7 @@ export default function SmartImportWizard({ onClose, onDone, minimized: propMini
         className="smart-import-type fixed bottom-6 right-6 z-[120] max-w-sm rounded-2xl border-2 border-brand-500/70 bg-white/95 dark:bg-zinc-900/95 shadow-2xl backdrop-blur-xl p-3 flex items-center gap-3.5 group cursor-pointer hover:shadow-brand-500/25 hover:scale-[1.02] transition-all"
         onClick={() => setMinimized(false)}
       >
-        <div className="relative w-10 h-10 rounded-xl bg-gradient-to-br from-brand-500 to-fuchsia-600 text-white flex items-center justify-center shrink-0 shadow-md shadow-brand-500/30">
+        <div className="relative w-10 h-10 rounded-xl bg-[var(--accent-primary)] text-white flex items-center justify-center shrink-0 shadow-md shadow-brand-500/30">
           {step === 1 && !scanDone ? (
             <Loader2 className="w-5 h-5 animate-spin" />
           ) : (
@@ -346,7 +346,7 @@ export default function SmartImportWizard({ onClose, onDone, minimized: propMini
     <div className="smart-import-type fixed inset-0 z-[100] flex items-center justify-center p-2.5 sm:p-5 bg-black/60 dark:bg-[#080611]/80 backdrop-blur-md">
       <div className={`modal-glass w-full max-w-[1180px] rounded-2xl overflow-hidden flex flex-col ${step === 1 ? 'h-auto max-h-[94vh]' : 'h-[92vh] max-h-[860px]'}`}>
         <div className="modal-header-glass px-4 sm:px-6 py-3.5 flex items-center gap-3.5 flex-shrink-0">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-brand-500 to-fuchsia-500 text-white flex items-center justify-center shadow-lg shadow-brand-500/20"><Wand2 className="w-5 h-5" /></div>
+          <div className="w-10 h-10 rounded-xl bg-[var(--accent-primary)] text-white flex items-center justify-center shadow-lg shadow-brand-500/20"><Wand2 className="w-5 h-5" /></div>
           <div className="min-w-0">
             <h2 className="text-[15px] font-extrabold tracking-[-0.01em] text-slate-900 dark:text-white leading-tight">Smart Import</h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">Upload any renewal file — RMT finds the columns, fills the gaps and catches duplicates.</p>
@@ -384,7 +384,7 @@ export default function SmartImportWizard({ onClose, onDone, minimized: propMini
                 role="button"
                 tabIndex={0}
                 className={`cursor-pointer rounded-2xl border-2 border-dashed p-12 text-center transition-[border-color,background-color,box-shadow,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${dragOver ? 'border-brand-500 bg-brand-50 dark:bg-brand-500/10 scale-[1.01] shadow-lg' : 'border-slate-300 dark:border-white/15 hover:border-brand-400 hover:bg-brand-50/40 dark:hover:bg-white/5'}`}>
-                <motion.div animate={{ y: [0, -6, 0] }} transition={{ repeat: Infinity, duration: 2.2 }} className="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-br from-brand-500 to-fuchsia-500 text-white shadow-lg shadow-brand-500/20 flex items-center justify-center mb-4"><UploadCloud className="w-8 h-8" /></motion.div>
+                <motion.div animate={{ y: [0, -6, 0] }} transition={{ repeat: Infinity, duration: 2.2 }} className="w-16 h-16 mx-auto rounded-2xl bg-[var(--accent-primary)] text-white shadow-lg shadow-brand-500/20 flex items-center justify-center mb-4"><UploadCloud className="w-8 h-8" /></motion.div>
                 <p className="text-sm font-bold text-slate-800 dark:text-white">Drop your renewal file here, or click to browse</p>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5">Excel (.xlsx) · CSV · TSV · JSON · Word (.docx) · PDF (text) · HTML table · up to 30 MB / 50,000 rows</p>
                 <p className="text-[11px] text-slate-400 mt-3">Columns can be in any order and have any names — RMT works them out.</p>
@@ -393,7 +393,7 @@ export default function SmartImportWizard({ onClose, onDone, minimized: propMini
               <div className="grid sm:grid-cols-3 gap-3 text-xs">
                 {[[Sparkles, 'Understands your columns', 'Reads headings and the data itself, so “Mail ID”, “Expires On” or “Cust.” all land in the right place.'], [ListChecks, 'Tells you what is missing', 'Shows missing details in a popup and lets you fill them for all rows at once.'], [Copy, 'Catches duplicates', 'Compares against RMT and inside the file — even with spelling or date differences.']].map(([Icon, h, p]) => (
                   <div key={h} className="rounded-xl border border-slate-200 dark:border-white/10 p-3.5 bg-white/50 dark:bg-white/5 transition-colors hover:border-brand-300 dark:hover:border-brand-500/40">
-                    <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-brand-500 to-fuchsia-500 text-white flex items-center justify-center mb-2 shadow-sm shadow-brand-500/20"><Icon className="w-3.5 h-3.5" /></div>
+                    <div className="w-7 h-7 rounded-lg bg-[var(--accent-primary)] text-white flex items-center justify-center mb-2 shadow-sm shadow-brand-500/20"><Icon className="w-3.5 h-3.5" /></div>
                     <p className="font-bold text-slate-800 dark:text-slate-100">{h}</p><p className="text-slate-500 dark:text-slate-400 mt-0.5">{p}</p>
                   </div>
                 ))}
@@ -483,7 +483,7 @@ export default function SmartImportWizard({ onClose, onDone, minimized: propMini
 
               <div className="rounded-2xl border-2 border-brand-200/80 dark:border-brand-500/30 bg-gradient-to-br from-brand-500/10 via-brand-500/5 to-transparent dark:from-brand-950/40 dark:to-zinc-900/60 p-4 shadow-sm space-y-2">
                 <p className="text-xs font-black text-brand-800 dark:text-brand-300 flex items-center gap-2">
-                  <span className="p-1 rounded-md bg-gradient-to-br from-brand-500 to-fuchsia-500 text-white inline-flex shrink-0">
+                  <span className="p-1 rounded-md bg-[var(--accent-primary)] text-white inline-flex shrink-0">
                     <Sparkles className="w-3.5 h-3.5" />
                   </span>
                   What the AI Intelligence Layer Found
