@@ -755,7 +755,7 @@ router.get('/renewals-command', async (req, res) => {
         profit: parseFloat(item.profit || 0),
         product_name: item.product || item.product_name,
         vendor_name: item.vendor || item.vendor_name,
-        expiry_date: item.renewal_date ? new Date(item.renewal_date).toISOString().slice(0, 10) : 'N/A',
+        expiry_date: item.renewal_date ?? 'N/A',
         riskLevel,
       };
     });
@@ -763,7 +763,7 @@ router.get('/renewals-command', async (req, res) => {
     const highValueList = hRes.rows.map(item => ({
       ...item,
       renewal_cost: parseFloat(item.renewal_cost || 0),
-      expiry_date: item.expiry_date ? item.expiry_date.toISOString().slice(0, 10) : 'N/A',
+      expiry_date: item.expiry_date ?? 'N/A',
     }));
 
     const timelineData = {

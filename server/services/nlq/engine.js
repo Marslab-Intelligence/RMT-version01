@@ -2,25 +2,35 @@ import { canViewCostAndMargin } from '../../auth/permissions.js';
 // Natural-language analytics: understands a question, answers it from RMT's own data (never from a model's memory),
 // shows its evidence, respects what the asker may see, and suggests sensible follow-ups.
 import db from '../../db.js';
-import { buildScopeClause, isAdminLike } from '../../utils/scope.js';
+import { buildScopeClause } from '../../utils/scope.js';
 import { parseNaturalTimeRange } from '../../agent/timeParser.js';
 import { marginOf, pct, round } from '../renewalIntel/financeIntel.js';
-import { createDot, listUserDots, setDotStatus } from '../../agent/dotEngine.js';
-import { TOOLS } from '../../agent/tools/registry.js';
+import { createDot, listUserDots, setDotStatus, listPendingDotSteps, decideDotStep } from '../../agent/dotEngine.js';
+import { TOOLS, listToolsForRole, ToolScopeError, ToolInputError } from '../../agent/tools/registry.js';
 import { PORTFOLIO_BRIEFING_PATTERN, runPortfolioBriefing } from '../../agent/portfolioBriefing.js';
 import { getDepartmentMetrics, getVendorConcentrationMetrics } from '../intelligence/metricsEngine.js';
 import { generateCorporateForecast } from '../intelligence/forecastingEngine.js';
 import { askNemotron, logNemotronTrainingEpisode } from '../nemotronService.js';
+import { DAILY_DRILLDOWNS, remiVisualSchema } from './visuals.js';
+import { findRmtGuide } from './rmtGuide.js';
+import { planRemiReports, runRemiReportPlan } from './reportPlan.js';
 
 const inr = (n) => `₹${Math.round(Number(n) || 0).toLocaleString('en-IN')}`;
 const lakh = (n) => (n >= 1e7 ? `₹${(n / 1e7).toFixed(2)} crore` : n >= 1e5 ? `₹${(n / 1e5).toFixed(1)} lakh` : inr(n));
 const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9₹ ]+/g, ' ').replace(/\s+/g, ' ').trim();
 const OPEN = `r.renewal_confirmation NOT IN ('renewed','lost','cancelled','service_discontinued')`;
 const d10 = (v) => (v ? String(v).slice(0, 10) : '');
+const DAILY_REPORT_PATTERN = /^(?:remi[, ]+)?(?:please )?(?:(?:i (?:want|need)|(?:can|could) i (?:get|see|have|open)|(?:can|could) you (?:show|give) me|(?:show|give) me|show|get|run|open|pull(?: up)?|generate|build|create) )?(?:(?:a|the|my) )?(?:(?:(?:daily|today['’]?s?) (?:(?:rmt|renewals?) )?(?:report|snapshot|dash\s*b\s*oard|briefing|status))|(?:(?:rmt|renewals?) )?dash\s*b\s*oard|(?:(?:rmt|renewals?) )?(?:report|snapshot|dash\s*b\s*oard) for today)(?:[ ,]+please)?[.!?]*$/i;
+const TOOL_DISCOVERY_PATTERN = /^(?:remi[, ]+)?(?:please )?(?:what tools (?:can you use|do (?:you|i) have(?: access to)?)|(?:show|list)(?: me)?(?: the| my)? (?:available )?(?:remi )?tools)[.!?]*$/i;
+const OPEN_RENEWALS_PATTERN = /^show open renewals[.!?]*$/i;
+const visualAmount = (value) => ({ value, label: lakh(value) });
 
 // Each intent: patterns (any match scores), optional `needs` guard. Highest score wins; ties go to the first listed.
 export const INTENTS = [
+  { key: 'tool_discovery', pats: [TOOL_DISCOVERY_PATTERN], w: 4 },
   { key: 'portfolio_briefing', pats: [PORTFOLIO_BRIEFING_PATTERN], w: 4 },
+  { key: 'daily_report', pats: [DAILY_REPORT_PATTERN], w: 4 },
+  { key: 'open_renewals', pats: [OPEN_RENEWALS_PATTERN], w: 4 },
   // Smalltalk & casual — matched explicitly in the ask() guard above; kept here so scoreIntents
   // and INTENTS are the single source of truth for what the assistant can handle.
   { key: 'smalltalk', pats: [/\b(how are you|how are u|how r u|how r you)\b/i, /\bhow you (doing|are|been)\b/i, /\byou (good|ok|doing|fine)\b/i, /\bwhat'?s (up|new|going on)\b/i, /\bhow('?s| is) (it going|things? (going|been))\b/i, /\bhow('s| is) (your )?day\b/i], w: 5 },
@@ -108,43 +118,95 @@ async function findClient(question, ctx) {
   return best;
 }
 
-// A compact, real-numbers snapshot of the asker's renewal portfolio, handed to Nemotron as grounding
-// so it reasons over actual data instead of inventing figures. Built the same scope-safe way every
-// other query in this file is — a user only ever sees numbers for what they're allowed to see.
-export async function gatherGroundingSnapshot(user, tenant) {
-  try {
-    const sc = buildScopeClause(user, 1, 'r', tenant), S = sc.clause, P = sc.params;
-    const base = `FROM renewals r LEFT JOIN renewal_risk k ON k.renewal_id = r.id WHERE r.is_deleted = false${S}`;
-    const { rows: [stats] } = await db.query(`SELECT
+async function loadPortfolioSnapshot(user, tenant) {
+  const { clause, params } = buildScopeClause(user, 1, 'r', tenant);
+  const { rows: [stats] } = await db.query(`SELECT
+        to_char(CURRENT_DATE, 'DD/MM/YYYY') AS today,
+        COUNT(*) FILTER (WHERE ${OPEN} AND r.renewal_date = CURRENT_DATE)::int AS due_today_count,
+        COALESCE(SUM(r.value) FILTER (WHERE ${OPEN} AND r.renewal_date = CURRENT_DATE), 0)::float AS due_today_value,
         COUNT(*) FILTER (WHERE ${OPEN})::int AS open_count,
         COALESCE(SUM(r.value) FILTER (WHERE ${OPEN}), 0)::float AS open_value,
         COUNT(*) FILTER (WHERE ${OPEN} AND k.tier IN ('high','critical'))::int AS at_risk_count,
         COALESCE(SUM(r.value) FILTER (WHERE ${OPEN} AND k.tier IN ('high','critical')), 0)::float AS at_risk_value,
         COUNT(*) FILTER (WHERE ${OPEN} AND r.renewal_date BETWEEN CURRENT_DATE AND CURRENT_DATE + INTERVAL '30 days')::int AS due_30_count,
         COUNT(*) FILTER (WHERE ${OPEN} AND r.renewal_date < CURRENT_DATE)::int AS lapsed_count
-      ${base}`, P);
-    const payments = canViewCostAndMargin(user, tenant)
-      ? await TOOLS.summarize_unpaid_invoices.run({}, { user, tenant })
-      : null;
-    const { rows: [anom] } = await db.query(`SELECT COUNT(*)::int AS count FROM renewal_anomalies a JOIN renewals r ON r.id = a.renewal_id WHERE r.is_deleted = false${S} AND a.status IN ('open','needs_review')`, P);
-    let pendingCount = 0;
-    const tid = String(tenant?.id || user.tenantId || '');
-    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tid)) {
-      const { rows: [pending] } = await db.query(`SELECT COUNT(*)::int AS count FROM agent_dot_steps WHERE tenant_id = $1 AND status = 'pending'`, [tid]);
-      pendingCount = pending?.count || 0;
-    }
+      FROM renewals r LEFT JOIN renewal_risk k ON k.renewal_id = r.id WHERE r.is_deleted = false${clause}`, params);
+  const payments = canViewCostAndMargin(user, tenant)
+    ? await TOOLS.summarize_unpaid_invoices.run({}, { user, tenant })
+    : null;
+  const { rows: [anom] } = await db.query(`SELECT COUNT(*)::int AS count FROM renewal_anomalies a JOIN renewals r ON r.id = a.renewal_id WHERE r.is_deleted = false${clause} AND a.status IN ('open','needs_review')`, params);
+  let pendingCount = 0;
+  const tid = String(user.tenantId || '');
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tid)) {
+    const { rows: [pending] } = await db.query(`SELECT COUNT(*)::int AS count FROM agent_dot_steps WHERE tenant_id = $1 AND status = 'pending'`, [tid]);
+    pendingCount = pending?.count || 0;
+  }
+  return { stats, payments, anomalyCount: anom.count, pendingCount };
+}
+
+// Give Nemotron the same scoped totals as the daily report, plus the highest-value renewals due today.
+export async function gatherGroundingSnapshot(user, tenant) {
+  try {
+    const { stats, payments, anomalyCount, pendingCount } = await loadPortfolioSnapshot(user, tenant);
+    const { clause, params } = buildScopeClause(user, 1, 'r', tenant);
+    const { rows: dueToday } = await db.query(`SELECT r.client_name, r.service, r.value::float AS value
+      FROM renewals r WHERE r.is_deleted = false${clause} AND ${OPEN} AND r.renewal_date = CURRENT_DATE
+      ORDER BY r.value DESC NULLS LAST LIMIT 10`, params);
     return [
+      `Today's date: ${stats.today}.`,
+      `Due today: ${stats.due_today_count}, total value ${lakh(stats.due_today_value)}.`,
+      ...dueToday.map(r => `- Due today: ${r.client_name}, ${r.service}, ${lakh(r.value || 0)}.`),
       `Open renewals: ${stats.open_count}, total value ${lakh(stats.open_value)}.`,
       `At-risk (high/critical tier): ${stats.at_risk_count}, total value ${lakh(stats.at_risk_value)}.`,
       `Due in next 30 days: ${stats.due_30_count}.`,
       `Lapsed/expired: ${stats.lapsed_count}.`,
       ...(payments ? [`Unpaid invoices: ${payments.unpaid}, total outstanding ${lakh(Number(payments.outstanding))}.`] : []),
-      `Open anomalies needing review: ${anom.count}.`,
+      `Open anomalies needing review: ${anomalyCount}.`,
       `Agent-drafted items waiting for your approval right now: ${pendingCount}.`,
     ].join('\n');
   } catch (e) {
     console.error('[nlq] gatherGroundingSnapshot failed:', e.message);
     return '';
+  }
+}
+
+async function answerDailyReport(user, tenant, context) {
+  const intent = 'daily_report';
+  if (!user?.tenantId) return out(intent, 'Sign in to your workspace to view the daily renewal report.', { context });
+  try {
+    const { stats, payments, anomalyCount, pendingCount } = await loadPortfolioSnapshot(user, tenant);
+    const items = count => `${count} ${count === 1 ? 'item' : 'items'}`;
+    const answer = [
+      `Here’s your daily renewal snapshot for ${stats.today}:`,
+      '',
+      `**Due today**: ${items(stats.due_today_count)} (${lakh(stats.due_today_value)})`,
+      `**Open renewals**: ${items(stats.open_count)} (${lakh(stats.open_value)})`,
+      `**High or critical risk**: ${items(stats.at_risk_count)} (${lakh(stats.at_risk_value)})`,
+      `**Due in the next 30 days**: ${items(stats.due_30_count)}`,
+      `**Lapsed or expired**: ${items(stats.lapsed_count)}`,
+      ...(payments ? [`**Unpaid invoices**: ${items(payments.unpaid)} (${lakh(Number(payments.outstanding))} outstanding)`] : []),
+      `**Open anomalies**: ${items(anomalyCount)} needing review`,
+      `**Pending approvals**: ${items(pendingCount)}`,
+    ].join('\n');
+    const follow = ['Which renewals are at high risk?'];
+    if (payments) follow.push('Which invoices are unpaid?');
+    const total = (count, value) => ({ count, amount: visualAmount(value) });
+    const today = stats.due_today_count;
+    const risk = stats.at_risk_count;
+    const summary = `${today ? `${today} ${today === 1 ? 'renewal is' : 'renewals are'} due today.` : 'Nothing is due today.'} ${risk ? `${risk} ${risk === 1 ? 'renewal is' : 'renewals are'} at high or critical risk.` : 'No open renewals are at high or critical risk.'}`;
+    return out(intent, answer, { context, follow, confidence: 1, visual: {
+      version: 1, kind: 'daily_dashboard', date: stats.today, summary,
+      metrics: {
+        open: total(stats.open_count, stats.open_value),
+        risk: total(risk, stats.at_risk_value),
+        today: total(today, stats.due_today_value),
+        ...(payments ? { unpaid: total(payments.unpaid, Number(payments.outstanding)) } : {}),
+        upcoming: stats.due_30_count, lapsed: stats.lapsed_count, anomalies: anomalyCount, approvals: pendingCount,
+      },
+    } });
+  } catch (error) {
+    console.error('[nlq daily report] Could not load snapshot:', error.message);
+    return out(intent, 'I couldn’t load the daily renewal report right now. Please try again in a moment.', { context });
   }
 }
 
@@ -216,8 +278,10 @@ function generateThinkingSteps(intent, q, client, rowsCount = null) {
   return { steps, durationMs: Math.max(14, Date.now() - t0) };
 }
 
-function out(intent, answer, { table = null, evidence = [], follow, context = {}, confidence = 0.8, thinking = null, actionCard = null, extra = {} } = {}) {
-  return { handled: true, intent, answer, table, evidence, followUps: follow ?? FOLLOW[intent] ?? [], context, confidence, thinking, actionCard, ...extra };
+function out(intent, answer, { table = null, evidence = [], follow, context = {}, confidence = 0.8, thinking = null, actionCard = null, visual, extra = {} } = {}) {
+  const parsed = visual && remiVisualSchema.safeParse(visual);
+  if (parsed && !parsed.success) console.warn('[nlq] Invalid visual response', { intent });
+  return { handled: true, intent, answer, table, evidence, followUps: follow ?? FOLLOW[intent] ?? [], context, confidence, thinking, actionCard, ...extra, ...(parsed?.success ? { visual: parsed.data } : {}) };
 }
 
 export async function recordLearningMemory(tenantId, userId, query, intent, answerPreview) {
@@ -290,21 +354,67 @@ export async function getAssistantLearningStats(tenantId) {
   }
 }
 
-export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
-  const q = String(question || '').trim().slice(0, 500);
+const lastReplyByUser = new Map();
 
+function pickNonRepeating(user, category, options) {
+  const key = `${user?.id || 'anon'}:${category}`;
+  const prev = lastReplyByUser.get(key);
+  let idx = Math.floor(Math.random() * options.length);
+  if (options.length > 1 && idx === prev) {
+    idx = (idx + 1 + Math.floor(Math.random() * (options.length - 1))) % options.length;
+  }
+  lastReplyByUser.set(key, idx);
+  if (lastReplyByUser.size > 500) {
+    const firstKey = lastReplyByUser.keys().next().value;
+    lastReplyByUser.delete(firstKey);
+  }
+  return options[idx];
+}
+
+export async function askForReport(question, user, tenant, ctx = {}, now = new Date(), allowSingle = false) {
+  if (!user?.tenantId) return null;
+  const plan = planRemiReports(question, { allowSingle });
+  if (!plan) return null;
+  const { answer, table, evidence } = await runRemiReportPlan(plan, step => ask(step.query, user, tenant, {}, now, step.intent));
+  return out('report_plan', answer, { table, evidence, context: ctx });
+}
+
+export async function ask(question, user, tenant, ctx = {}, now = new Date(), reportIntent = null) {
+  const q = String(question || '').trim().slice(0, 1000);
   // Friendly check-ins: greetings, smalltalk, casual chit-chat — no DB or model needed.
   const greetings = /^(hey+|hi+|hello+|good\s*(morning|afternoon|evening)|howdy|sup|greetings)(\s+remi|\s+rmt|\s+there)?[\s!.]*$/i;
   const smalltalk = /\b(how are (you|u)|what'?s (up|new|going on)|how('?s| is) (it going|things? (going|been)|your day))\b/i;
   const thanks = /^(thx|thanks?|thank (you|you very much)|ty|appreciate it|much appreciated)\s*$/i;
+  const acknowledgment = /^(yes|yeah|yep|yup|ok|okay|k|sure|alright|got it|cool|nice|great|fine|no|nope|nah)[\s!.]*$/i;
   const outOfScope = /^(tell me a joke|what('?s| is) the (weather|time|date)|who are you|what can you do.*generally|can you (code|program|help me with).*python|openai|chatgpt|claude|deepseek)\b/i;
   const firstName = (user?.name || user?.fullName || '').split(' ')[0] || 'there';
 
+  if (TOOL_DISCOVERY_PATTERN.test(q)) {
+    const tools = listToolsForRole(user, tenant);
+    return out('tool_discovery', tools.length
+      ? 'Here are the tools available to your account.'
+      : 'I couldn’t find any tools available to your account.', {
+      table: tools.length ? {
+        columns: ['Tool', 'What it does', 'Approval'],
+        rows: tools.map(({ name, description, approval }) => [
+          name.replaceAll('_', ' '), description,
+          { none: 'None', required: 'Required', administrator: 'Administrator' }[approval],
+        ]),
+      } : null,
+      context: ctx,
+    });
+  }
   if (greetings.test(q)) {
     return {
       handled: true,
       intent: 'greeting',
-      answer: `Hi ${firstName}! How can I help?`,
+      answer: pickNonRepeating(user, 'greeting', [
+        `Hi ${firstName}! What would you like to check in RMT today?`,
+        `Hey ${firstName}! Ask me about renewals due soon, high-risk accounts, or quotes.`,
+        `Hello ${firstName}! Ready whenever you are — what are we looking into?`,
+        `Hey there, ${firstName}! Want a quick look at upcoming renewals or risk alerts?`,
+        `Hi ${firstName}! Need a portfolio briefing, due dates, or client details?`,
+      ]),
       followUps: [],
       confidence: 1.0,
       context: ctx,
@@ -312,15 +422,15 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
     };
   }
   if (smalltalk.test(q)) {
-    const responses = [
-      "Doing well, thanks!",
-      "All good! What's on your mind?",
-      "I'm good! How can I help?",
-    ];
     return {
       handled: true,
       intent: 'smalltalk',
-      answer: responses[Math.floor(Math.random() * responses.length)],
+      answer: pickNonRepeating(user, 'smalltalk', [
+        'Doing well, thanks! What can I look up for you?',
+        'All good here! Anything in your renewal pipeline you want to check?',
+        "Great, thanks for asking! What's on your mind?",
+        'Running smoothly! Want to check overdue actions or upcoming renewals?',
+      ]),
       followUps: [],
       confidence: 1.0,
       context: ctx,
@@ -331,11 +441,32 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
     return {
       handled: true,
       intent: 'thanks',
-      answer: "You're welcome!",
+      answer: pickNonRepeating(user, 'thanks', [
+        "You're welcome!",
+        'Anytime! Let me know if you need anything else.',
+        'Happy to help!',
+        'Glad that helped — just ask if anything else comes up.',
+      ]),
       followUps: [],
       confidence: 1.0,
       context: ctx,
       thinking: { steps: ['Recognized user gratitude', 'Acknowledged thanks'], durationMs: 20 }
+    };
+  }
+  if (acknowledgment.test(q)) {
+    return {
+      handled: true,
+      intent: 'acknowledgment',
+      answer: pickNonRepeating(user, 'acknowledgment', [
+        'Got it! What would you like me to pull up next?',
+        'Sure thing — ask me about a client, renewal risk, or upcoming due dates.',
+        "Sounds good! Tell me which renewal, client, or metric you'd like to check.",
+        'Okay! You can ask things like "What is due in the next 30 days?" or "Which renewals are at high risk?"',
+      ]),
+      followUps: [],
+      confidence: 1.0,
+      context: ctx,
+      thinking: { steps: ['Recognized short acknowledgment', 'Prompted for next request'], durationMs: 20 }
     };
   }
   if (outOfScope.test(q)) {
@@ -349,18 +480,48 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
       thinking: { steps: ['Recognized out-of-scope request', 'Declined warmly with scope reminder and redirection'], durationMs: 20 }
     };
   }
-  if (q.length < 3) return { handled: false, answer: 'What can I help you with in RMT?', followUps: [], intent: 'none' };
+  if (q.length < 3) {
+    return {
+      handled: false,
+      answer: pickNonRepeating(user, 'short_query', [
+        "Could you share a bit more detail on what you'd like to check in RMT?",
+        'Try typing a client name, contract ID, or a question like "What is due this month?"',
+        'I need a little more to go on — what renewal or metric are you looking for?',
+      ]),
+      followUps: [],
+      intent: 'none',
+    };
+  }
+
+  if (DAILY_REPORT_PATTERN.test(q.replace(/\s+/g, ' '))) return answerDailyReport(user, tenant, ctx);
 
   if (PORTFOLIO_BRIEFING_PATTERN.test(q)) {
     const { answer, table } = await runPortfolioBriefing(user, tenant);
     return out('portfolio_briefing', answer, { table, context: ctx, confidence: 1 });
   }
 
+  if (!reportIntent) {
+    const report = await askForReport(q, user, tenant, ctx, now);
+    if (report) return report;
+  }
+
+  const guideAnswer = findRmtGuide(q);
+  if (guideAnswer) return out('rmt_guide', guideAnswer, { context: ctx, confidence: 1 });
+
+  if (OPEN_RENEWALS_PATTERN.test(q) && !user?.tenantId) {
+    return out('open_renewals', 'Sign in to your workspace to view open renewals.', { context: ctx });
+  }
+
   const sc = buildScopeClause(user, 1, 'r', tenant), S = sc.clause, P = sc.params;
   const canSeeCost = canViewCostAndMargin(user, tenant);
+  if (reportIntent && ['department_performance', 'vendor_risk', 'forecast_outlook'].includes(reportIntent)
+      && !['super_admin', 'ceo'].includes(user.role)) {
+    return out(reportIntent, 'This workspace-wide report requires a workspace admin or CEO account.', { context: ctx });
+  }
   const ranked = scoreIntents(q);
-  const client = await findClient(q, ctx);
-  let intent = ranked[0]?.key;
+  const portfolioDrilldown = Object.values(DAILY_DRILLDOWNS).some(prompt => norm(prompt) === norm(q));
+  const client = reportIntent || portfolioDrilldown ? null : await findClient(q, ctx);
+  let intent = reportIntent || ranked[0]?.key;
   // a bare client mention ("Acme") or client + vague verb → summary
   if (!intent && client) intent = 'client_summary';
   if (intent === 'count_value' && ranked.length > 1) intent = ranked[1].key;
@@ -370,7 +531,19 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
   if (!intent) {
     const nemo = await tryNemotronFallback(q, user, tenant, ctx);
     if (nemo) return nemo;
-    return { handled: false, intent: 'none', answer: 'Could you rephrase that?', followUps: [], confidence: 0, context: ctx };
+    return {
+      handled: false,
+      intent: 'none',
+      answer: pickNonRepeating(user, 'fallback', [
+        "I didn't quite catch that — try asking about renewal risk, due dates, client summaries, or quotes.",
+        "I'm not sure what you're looking for yet. You can ask about upcoming renewals, lapsed contracts, or a specific client.",
+        'Could you give me a bit more context? For example, ask about high-risk renewals, overdue actions, or margin.',
+        "Hmm, I couldn't match that to a renewal query. Try naming a client or asking what's due soon.",
+      ]),
+      followUps: [],
+      confidence: 0,
+      context: ctx,
+    };
   }
   const tr = parseNaturalTimeRange(q, { now });
   const tier = (q.toLowerCase().match(/\b(critical|high|medium|low)\b/) || [])[1];
@@ -387,6 +560,36 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
   try {
     let result;
     switch (intent) {
+      case 'risk_unpaid_overlap': {
+        if (!canSeeCost) {
+          result = out(intent, 'Invoice and payment figures are restricted for your role.', { context: nextCtx });
+          break;
+        }
+        const { rows } = await db.query(`
+          SELECT r.id, r.unique_id, r.client_name, r.service, r.invoice_number, k.tier,
+            (r.invoice_value - COALESCE(r.payment_amount, 0)) AS outstanding,
+            COUNT(*) OVER ()::int AS match_count,
+            SUM(r.invoice_value - COALESCE(r.payment_amount, 0)) OVER () AS total_outstanding
+          ${base} AND ${OPEN} AND k.tier IN ('high','critical')
+            AND r.invoice_status = 'Sent' AND COALESCE(r.payment_status, 'No') <> 'Yes'
+            AND COALESCE(r.payment_amount, 0) < r.invoice_value
+          ORDER BY outstanding DESC, r.id LIMIT 15
+        `, P);
+        if (!rows.length) {
+          result = out(intent, 'No open high- or critical-risk renewals have an unpaid sent invoice in your scope.', { context: nextCtx });
+          break;
+        }
+        const { match_count: count, total_outstanding: total } = rows[0];
+        result = out(intent, `${count} open high- or critical-risk renewal${count === 1 ? ' has' : 's have'} an unpaid sent invoice, with ${lakh(total)} outstanding.${count > rows.length ? ' Showing the 15 largest balances.' : ''}`, {
+          table: {
+            columns: ['Client', 'Service', 'Invoice', 'Risk', 'Outstanding'],
+            rows: rows.map(row => [row.client_name, row.service, row.invoice_number || '—', row.tier, inr(row.outstanding)]),
+          },
+          evidence: rows.map(row => ({ id: row.id, label: `${row.client_name} (${row.unique_id})` })),
+          context: nextCtx,
+        });
+        break;
+      }
       case 'action_delete_renewal': {
         if (client?.inTrash) {
           result = out('action_delete_renewal', `Contract **${client.unique_id}** (${client.name}) is already in Trash. Would you like me to restore it back to your active renewals?`, {
@@ -863,10 +1066,23 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
         break;
       }
 
+      case 'open_renewals': {
+        const { rows } = await db.query(`SELECT r.id, r.unique_id, r.client_name, r.service, r.renewal_date, r.value,
+          COUNT(*) OVER ()::int AS total ${base} AND ${OPEN} ORDER BY r.renewal_date, r.id LIMIT 25`, P);
+        const total = rows[0]?.total ?? 0;
+        result = out(intent, total ? `Showing ${rows.length} of ${total} open renewals, sorted by due date.` : 'There are no open renewals.', {
+          context: nextCtx,
+          table: { columns: ['Client', 'Service', 'Due', 'Value'], rows: rows.map(r => [r.client_name, r.service, d10(r.renewal_date), inr(r.value)]) },
+          evidence: rows.map(r => ({ label: `${r.client_name} (${r.unique_id})`, id: r.id })),
+        });
+        break;
+      }
+
       case 'exposure': {
         const { rows: [e] } = await db.query(`SELECT COALESCE(SUM(r.value) FILTER (WHERE ${OPEN}),0)::float AS open, COALESCE(SUM(r.value) FILTER (WHERE ${OPEN} AND k.tier IN ('high','critical')),0)::float AS at_risk, COUNT(*) FILTER (WHERE ${OPEN} AND k.tier IN ('high','critical'))::int AS n, COALESCE(SUM(r.value) FILTER (WHERE ${OPEN} AND r.renewal_date < CURRENT_DATE),0)::float AS lapsed ${base}${client ? ` AND r.client_id = $${P.length + 1}` : ''}`, cParams);
         result = out('exposure', `${lakh(e.at_risk)} is at high or critical risk (${e.n} renewals) out of ${lakh(e.open)} open${e.open > 0 ? ` — ${Math.round(e.at_risk / e.open * 100)}%` : ''}. ${lakh(e.lapsed)} has already lapsed.`, { 
           table: { columns: ['Measure', 'Value'], rows: [['Open value', inr(e.open)], ['High / critical risk', inr(e.at_risk)], ['Already lapsed', inr(e.lapsed)]] }, 
+          visual: { version: 1, kind: 'metric', label: 'High or critical risk', amount: visualAmount(e.at_risk), count: e.n },
           context: nextCtx, 
           confidence: 0.9,
           thinking: generateThinkingSteps('exposure', q, client, e.n)
@@ -876,15 +1092,22 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
 
       case 'due_list': {
         const range = days ? { startDate: now.toISOString().slice(0, 10), endDate: new Date(now.getTime() + days * 864e5).toISOString().slice(0, 10), label: `the next ${days} days` } : tr || { startDate: now.toISOString().slice(0, 10), endDate: new Date(now.getTime() + 30 * 864e5).toISOString().slice(0, 10), label: 'the next 30 days' };
-        const { rows } = await db.query(`SELECT r.id, r.unique_id, r.client_name, r.service, r.renewal_date, r.value, k.score, k.tier ${base} AND ${OPEN} AND r.renewal_date BETWEEN $${cParams.length + 1} AND $${cParams.length + 2} ${client ? `AND r.client_id = $${P.length + 1}` : ''} ORDER BY r.renewal_date LIMIT 25`, [...cParams, range.startDate, range.endDate]);
+        const today = range.label === 'today';
+        const upcoming = norm(q) === norm(DAILY_DRILLDOWNS.upcoming);
+        const dates = today ? 'r.renewal_date = CURRENT_DATE' : upcoming
+          ? "r.renewal_date BETWEEN CURRENT_DATE AND CURRENT_DATE + INTERVAL '30 days'"
+          : `r.renewal_date BETWEEN $${cParams.length + 1} AND $${cParams.length + 2}`;
+        const params = today || upcoming ? cParams : [...cParams, range.startDate, range.endDate];
+        const period = today ? 'today' : `in ${range.label}`;
+        const { rows } = await db.query(`SELECT r.id, r.unique_id, r.client_name, r.service, r.renewal_date, r.value, k.score, k.tier ${base} AND ${OPEN} AND ${dates} ${client ? `AND r.client_id = $${P.length + 1}` : ''} ORDER BY r.renewal_date LIMIT 25`, params);
         const total = rows.reduce((a, r) => a + Number(r.value), 0);
         if (!rows.length) {
-          result = out('due_list', `Nothing is due in ${range.label}.`, { 
+          result = out('due_list', `Nothing is due ${period}.`, {
             context: nextCtx,
             thinking: generateThinkingSteps('due_list', q, client, 0)
           });
         } else {
-          result = out('due_list', `${rows.length} renewal${rows.length === 1 ? ' is' : 's are'} due in ${range.label}, worth ${lakh(total)}${rows.filter(r => ['high', 'critical'].includes(r.tier)).length ? `; ${rows.filter(r => ['high', 'critical'].includes(r.tier)).length} of them at high risk` : ''}.`, { 
+          result = out('due_list', `${rows.length} renewal${rows.length === 1 ? ' is' : 's are'} due ${period}, worth ${lakh(total)}${rows.filter(r => ['high', 'critical'].includes(r.tier)).length ? `; ${rows.filter(r => ['high', 'critical'].includes(r.tier)).length} of them at high risk` : ''}.`, {
             table: { columns: ['Client', 'Service', 'Due', 'Value', 'Risk'], rows: rows.map(r => [r.client_name, r.service, d10(r.renewal_date), inr(r.value), r.tier ? `${r.tier} · ${r.score}` : '—']) }, 
             evidence: rows.map(r => ({ label: `${r.client_name} (${r.unique_id})`, id: r.id })), 
             context: nextCtx,
@@ -1121,7 +1344,7 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
       }
 
       case 'pending_approvals': {
-        const { rows } = await db.query(`SELECT * FROM agent_dot_steps WHERE tenant_id = $1 AND status = 'pending' ORDER BY requested_at DESC LIMIT 20`, [user.tenantId]);
+        const rows = await listPendingDotSteps({ user, tenant });
         if (!rows.length) {
           result = out('pending_approvals', 'Nothing is waiting on your approval right now.', { context: nextCtx });
         } else {
@@ -1137,26 +1360,18 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
 
       case 'approve_step':
       case 'reject_step': {
-        const id = parseInt((q.match(/\bstep\s*#?(\d+)\b/i) || [])[1], 10);
-        if (!Number.isFinite(id)) { result = out(intent, `Tell me which step to ${intent === 'approve_step' ? 'approve' : 'reject'} by its number, e.g. "${intent === 'approve_step' ? 'approve' : 'reject'} step 12" — see "What needs my approval?" for the list.`, { context: nextCtx }); break; }
-        const { rows: [step] } = await db.query('SELECT * FROM agent_dot_steps WHERE id = $1 AND tenant_id = $2', [id, user.tenantId]);
-        if (!step) { result = out(intent, `No pending step with id ${id}.`, { context: nextCtx }); break; }
-        if (step.status !== 'pending') { result = out(intent, `Step ${id} was already ${step.status}.`, { context: nextCtx }); break; }
-        if (intent === 'reject_step') {
-          await db.query(`UPDATE agent_dot_steps SET status = 'rejected', decided_by = $2, decided_at = NOW() WHERE id = $1`, [step.id, user.id]);
-          result = out(intent, `Rejected step ${id}.`, { context: nextCtx });
-          break;
+        const id = q.match(/\bstep\s*#?([1-9]\d{0,17})\b/i)?.[1];
+        if (!id) { result = out(intent, `Tell me which step to ${intent === 'approve_step' ? 'approve' : 'reject'} by its number, e.g. "${intent === 'approve_step' ? 'approve' : 'reject'} step 12" — see "What needs my approval?" for the list.`, { context: nextCtx }); break; }
+        const approving = intent === 'approve_step';
+        try {
+          const decided = await decideDotStep(id, approving ? 'approve' : 'reject', { user, tenant });
+          result = approving
+            ? out(intent, decided.tool === 'draft_client_email' ? 'I saved the approved email draft.' : `Approved. ${decided.tool} ran successfully.`, { context: nextCtx, extra: { result: decided.result } })
+            : out(intent, `Rejected step ${id}.`, { context: nextCtx });
+        } catch (error) {
+          if (!(error instanceof ToolScopeError || error instanceof ToolInputError || [404, 409].includes(error.status))) throw error;
+          result = out(intent, error.message, { context: nextCtx });
         }
-        const tool = TOOLS[step.tool];
-        if (!tool) { result = out(intent, 'That tool no longer exists.', { context: nextCtx }); break; }
-        if (tool.risk === 'external_send' && !isAdminLike(user.role)) { result = out(intent, 'Only an admin can approve sending something to a client.', { context: nextCtx }); break; }
-        const toolResult = (step.tool === 'draft_client_email' && step.result?.preview && step.result?.draft) ? { ...step.result, preview: undefined } : await tool.run(step.args, { user, tenant, db });
-        await db.query(`UPDATE agent_dot_steps SET status = 'done', result = $2, decided_by = $3, decided_at = NOW() WHERE id = $1`, [step.id, JSON.stringify(toolResult), user.id]);
-        if (toolResult?.entityTable && toolResult.ok) {
-          await db.query(`INSERT INTO agent_write_log (tenant_id, dot_id, step_id, user_id, tool, entity_table, entity_id, before_data, after_data) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-            [user.tenantId, step.dot_id, step.id, user.id, step.tool, toolResult.entityTable, String(toolResult.entityId), JSON.stringify(toolResult.before), JSON.stringify(toolResult.after)]);
-        }
-        result = out(intent, `Approved. ${step.tool} ran successfully.`, { context: nextCtx, extra: { result: toolResult } });
         break;
       }
 
@@ -1224,7 +1439,7 @@ export async function ask(question, user, tenant, ctx = {}, now = new Date()) {
     }
 
     // Persist to self-learning system asynchronously
-    if (result && result.intent && result.intent !== 'none') {
+    if (!reportIntent && result && result.intent && result.intent !== 'none') {
       recordLearningMemory(tenant?.id || user.tenantId, user.id, q, result.intent, result.answer).catch(() => {});
     }
 

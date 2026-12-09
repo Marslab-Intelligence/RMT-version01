@@ -1,9 +1,10 @@
 import { Router } from 'express';
 import db from '../db.js';
 import { authenticateToken, requireRole } from '../middleware/auth.js';
-import { ask, INTENTS, submitAssistantFeedback, getAssistantLearningStats, getProactiveRenewalAlerts, gatherGroundingSnapshot } from '../services/nlq/engine.js';
+import { ask, askForReport, INTENTS, submitAssistantFeedback, getAssistantLearningStats, getProactiveRenewalAlerts, gatherGroundingSnapshot } from '../services/nlq/engine.js';
 import { autoBuildQuotation } from '../services/autoQuoteBuilder.js';
 import { generateBriefing, AGENT_NAME, checkNemotronHealth } from '../services/nemotronService.js';
+import { listToolsForRole } from '../agent/tools/registry.js';
 import { listUserDots, setDotStatus } from '../agent/dotEngine.js';
 
 const router = Router();
@@ -12,9 +13,12 @@ const router = Router();
 router.post('/ask', authenticateToken, requireRole('super_admin', 'dept_admin', 'user', 'ceo'), async (req, res) => {
   try {
     const question = String(req.body?.question || '');
-    if (question.length > 500) return res.status(400).json({ error: 'Please keep the question under 500 characters.' });
+    if (question.length > 1000) return res.status(400).json({ error: 'Please keep the question to 1,000 characters or fewer.' });
     const ctx = req.body?.context && typeof req.body.context === 'object' ? { client: req.body.context.client && Number.isInteger(req.body.context.client.id) ? { id: req.body.context.client.id, name: String(req.body.context.client.name || '').slice(0, 120) } : undefined } : {};
-    const r = await ask(question, req.user, req.tenant, ctx);
+    const r = req.body?.reportOnly === true
+      ? (await askForReport(question, req.user, req.tenant, ctx, new Date(), true)
+        || { intent: 'report_clarification', answer: 'What report should I export? Try renewals due this week, unpaid invoices or high-risk renewals.', context: ctx })
+      : await ask(question, req.user, req.tenant, ctx);
     await db.query(`INSERT INTO activity_logs (user_id, action, entity_type, entity_id, details, tenant_id) VALUES ($1,'nl_query','assistant',$2,$3,$4)`, [req.user.id, r.intent || 'none', `Asked: “${question.slice(0, 160)}” → ${r.intent || 'no match'}`, req.user.tenantId]).catch(() => {});
     const { thinking: _thinking, ...reply } = r;
     res.json(reply);
@@ -43,7 +47,7 @@ router.get('/learning', authenticateToken, async (req, res) => {
   }
 });
 
-router.get('/capabilities', authenticateToken, (req, res) => res.json({ intents: INTENTS.map(i => i.key) }));
+router.get('/capabilities', authenticateToken, (req, res) => res.json({ intents: INTENTS.map(i => i.key), tools: listToolsForRole(req.user, req.tenant) }));
 
 router.get('/tasks', authenticateToken, requireRole('super_admin', 'dept_admin', 'user', 'ceo'), async (req, res) => {
   if (!req.user.tenantId) return res.status(403).json({ error: 'Tenant access is required.' });

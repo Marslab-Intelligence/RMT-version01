@@ -28,3 +28,16 @@ QA_EVIDENCE_DIR=qa-audit/evidence node test/qa-runtime-smoke.mjs http://127.0.0.
 ```
 
 [Smoke script](../test/qa-runtime-smoke.mjs) · [Verification at the current baseline](evidence/logs/runtime-regression.log)
+
+For the authenticated browser regressions, use a freshly provisioned disposable runtime with live demo fixtures. The CSV check takes the exact name of a synthetic renewal seeded in the demo tenant, such as `QA # CSV & Browser`.
+
+```bash
+QA_DEMO_KEYBOARD=1 QA_DEMO_WORKFLOWS=1 QA_REPORT_CSV_CLIENT='QA # CSV & Browser' \
+  node test/qa-runtime-smoke.mjs http://127.0.0.1:55846
+```
+
+The dated evidence records the current worktree. The earlier audit's output remains in place. [Current regression output](evidence/api-results/2026-12-02-regression.txt)
+
+Set `QA_SIGNUP_WORKFLOW=1` on a disposable runtime to include public signup. This adds a synthetic account to its fixture database. The existing M3 suite now covers Master session restoration after real TOTP enrollment, IP fencing, expiry and revocation.
+
+Set `QA_REMI_EXPORT=1` alongside `QA_DEMO_WORKFLOWS=1` to verify a live snapshot download, workbook values, a PDF follow-up after reloading the chat, and conversion back to Excel. The browser reads from the disposable demo tenant. The existing `remiWorkspace.test.js` suite also opens generated files and checks legacy Markdown tables, exact numeric values and CSV formula protection.

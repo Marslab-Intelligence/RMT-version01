@@ -1,0 +1,5 @@
+Invoice
+Vendor, customer, contact, project and invoice references: [REDACTED]
+Service: engineering design and testing
+The invoice contains separate construction estimates, fees already earned, prior billing deductions and a current amount due.
+An approving agent signed the invoice. A matching settlement receipt does not appear in this excerpt.

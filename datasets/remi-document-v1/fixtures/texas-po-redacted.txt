@@ -1,0 +1,7 @@
+Purchase order
+Vendor and billing parties: [REDACTED]
+Reference, account, signature and contact details: [REDACTED]
+Coverage line: software subscription renewal and maintenance support
+Quantity: 15 seats
+A maintenance coverage interval and extended line amount appear on the order.
+The order includes a requirement to reference the purchase order in later invoices.

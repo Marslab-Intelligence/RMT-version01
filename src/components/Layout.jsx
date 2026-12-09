@@ -99,6 +99,13 @@ export default function Layout({ children }) {
   const [expiryReasons, setExpiryReasons] = useState({});
   const [submittingExpiry, setSubmittingExpiry] = useState({});
   const remindLaterUntilRef = useRef(null);
+  const onRemiPage = /^\/ask(?:\/|$)/.test(location.pathname);
+  const onRemiPageRef = useRef(onRemiPage);
+  onRemiPageRef.current = onRemiPage;
+
+  useEffect(() => {
+    if (onRemiPage) setIsWidgetOpen(false);
+  }, [onRemiPage]);
 
   const [automationStatus, setAutomationStatus] = useState('start');
   const [isAutomationModalOpen, setIsAutomationModalOpen] = useState(false);
@@ -164,7 +171,7 @@ export default function Layout({ children }) {
         setExpiredNoReason(data);
         if (data.length === 0) {
           setIsWidgetOpen(false);
-        } else if (data.length > 0) {
+        } else if (!onRemiPageRef.current) {
           // Auto-open only if not snoozed
           const snoozedUntil = remindLaterUntilRef.current;
           if (!snoozedUntil || Date.now() >= snoozedUntil) {
@@ -188,7 +195,7 @@ export default function Layout({ children }) {
     const delay = remindLaterUntilRef.current - Date.now();
     if (delay <= 0) return;
     const t = setTimeout(() => {
-      if (expiredNoReason.length > 0) setIsWidgetOpen(true);
+      if (expiredNoReason.length > 0 && !onRemiPageRef.current) setIsWidgetOpen(true);
     }, delay);
     return () => clearTimeout(t);
   }, [remindLaterUntilRef.current]);
@@ -199,7 +206,7 @@ export default function Layout({ children }) {
     toast('⏰ We\'ll remind you in 1 hour.', { duration: 3000 });
     // schedule re-open
     setTimeout(() => {
-      if (expiredNoReason.length > 0) setIsWidgetOpen(true);
+      if (expiredNoReason.length > 0 && !onRemiPageRef.current) setIsWidgetOpen(true);
     }, 60 * 60 * 1000);
   };
 
@@ -607,8 +614,8 @@ export default function Layout({ children }) {
       <div className="flex h-dvh relative overflow-hidden selection:bg-brand-500/30">
         {/* Dynamic Version Update Notification Banner */}
         <VersionNotifier />
-        {/* Floating AI Agent Assistant (Hidden for standard 'user' / sales role) */}
-        {user?.role && user.role !== 'user' && user.role !== 'sales' && (
+        {/* Floating AI Agent Assistant (Hidden for standard 'user' / sales role and on the Remi full page) */}
+        {user?.role && user.role !== 'user' && user.role !== 'sales' && !location.pathname.startsWith('/ask') && (
           <ErrorBoundary resetKey={location.pathname} fallback={<PageLoadError />}>
             <AgentDrawer />
           </ErrorBoundary>

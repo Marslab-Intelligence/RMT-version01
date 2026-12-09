@@ -2,7 +2,6 @@ import React, { memo } from 'react';
 import { MailCheck, MailX, Edit, Trash2, CheckCircle, FileText } from 'lucide-react';
 import { formatCurrency, formatDate, getDaysLeftColor } from '../utils/formatters';
 import GlassSelect from './GlassSelect';
-import StatusBadge from './common/StatusBadge';
 
 const PLAN_LABELS = {
   monthly_plan: 'Monthly',
@@ -16,21 +15,50 @@ function getRenewalConfirmationBadge(status) {
   switch (status) {
     case 'reminder_sent':
     case 'awaiting_with_vendor':
-      return { label: 'Reminder Sent', color: 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-900/20 dark:text-sky-400 dark:border-sky-800' };
+      return {
+        label: 'Reminder Sent',
+        color: 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-900/20 dark:text-sky-400 dark:border-sky-800',
+        selectColor: '!bg-sky-50 !text-sky-700 !border-sky-200 dark:!bg-sky-900/30 dark:!text-sky-300 dark:!border-sky-700',
+      };
     case 'quote_sent':
     case 'quotation_confirmation':
-      return { label: 'Quote Sent', color: 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-900/20 dark:text-indigo-400 dark:border-indigo-800' };
+      return {
+        label: 'Quote Sent',
+        color: 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-900/20 dark:text-indigo-400 dark:border-indigo-800',
+        selectColor: '!bg-indigo-50 !text-indigo-700 !border-indigo-200 dark:!bg-indigo-900/30 dark:!text-indigo-300 dark:!border-indigo-700',
+      };
     case 'awaiting_client_approval':
-      return { label: 'Awaiting Client Approval', color: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-900/20 dark:text-amber-400 dark:border-amber-800' };
+      return {
+        label: 'Awaiting Client Approval',
+        color: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-900/20 dark:text-amber-400 dark:border-amber-800',
+        selectColor: '!bg-amber-50 !text-amber-700 !border-amber-200 dark:!bg-amber-900/30 dark:!text-amber-300 dark:!border-amber-700',
+      };
+    case 'payment_pending':
+      return {
+        label: 'Payment Pending',
+        color: 'bg-orange-50 text-orange-700 border-orange-200 dark:bg-orange-900/20 dark:text-orange-400 dark:border-orange-800',
+        selectColor: '!bg-orange-50 !text-orange-700 !border-orange-200 dark:!bg-orange-900/30 dark:!text-orange-300 dark:!border-orange-700',
+      };
     case 'renewed':
-      return { label: 'Renewed', color: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-900/20 dark:text-emerald-400 dark:border-emerald-800' };
+      return {
+        label: 'Renewed',
+        color: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-900/20 dark:text-emerald-400 dark:border-emerald-800',
+        selectColor: '!bg-emerald-50 !text-emerald-700 !border-emerald-200 dark:!bg-emerald-900/30 dark:!text-emerald-300 dark:!border-emerald-700',
+      };
     case 'lost':
-      return { label: 'Lost', color: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-900/20 dark:text-rose-400 dark:border-rose-800' };
     case 'cancelled':
     case 'service_discontinued':
-      return { label: 'Cancelled', color: 'bg-red-50 text-red-700 border-red-200 dark:bg-red-900/20 dark:text-red-400 dark:border-red-800' };
+      return {
+        label: 'Cancelled',
+        color: 'bg-red-50 text-red-700 border-red-200 dark:bg-red-900/20 dark:text-red-400 dark:border-red-800',
+        selectColor: '!bg-red-50 !text-red-700 !border-red-200 dark:!bg-red-900/30 dark:!text-red-300 dark:!border-red-700',
+      };
     default:
-      return { label: 'Pending', color: 'bg-surface-100 text-surface-500 border-surface-200 dark:bg-surface-700 dark:text-surface-400 dark:border-surface-600' };
+      return {
+        label: 'Pending',
+        color: 'bg-surface-100 text-surface-500 border-surface-200 dark:bg-surface-700 dark:text-surface-400 dark:border-surface-600',
+        selectColor: '!bg-slate-100 !text-slate-600 !border-slate-200 dark:!bg-surface-800 dark:!text-surface-300 dark:!border-surface-600',
+      };
   }
 }
 
@@ -148,13 +176,6 @@ function RenewalTableRow({
       {visibleCols.value && (
         <td className={`px-1.5 font-medium text-black dark:text-white whitespace-nowrap text-[11px] ${isCompact ? 'py-1' : 'py-1.5'}`}>
           {formatCurrency(row.value)}
-        </td>
-      )}
-
-      {/* Status */}
-      {visibleCols.status && (
-        <td className={`px-2 text-center whitespace-nowrap ${isCompact ? 'py-1' : 'py-1.5'}`}>
-          <StatusBadge status={row.status} size="xs" />
         </td>
       )}
 
@@ -359,17 +380,18 @@ function RenewalTableRow({
         <td className={`px-1.5 text-center overflow-hidden ${isCompact ? 'py-1' : 'py-1.5'}`}>
           {((isSales || isAdmin) && !(row.renewal_confirmation === 'renewed' && row.days_left !== null && row.days_left !== undefined && row.days_left > 30)) ? (
             <GlassSelect
-              value={row.renewal_confirmation || 'pending'}
+              value={['lost', 'service_discontinued'].includes(row.renewal_confirmation) ? 'cancelled' : (row.renewal_confirmation || 'pending')}
               onChange={(e, val) => onRenewalConfirmationChange(row, val !== undefined ? val : e.target.value)}
               size="xs"
               className="w-full text-center"
+              triggerClassName={getRenewalConfirmationBadge(row.renewal_confirmation).selectColor}
               options={[
                 { value: 'pending', label: 'Pending' },
                 { value: 'reminder_sent', label: 'Reminder Sent' },
                 { value: 'quote_sent', label: 'Quote Sent' },
                 { value: 'awaiting_client_approval', label: 'Awaiting Approval' },
+                { value: 'payment_pending', label: 'Payment Pending' },
                 { value: 'renewed', label: 'Renewed' },
-                { value: 'lost', label: 'Lost' },
                 { value: 'cancelled', label: 'Cancelled' },
               ]}
             />

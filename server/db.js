@@ -740,6 +740,16 @@ export const initDb = async () => {
       ALTER TABLE quotations ADD COLUMN IF NOT EXISTS department_id INTEGER REFERENCES departments(id);
     `);
 
+    // Some migrations grant access to the application role as they create tables.
+    await client.query(`
+      DO $$
+      BEGIN
+        IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'rmt_app') THEN
+          CREATE ROLE rmt_app LOGIN PASSWORD 'rmt_app_pass';
+        END IF;
+      END $$;
+    `);
+
     // Apply migrations in order before seeding data or serving requests.
     const migrationsDir = path.join(__dirname, 'migrations');
     const migrationFiles = fs.readdirSync(migrationsDir)
@@ -754,12 +764,6 @@ export const initDb = async () => {
       }
     }
     await client.query(`
-      DO $$
-      BEGIN
-        IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'rmt_app') THEN
-          CREATE ROLE rmt_app LOGIN PASSWORD 'rmt_app_pass';
-        END IF;
-      END $$;
       GRANT USAGE ON SCHEMA marslab_schema TO rmt_app;
       GRANT ALL ON ALL TABLES IN SCHEMA marslab_schema TO rmt_app;
       GRANT ALL ON ALL SEQUENCES IN SCHEMA marslab_schema TO rmt_app;

@@ -17,6 +17,7 @@ export default function GlassSelect({
   required = false,
   searchable = undefined, // auto-detect if > 7 options unless explicitly boolean
   className = '',
+  triggerClassName = '',
   menuClassName = '',
   icon: LeadingIcon = null,
   size = 'md', // 'xs', 'sm', 'md', 'lg'
@@ -236,14 +237,14 @@ export default function GlassSelect({
         onKeyDown={handleKeyDown}
         className={`dropdown-btn-glass !flex !flex-row items-center justify-between flex-nowrap whitespace-nowrap ${sizeStyles[size] || sizeStyles.md} ${
           isOpen ? 'ring-2 ring-brand-500/60 border-brand-400/50 dark:border-brand-400/60 !bg-white/80 dark:!bg-surface-850' : ''
-        } ${disabled ? 'opacity-50 cursor-not-allowed' : ''} ${className}`}
+        } ${disabled ? 'opacity-50 cursor-not-allowed' : ''} ${className} ${triggerClassName}`}
         style={{ width: hasFullWidth || containerLayout ? '100%' : undefined }}
       >
         <div className="flex items-center gap-1.5 min-w-0 overflow-hidden text-left flex-1">
           {LeadingIcon && (
             <LeadingIcon className="w-3.5 h-3.5 flex-shrink-0 text-slate-500 dark:text-brand-300" />
           )}
-          <span className={`truncate font-semibold ${(!selectedOption || value === '') ? 'text-surface-400 dark:text-surface-500' : 'text-slate-800 dark:text-surface-100'}`}>
+          <span className={`truncate font-semibold ${triggerClassName ? '' : ((!selectedOption || value === '') ? 'text-surface-400 dark:text-surface-500' : 'text-slate-800 dark:text-surface-100')}`}>
             {displayLabel}
           </span>
         </div>
@@ -251,7 +252,7 @@ export default function GlassSelect({
         <ChevronDown
           className={`flex-shrink-0 ml-auto transition-transform duration-200 ${
             size === 'xs' ? 'w-2.5 h-2.5' : 'w-3.5 h-3.5'
-          } ${isOpen ? 'rotate-180 text-brand-600 dark:text-brand-400' : 'rotate-0 text-slate-500 dark:text-slate-400'}`}
+          } ${isOpen ? 'rotate-180 text-brand-600 dark:text-brand-400' : triggerClassName ? 'rotate-0 opacity-75' : 'rotate-0 text-slate-500 dark:text-slate-400'}`}
         />
       </button>
 

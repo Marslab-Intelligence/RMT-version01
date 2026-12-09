@@ -42,6 +42,10 @@ llama.cpp/
 ml/
 training_data/
 *.jsonl
+!datasets/remi-context-v1/*.jsonl
+!datasets/remi-rmt-v1/*.jsonl
 docs/Agent/
 .continue/
+__pycache__/
+*.pyc
 

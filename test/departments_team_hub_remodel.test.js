@@ -1,10 +1,10 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import http from 'http';
 import express from 'express';
 import jwt from 'jsonwebtoken';
 import db from '../server/db.js';
 import departmentRoutes, { servicesRouter } from '../server/routes/departments.js';
+import { ensureTestDb, startTestServer } from './setupTestDb.js';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'rmt_jwt_secret_dev_32chars_required_minimum';
 
@@ -16,6 +16,8 @@ describe('Departments & Team Hub Remodel — Plan Limits, Mandatory Admin, Servi
   let superAdminToken;
 
   before(async () => {
+    await ensureTestDb();
+
     // 0. Create isolated test tenant with Enterprise plan for unlimited departments/seats
     const tenantSlug = `dept-hub-test-${Date.now()}`;
     const tRow = await db.query(`
@@ -65,20 +67,17 @@ describe('Departments & Team Hub Remodel — Plan Limits, Mandatory Admin, Servi
     app.use('/api/departments', departmentRoutes);
     app.use('/api/services', servicesRouter);
 
-    await new Promise((resolve) => {
-      server = http.createServer(app).listen(0, () => {
-        const port = server.address().port;
-        baseUrl = `http://127.0.0.1:${port}`;
-        resolve();
-      });
-    });
+    server = await startTestServer(app);
+    baseUrl = `http://127.0.0.1:${server.address().port}`;
   });
 
   after(async () => {
     if (server) await new Promise((r) => server.close(r));
     // Cleanup created test records
-    await db.query(`DELETE FROM activity_logs WHERE user_id = $1`, [superAdminUser.id]);
-    await db.query(`DELETE FROM users WHERE id = $1`, [superAdminUser.id]);
+    if (superAdminUser) {
+      await db.query(`DELETE FROM activity_logs WHERE user_id = $1`, [superAdminUser.id]);
+      await db.query(`DELETE FROM users WHERE id = $1`, [superAdminUser.id]);
+    }
   });
 
   it('1. GET /api/departments/plan-quota returns accurate plan capacities and unlimited services', async () => {

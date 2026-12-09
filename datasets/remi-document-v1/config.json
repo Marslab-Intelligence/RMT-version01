@@ -1,0 +1,17 @@
+{
+  "version": "remi-document-v1",
+  "source": "Remi_Document_Intelligence_SFT",
+  "checkpoint_base": "ml/models/Qwen3-0.6B",
+  "starting_adapter": "ml/checkpoints/remi-complex-v1-full-local/adapter",
+  "expected_training_rows": 2700,
+  "epochs": 1,
+  "batch": 6,
+  "gradient_accumulation": 2,
+  "precision": "bf16",
+  "trainable_decoder_layers": 8,
+  "learning_rate": 0.00003,
+  "checkpoint_steps": 100,
+  "validation_limit": 100,
+  "held_out_limit": 100,
+  "vram_budget_fraction": 0.82
+}

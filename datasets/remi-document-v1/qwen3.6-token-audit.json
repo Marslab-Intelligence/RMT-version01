@@ -1,0 +1,50 @@
+{
+  "mode": "token-audit",
+  "base_revision": "345d467b117d1fd5eda9b879a5988de9ae5f47a7",
+  "seed": 42,
+  "dataset_sha256": {
+    "train": "e7c32689059d577ffcda476aedbcf625cf8e6efc217dbc443b8c601c6ecccc6f",
+    "validation": "9f3401c0ad433d2291622c20d0e0887465c69c224124584042c980a4f95fa497"
+  },
+  "weights_kind": "pinned-checkpoint",
+  "template_sha256": "1b8361565cc35d47551d342214cff341c0f1a9685ce529c7ce31de0ed3616248",
+  "tokenizer_sha256": "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42",
+  "approval_sha256": null,
+  "settings": {
+    "steps": 8,
+    "lr": 1e-05,
+    "batch": 1,
+    "accum": 4,
+    "max_length": 1280
+  },
+  "tool_evaluation_sha256": "cc2095aac8a2f03c681cbef2f246f11277fc211547bf292d8dda590bd54877f9",
+  "token_audit": {
+    "train": {
+      "examples": 2700,
+      "input_tokens": 742400,
+      "max_tokens": 312,
+      "p95_tokens": 302,
+      "masked_historical_turns": 0,
+      "tool_call_turns": 0,
+      "supervised_tokens": 94833
+    },
+    "validation": {
+      "examples": 300,
+      "input_tokens": 82537,
+      "max_tokens": 310,
+      "p95_tokens": 302,
+      "masked_historical_turns": 0,
+      "tool_call_turns": 0,
+      "supervised_tokens": 10560
+    },
+    "tool_evaluation": {
+      "examples": 300,
+      "input_tokens": 82546,
+      "max_tokens": 312,
+      "p95_tokens": 302,
+      "masked_historical_turns": 0,
+      "tool_call_turns": 0,
+      "supervised_tokens": 10526
+    }
+  }
+}

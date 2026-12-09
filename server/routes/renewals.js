@@ -357,6 +357,8 @@ router.get('/', authenticateToken, async (req, res) => {
         const confConds = confirmations.map(c => {
           if (c === 'pending') {
             return `(renewal_confirmation = 'pending' OR renewal_confirmation IS NULL)`;
+          } else if (c === 'cancelled') {
+            return `renewal_confirmation IN ('cancelled', 'lost', 'service_discontinued')`;
           } else {
             params.push(c);
             return `renewal_confirmation = $${paramIndex++}`;
@@ -2889,6 +2891,35 @@ router.put('/:id/approve-edit', authenticateToken, requireRole('super_admin', 'd
   }
 });
 
+function computeNextRenewalDateByPlan(currentDate, planPeriod, planDuration) {
+  const duration = Math.max(1, parseInt(planDuration, 10) || 1);
+  const plan = normalizePlanPeriod(planPeriod);
+  let monthsToAdd = 12 * duration;
+  if (plan === 'monthly_plan') monthsToAdd = 1 * duration;
+  else if (plan === 'quarterly_plan') monthsToAdd = 3 * duration;
+  else if (plan === 'halfly_plan') monthsToAdd = 6 * duration;
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  const base = currentDate ? new Date(currentDate) : new Date(today);
+  if (isNaN(base.getTime())) base.setTime(today.getTime());
+  base.setHours(0, 0, 0, 0);
+
+  const next = new Date(base);
+  next.setMonth(next.getMonth() + monthsToAdd);
+  let guard = 0;
+  while (next <= today && guard < 120) {
+    next.setMonth(next.getMonth() + monthsToAdd);
+    guard += 1;
+  }
+
+  const year = next.getFullYear();
+  const month = String(next.getMonth() + 1).padStart(2, '0');
+  const day = String(next.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
 // Renewal Confirmation — Sales team updates renewal status
 router.put('/:id/confirm-renewal', authenticateToken, requireRole('super_admin', 'dept_admin', 'user'), async (req, res) => {
   try {
@@ -2903,6 +2934,7 @@ router.put('/:id/confirm-renewal', authenticateToken, requireRole('super_admin',
       'reminder_sent',
       'quote_sent',
       'awaiting_client_approval',
+      'payment_pending',
       'renewed',
       'lost',
       'cancelled',
@@ -3026,6 +3058,50 @@ router.put('/:id/confirm-renewal', authenticateToken, requireRole('super_admin',
         JSON.stringify({ renewal_date: null, service: renewal.service, value: 0, status: '-' }),
         req.user.id
       ]);
+    } else if (renewal_confirmation === 'payment_pending') {
+      const nextRenewalDate = computeNextRenewalDateByPlan(renewal.renewal_date, renewal.plan_period, renewal.plan_duration);
+      const computedStatus = 'Renewed';
+      const flags = getEmailFlags(nextRenewalDate);
+
+      await db.query(`
+        UPDATE renewals SET 
+          renewal_confirmation = $1, 
+          renewal_date = $2,
+          status = $3,
+          day_30_sent = $4,
+          day_20_sent = $5,
+          day_15_sent = $6,
+          day_10_sent = $7,
+          day_5_sent = $8,
+          day_3_sent = $9,
+          day_0_sent = $10,
+          sales_15_sent = $11,
+          sales_5_sent = $12,
+          sales_3_sent = $13,
+          updated_at = CURRENT_TIMESTAMP 
+        WHERE id = $14
+      `, [
+        renewal_confirmation, nextRenewalDate, computedStatus,
+        flags.day_30_sent, flags.day_20_sent, flags.day_15_sent, flags.day_10_sent, flags.day_5_sent, flags.day_3_sent, flags.day_0_sent, flags.sales_15_sent, flags.sales_5_sent, flags.sales_3_sent,
+        renewalId
+      ]);
+
+      const previousData = JSON.stringify({
+        renewal_date: renewal.renewal_date,
+        service: renewal.service,
+        value: renewal.value,
+        status: renewal.status,
+      });
+
+      await db.query(`
+        INSERT INTO renewal_history (renewal_id, action, previous_data, new_data, performed_by)
+        VALUES ($1, 'renewed', $2, $3, $4)
+      `, [
+        renewalId,
+        previousData,
+        JSON.stringify({ renewal_date: nextRenewalDate, service: renewal.service, value: renewal.value, status: computedStatus }),
+        req.user.id
+      ]);
     } else {
       await db.query(`
         UPDATE renewals SET renewal_confirmation = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2
@@ -3038,6 +3114,7 @@ router.put('/:id/confirm-renewal', authenticateToken, requireRole('super_admin',
       reminder_sent: 'Reminder Sent',
       quote_sent: 'Quote Sent',
       awaiting_client_approval: 'Awaiting Client Approval',
+      payment_pending: 'Payment Pending',
       renewed: 'Renewed',
       lost: 'Lost',
       cancelled: 'Cancelled',
@@ -3058,6 +3135,7 @@ router.put('/:id/confirm-renewal', authenticateToken, requireRole('super_admin',
       reminder_sent: '#0284c7', 
       quote_sent: '#6366f1', 
       awaiting_client_approval: '#f59e0b', 
+      payment_pending: '#f97316',
       renewed: '#10b981', 
       lost: '#e11d48', 
       cancelled: '#ef4444', 
@@ -3069,6 +3147,7 @@ router.put('/:id/confirm-renewal', authenticateToken, requireRole('super_admin',
       reminder_sent: '🔔', 
       quote_sent: '📄', 
       awaiting_client_approval: '👤', 
+      payment_pending: '💳',
       renewed: '✅', 
       lost: '❌', 
       cancelled: '🚫', 

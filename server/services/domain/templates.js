@@ -85,4 +85,4 @@ export const PRICING_MODELS = { per_unit: 'Per unit', per_seat: 'Per seat / user
 export const STAGE_KINDS = { open: 'Not started', engaged: 'In progress', quote: 'Quotation stage', approval: 'Awaiting approval', won: 'Renewed (won)', lost: 'Lost', cancelled: 'Cancelled' };
 // How a stage's kind maps onto the renewal_confirmation value the rest of RMT already understands.
 export const KIND_TO_CONFIRMATION = { open: 'pending', engaged: 'reminder_sent', quote: 'quote_sent', approval: 'awaiting_client_approval', won: 'renewed', lost: 'lost', cancelled: 'cancelled' };
-export const CONFIRMATION_TO_KIND = { pending: 'open', reminder_sent: 'engaged', quote_sent: 'quote', awaiting_client_approval: 'approval', renewed: 'won', lost: 'lost', cancelled: 'cancelled', service_discontinued: 'cancelled' };
+export const CONFIRMATION_TO_KIND = { pending: 'open', reminder_sent: 'engaged', quote_sent: 'quote', awaiting_client_approval: 'approval', payment_pending: 'approval', renewed: 'won', lost: 'lost', cancelled: 'cancelled', service_discontinued: 'cancelled' };

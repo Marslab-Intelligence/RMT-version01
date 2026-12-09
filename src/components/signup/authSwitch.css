@@ -251,6 +251,7 @@
   justify-content: space-between;
   gap: 10px;
   padding: 9px 13px;
+  text-align: left;
   border-radius: 13px;
   background: rgba(255, 255, 255, .12);
   border: 1px solid rgba(255, 255, 255, .18);
@@ -260,9 +261,10 @@
   transition: background .2s, transform .2s;
 }
 .as-demo-item:hover { background: rgba(255, 255, 255, .2); transform: translateY(-1px); }
+.as-demo-item:focus-visible { outline: 2px solid #fff; outline-offset: -3px; }
 .as-demo-item-main { min-width: 0; }
-.as-demo-role { font-size: 12.5px; font-weight: 700; color: #fff; text-transform: capitalize; }
-.as-demo-email { font-size: 10.5px; color: rgba(255, 255, 255, .65); margin-top: 1px; }
+.as-demo-role { display: block; font-size: 12.5px; font-weight: 700; color: #fff; text-transform: capitalize; }
+.as-demo-email { display: block; font-size: 10.5px; color: rgba(255, 255, 255, .65); margin-top: 1px; overflow-wrap: anywhere; }
 .as-demo-select { font-size: 10.5px; font-weight: 700; color: #fff; white-space: nowrap; flex: none; }
 .as-panel.is-right .as-panel-content { transform: translateX(800px); }
 .as-card.is-signup-mode .as-panel.is-left .as-panel-content { transform: translateX(-800px); }

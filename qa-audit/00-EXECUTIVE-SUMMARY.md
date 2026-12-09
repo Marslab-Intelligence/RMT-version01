@@ -29,3 +29,7 @@ The production frontend build and installed dependency check passed. Repository-
 ## Post-fix results
 
 The four confirmed findings were addressed. Fresh database initialization, outage behavior, signed-in Remi API smoke, TypeScript and the production build passed. See the [remediation report](22-REMEDIATION-VERIFICATION.md) for current results. The decision above describes the pre-fix baseline.
+
+## Current QA checkpoint — 2 December 2026
+
+**Insufficient evidence for release.** Twelve of thirteen defects identified during this session were fixed and verified, including Master Admin session restoration and public quotation links. Five moderate dependency advisories remain in one tracked finding. Local validation completed 419 Node tests and 17 focused HTTP and Chromium smoke assertions, with 420 additional route/viewport observations. Per-control, provider, cross-browser and production validation remain partial. [Release assessment](17-PRODUCTION-READINESS.md) · [Execution results](06-TEST-EXECUTION-RESULTS.md) · [Implementation log](22-REMEDIATION-VERIFICATION.md)

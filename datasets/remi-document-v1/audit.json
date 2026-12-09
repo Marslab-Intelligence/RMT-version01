@@ -1,0 +1,64 @@
+{
+  "version": "remi-document-v1",
+  "splits": {
+    "train": {
+      "rows": 2700,
+      "source_sha256": "67fd4f269a424133ebb695c94c4b66e456ee05420d66b14bc53f22eea46b3bb7",
+      "prepared_sha256": "e7c32689059d577ffcda476aedbcf625cf8e6efc217dbc443b8c601c6ecccc6f",
+      "families": {
+        "invoice:blocked": 100,
+        "invoice:clarify": 709,
+        "invoice:duplicate_review": 86,
+        "invoice:review": 369,
+        "invoice:wait_approval": 91,
+        "renewal:blocked": 80,
+        "renewal:clarify": 731,
+        "renewal:confirmed": 92,
+        "renewal:duplicate_review": 94,
+        "renewal:failed": 84,
+        "renewal:renewal_preview": 175,
+        "renewal:wait_approval": 89
+      }
+    },
+    "validation": {
+      "rows": 300,
+      "source_sha256": "e61f2447307861ce972f439e18ac311304802c465a9608d6b21d2f00ed8e406d",
+      "prepared_sha256": "9f3401c0ad433d2291622c20d0e0887465c69c224124584042c980a4f95fa497",
+      "families": {
+        "invoice:blocked": 10,
+        "invoice:clarify": 83,
+        "invoice:duplicate_review": 8,
+        "invoice:review": 38,
+        "invoice:wait_approval": 7,
+        "renewal:blocked": 10,
+        "renewal:clarify": 77,
+        "renewal:confirmed": 11,
+        "renewal:duplicate_review": 12,
+        "renewal:failed": 7,
+        "renewal:renewal_preview": 24,
+        "renewal:wait_approval": 13
+      }
+    },
+    "test": {
+      "rows": 300,
+      "source_sha256": "8d77163d8cba933596f9f8bc16e73238151b0e897a8d96c21802473d1306bb97",
+      "prepared_sha256": "cc2095aac8a2f03c681cbef2f246f11277fc211547bf292d8dda590bd54877f9",
+      "families": {
+        "invoice:blocked": 10,
+        "invoice:clarify": 84,
+        "invoice:duplicate_review": 9,
+        "invoice:review": 36,
+        "invoice:wait_approval": 11,
+        "renewal:blocked": 10,
+        "renewal:clarify": 76,
+        "renewal:confirmed": 12,
+        "renewal:duplicate_review": 11,
+        "renewal:failed": 11,
+        "renewal:renewal_preview": 21,
+        "renewal:wait_approval": 9
+      }
+    }
+  },
+  "split_limitation": "The source splits share scenario templates.",
+  "identifiers": "Session aliases replace synthetic record references, workflow IDs and tax identifiers. Exact amounts and dates are omitted."
+}

@@ -15,6 +15,8 @@ import adminUsersRoutes from '../server/routes/adminUsers.js';
 import pricingRoutes from '../server/routes/pricing.js';
 import dashboardRoutes from '../server/routes/dashboard.js';
 import tenantRoutes from '../server/routes/tenants.js';
+import ceoRoutes from '../server/routes/ceo.js';
+import supportRoutes from '../server/routes/support.js';
 
 let app;
 let server;
@@ -161,6 +163,8 @@ before(async () => {
   app.use('/api/pricing', pricingRoutes);
   app.use('/api/dashboard', dashboardRoutes);
   app.use('/api/tenants', tenantRoutes);
+  app.use('/api/ceo', ceoRoutes);
+  app.use('/api/support', supportRoutes);
 
   await new Promise((resolve) => {
     server = app.listen(0, () => {
@@ -172,6 +176,45 @@ before(async () => {
 
 after(async () => {
   if (server) await new Promise((r) => server.close(r));
+});
+
+test('CEO renewal command returns exact calendar dates from dated PostgreSQL renewals', async () => {
+  const response = await fetch(`${baseUrl}/api/ceo/renewals-command`, {
+    headers: { Authorization: `Bearer ${issueSession(ceoUser)}`, 'X-Tenant-Slug': testTenant.slug },
+  });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  const { rows: [row] } = await db.query('SELECT renewal_date FROM renewals WHERE id = $1', [renewal2.id]);
+  assert.match(row.renewal_date, /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(body.highValueRenewals.find(item => item.id === renewal2.id)?.expiry_date, row.renewal_date);
+  assert.equal(body.atRiskRenewals.find(item => item.id === renewal2.id)?.expiry_date, row.renewal_date);
+});
+
+test('tenant support creates and reads a persisted ticket with the application role', async () => {
+  const headers = {
+    Authorization: `Bearer ${issueSession(standardUser1)}`,
+    'X-Tenant-Slug': testTenant.slug,
+    'Content-Type': 'application/json',
+  };
+  const subject = 'Fixture support permission check';
+  const response = await fetch(`${baseUrl}/api/support/tickets`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ subject, description: 'Confirm the initial thread was saved.' }),
+  });
+  assert.equal(response.status, 201);
+  const { id } = await response.json();
+  try {
+    const list = await fetch(`${baseUrl}/api/support/tickets`, { headers });
+    assert.equal(list.status, 200);
+    assert.equal((await list.json()).find(ticket => ticket.id === id)?.subject, subject);
+
+    const detail = await fetch(`${baseUrl}/api/support/tickets/${id}`, { headers });
+    assert.equal(detail.status, 200);
+    assert.equal((await detail.json()).messages[0].body, 'Confirm the initial thread was saved.');
+  } finally {
+    await db.query('DELETE FROM platform.support_tickets WHERE id = $1', [id]);
+  }
 });
 
 // Test 1: Canonical Permission Matrix Capabilities (Section 4.1)

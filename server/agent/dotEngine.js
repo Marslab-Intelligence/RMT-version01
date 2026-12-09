@@ -5,8 +5,8 @@
 import db from '../db.js';
 import { runWithTenantContext } from '../context/tenantContext.js';
 import { plan, GOALS } from './cognitive/planner.js';
-import { TOOLS, detectEmailScenario, buildEmailDraft } from './tools/registry.js';
-import { buildScopeClause } from '../utils/scope.js';
+import { TOOLS, detectEmailScenario, assertToolScope, ToolInputError, ToolScopeError } from './tools/registry.js';
+import { buildScopeClause, isAdminLike } from '../utils/scope.js';
 import { canViewCostAndMargin } from '../auth/permissions.js';
 
 const HEARTBEAT_MINUTES = 15;
@@ -72,6 +72,92 @@ export async function setDotStatus(tenantId, dotId, userId, status, reason, expe
     if (found.rowCount) throw Object.assign(new Error('Task status changed. Refresh the list and try again.'), { status: 409 });
   }
   throw Object.assign(new Error('Dot not found.'), { status: 404 });
+}
+
+async function assertStepVisible(step, ctx) {
+  const { user, tenant } = ctx;
+  if (user.role === 'ceo' || (step.dot_id && step.dot_owner !== user.id && !isAdminLike(user.role))) {
+    throw new ToolScopeError('This approval is unavailable for your account.');
+  }
+  // Automated notes and draft previews may contain financial details recorded before access changed.
+  if (step.dot_id && !canViewCostAndMargin(user, tenant)
+    && (step.tool === 'add_note' || step.result?.scenario === 'payment_overdue')) {
+    throw new ToolScopeError('This approval requires invoice access.');
+  }
+  return assertToolScope(step.tool, step.args, ctx);
+}
+
+export async function listPendingDotSteps(ctx, limit = 20) {
+  if (!ctx.user?.tenantId || ctx.user.role === 'ceo') return [];
+  const { rows } = await db.query(`SELECT s.*, d.created_by AS dot_owner
+    FROM agent_dot_steps s LEFT JOIN agent_dots d ON d.id = s.dot_id AND d.tenant_id = s.tenant_id
+    WHERE s.tenant_id = $1 AND s.status = 'pending'
+      AND (s.dot_id IS NULL OR d.created_by = $2 OR $3::boolean)
+    ORDER BY s.requested_at DESC LIMIT 100`, [ctx.user.tenantId, ctx.user.id, isAdminLike(ctx.user.role)]);
+  const visible = [];
+  for (const step of rows) {
+    try {
+      await assertStepVisible(step, ctx);
+      const { dot_owner, ...publicStep } = step;
+      visible.push(publicStep);
+      if (visible.length >= limit) break;
+    } catch (error) {
+      if (!(error instanceof ToolScopeError || error instanceof ToolInputError)) throw error;
+    }
+  }
+  return visible;
+}
+
+export async function decideDotStep(id, decision, { user, tenant }) {
+  if (!/^[1-9]\d{0,17}$/.test(String(id))) throw new ToolInputError('Invalid step ID.');
+  if (!user?.tenantId || user.role === 'ceo') throw new ToolScopeError('This approval is unavailable for your account.');
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows: [step] } = await client.query(`SELECT s.*, d.created_by AS dot_owner
+      FROM agent_dot_steps s LEFT JOIN agent_dots d ON d.id = s.dot_id AND d.tenant_id = s.tenant_id
+      WHERE s.id = $1 AND s.tenant_id = $2 FOR UPDATE OF s`, [id, user.tenantId]);
+    if (!step) throw Object.assign(new Error('Step not found.'), { status: 404 });
+    const ctx = { user, tenant, db: client };
+    const args = await assertStepVisible(step, ctx);
+    if (step.status !== 'pending') throw Object.assign(new Error(`Step ${id} was already ${step.status}.`), { status: 409 });
+
+    let result;
+    if (decision === 'approve') {
+      const tool = TOOLS[step.tool];
+      if (tool.risk === 'external_send' && !isAdminLike(user.role)) {
+        throw new ToolScopeError('An administrator must approve this draft.');
+      }
+      if (step.tool === 'draft_client_email' && step.result?.preview && step.result?.draft) {
+        const { preview, ...reviewedDraft } = step.result;
+        result = reviewedDraft;
+      } else {
+        result = await tool.run(args, ctx);
+      }
+      if (result?.entityTable && result.ok) {
+        await client.query(`INSERT INTO agent_write_log
+          (tenant_id, dot_id, step_id, user_id, tool, entity_table, entity_id, before_data, after_data)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+        [user.tenantId, step.dot_id, step.id, user.id, step.tool, result.entityTable,
+          String(result.entityId), JSON.stringify(result.before), JSON.stringify(result.after)]);
+      }
+      await client.query(`UPDATE agent_dot_steps SET status = 'done', result = $2, decided_by = $3, decided_at = NOW() WHERE id = $1`,
+        [step.id, JSON.stringify(result), user.id]);
+    } else {
+      await client.query(`UPDATE agent_dot_steps SET status = 'rejected', decided_by = $2, decided_at = NOW() WHERE id = $1`, [step.id, user.id]);
+    }
+    await client.query('COMMIT');
+    return { tool: step.tool, result };
+  } catch (error) {
+    try {
+      await client.query('ROLLBACK');
+    } catch (rollbackError) {
+      await client.release(rollbackError);
+    }
+    throw error;
+  } finally {
+    await client.release();
+  }
 }
 
 async function queueStep(dot, toolName, args, explanation) {
@@ -150,13 +236,13 @@ async function tickDot(dot) {
     for (const r of rows) {
       const scenario = detectEmailScenario(canReadFinance ? r : { ...r, invoice_status: null });
       const step = await queueStep(dot, 'draft_client_email', { renewalId: r.id, scenario },
-        `"${dot.title}": ${r.client_name}'s renewal (${r.unique_id}) needs outreach — ${scenario.replace(/_/g, ' ')}. Drafted for your review; nothing is sent until you approve it.`);
+        `"${dot.title}": ${r.client_name}'s renewal (${r.unique_id}) needs outreach — ${scenario.replace(/_/g, ' ')}. Approval saves the reviewed draft.`);
       if (step) {
         // Generate the draft now so the pending card shows the real email, not just a description.
         // Stored in `result` (null while pending); the approve route reuses it so what was reviewed is what is saved.
         try {
-          const preview = await Promise.race([buildEmailDraft(r, { scenario }), new Promise((_, rej) => setTimeout(() => rej(new Error('draft timeout')), 25000))]);
-          await db.query('UPDATE agent_dot_steps SET result = $2 WHERE id = $1', [step.id, JSON.stringify({ ...preview, preview: true })]);
+          const preview = await TOOLS.draft_client_email.run({ renewalId: r.id, scenario }, ctx);
+          await db.query("UPDATE agent_dot_steps SET result = $2 WHERE id = $1 AND status = 'pending'", [step.id, JSON.stringify({ ...preview, preview: true })]);
           step.result = { ...preview, preview: true };
         } catch (e) { console.error(`[dots] draft preview for step ${step.id} failed: ${e.message}`); }
         notices.push(step);

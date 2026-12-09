@@ -14,3 +14,9 @@ This is the static route-gate inventory. Record-level authorization has independ
 | Client portal user | Token-based portal | Live fixture and provider sandbox needed |
 
 [Frontend gates](../src/App.jsx) · [Server middleware](../server/middleware/auth.js) · [Role-related test output](evidence/logs/focused-tests.log)
+
+## 2 December 2026 checkpoint
+
+The browser signed in as Super Admin, Department Admin, organization user, CEO and Infra Manager and sampled permitted and redirected routes. Master Admin enrolled with an authenticator, restored the session on reload, opened Settings by deep link and signed out. The original failure and repair are tracked in QA-012. Anonymous Remi access was redirected. Invalid client portal tokens were exercised. Positive portal tokens remain open.
+
+The current Node run additionally exercised authenticated role and tenant boundaries using PostgreSQL. Browser and Node evidence are linked in the [execution results](06-TEST-EXECUTION-RESULTS.md).

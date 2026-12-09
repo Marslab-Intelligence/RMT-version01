@@ -14,6 +14,7 @@ import { broadcastEvent } from '../services/realtime.js';
 import { intelligenceCache } from '../services/intelligence/intelligenceCache.js';
 import { scheduleRecompute } from '../services/renewalIntel/service.js';
 import { getLearnedMappings, saveLearnedMappings } from '../services/smartImport/learnedMemory.js';
+import { classifyRemiSheet, remiApproval, remiUploadError } from '../services/smartImport/remiDocument.js';
 
 const router = Router();
 const MAX_BYTES = 30 * 1024 * 1024;
@@ -22,12 +23,15 @@ const sessions = new Map();
 setInterval(() => { const now = Date.now(); for (const [k, s] of sessions) if (now - s.touched > SESSION_TTL) sessions.delete(k); }, 5 * 60 * 1000).unref();
 
 const roles = requireRole('super_admin', 'dept_admin', 'user');
+const documentRoles = requireRole('super_admin', 'dept_admin', 'user', 'ceo');
+const canImportRemiDocument = req => ['super_admin', 'dept_admin'].includes(req.user.role);
 const tenantOf = (req) => req.user?.tenantId || req.tenant?.id;
 const slugify = (s) => String(s).toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 
 function getSession(req, res) {
   const s = sessions.get(req.params.id);
   if (!s || s.tenantId !== tenantOf(req) || s.userId !== req.user.id) { res.status(404).json({ error: 'This import session expired. Please upload the file again.' }); return null; }
+  if (s.renewalSheets && !canImportRemiDocument(req)) { res.status(403).json({ error: 'A workspace or department admin can approve Remi document imports.' }); return null; }
   s.touched = Date.now();
   return s;
 }
@@ -37,8 +41,8 @@ async function savedTemplate(tenantId, signature) {
   return rows[0]?.mapping || null;
 }
 
-async function customFieldDefs() {
-  const { rows } = await db.query("SELECT key, label, type, options, required FROM custom_field_defs WHERE entity = 'renewal' AND active ORDER BY position, id");
+async function customFieldDefs(connection = db) {
+  const { rows } = await connection.query("SELECT key, label, type, options, required FROM custom_field_defs WHERE entity = 'renewal' AND active ORDER BY position, id");
   return rows;
 }
 
@@ -60,16 +64,15 @@ async function analyseSheet(s, sheetIndex, tenantId) {
   return { sheetIndex, sheetName: sheet.name, bestEffort: !!sheet.best_effort, headerRow: table.headerRowIndex + 1, transposed: table.transposed, rowCount: table.data.length, columns, remembered: !!remembered, preview: [table.headers, ...table.data.slice(0, 6).map(r => r.cells)].map(r => r.map(c => String(c ?? '').slice(0, 40))) };
 }
 
-const sheetScore = (rows) => { const t = locateTable(rows); return t.data.length * Math.max(1, mapColumns(t.headers, t.data).filter(c => c.field).length); };
-
-async function loadContext(req, departmentId) {
+async function loadContext(req, departmentId, connection = db, fromRemi = false) {
   const tenantId = tenantOf(req);
   const deptId = (req.user.role === 'super_admin') ? (departmentId ? parseInt(departmentId, 10) : null) : req.user.departmentId;
-  const categories = deptId ? (await db.query('SELECT id, name FROM categories WHERE department_id = $1 AND is_active = TRUE ORDER BY name', [deptId])).rows : [];
-  const { rows: existing } = await db.query(
+  const categories = deptId ? (await connection.query('SELECT id, name FROM categories WHERE department_id = $1 AND is_active = TRUE ORDER BY name', [deptId])).rows : [];
+  const scopeMatches = fromRemi && req.user.role !== 'super_admin';
+  const { rows: existing } = await connection.query(
     `SELECT id, unique_id, client_name, service, product, renewal_date, client_email, sales_email, owner, contact_number, reference_id, invoice_number, quotation_number, value, department_id
-       FROM renewals WHERE is_deleted = false`);
-  return { tenantId, deptId, categories, existing, customFields: await customFieldDefs(), requiredFields: req.tenant?.required_renewal_fields, userName: req.user.fullName, scopeDepartmentId: req.user.role === 'super_admin' ? null : req.user.departmentId, today: new Date().toISOString().slice(0, 10) };
+       FROM renewals WHERE is_deleted = false ${scopeMatches ? 'AND department_id = $1' : ''} ORDER BY id`, scopeMatches ? [deptId] : []);
+  return { tenantId, deptId, categories, existing, customFields: await customFieldDefs(connection), requiredFields: req.tenant?.required_renewal_fields, userName: req.user.fullName, scopeDepartmentId: req.user.role === 'super_admin' ? null : req.user.departmentId, today: new Date().toISOString().slice(0, 10) };
 }
 
 function slimRow(r) {
@@ -93,29 +96,61 @@ function summarise(result) {
 }
 
 // ── Upload + scan ──────────────────────────────────────────────────────────
-router.post('/analyze', authenticateToken, roles, express.raw({ type: () => true, limit: MAX_BYTES }), async (req, res) => {
+async function analyze(req, res, fromRemi = false) {
   try {
+    const tenantId = tenantOf(req);
+    if (fromRemi && !tenantId) return res.status(403).json({ error: 'A workspace is required to review a document.' });
     const fileName = decodeURIComponent(req.headers['x-file-name'] || 'upload');
     const buf = req.body;
     if (!Buffer.isBuffer(buf) || !buf.length) return res.status(400).json({ error: 'No file received.' });
+    if (fromRemi) {
+      const error = remiUploadError(buf, fileName);
+      if (error) return res.status(415).json({ error });
+    }
     const parsed = await parseFile(buf, fileName);
-    const tenantId = tenantOf(req);
     const id = crypto.randomUUID();
-    // keep only the user's most recent sessions
-    const mine = [...sessions.entries()].filter(([, v]) => v.userId === req.user.id).sort((a, b) => a[1].touched - b[1].touched);
-    while (mine.length >= 5) sessions.delete(mine.shift()[0]);
-    const s = { tenantId, userId: req.user.id, fileName, type: parsed.type, size: buf.length, sheets: parsed.sheets, touched: Date.now() };
-    sessions.set(id, s);
+    const file = { name: fileName, type: parsed.type, size: buf.length };
+    const renewalSheets = fromRemi ? new Set() : null;
     let best = 0, bestScore = -1;
-    parsed.sheets.forEach((sh, i) => { const sc = sheetScore(sh.rows); if (sc > bestScore) { bestScore = sc; best = i; } });
+    const classifications = new Set();
+    const review = { tableRows: 0, sheets: parsed.sheets.length, columns: new Set() };
+    parsed.sheets.forEach((sheet, index) => {
+      const table = locateTable(sheet.rows);
+      const columns = mapColumns(table.headers, table.data);
+      if (fromRemi) {
+        const type = classifyRemiSheet(sheet, table, columns);
+        classifications.add(type);
+        if (table.headers.length > 1) review.tableRows += table.data.length;
+        for (const column of columns) if (Object.hasOwn(FIELD_BY_KEY, column.field)) review.columns.add(FIELD_BY_KEY[column.field].label);
+        if (type !== 'renewal') return;
+        renewalSheets.add(index);
+      }
+      const score = table.data.length * Math.max(1, columns.filter(column => column.field).length);
+      if (score > bestScore) { bestScore = score; best = index; }
+    });
+    if (fromRemi && (!canImportRemiDocument(req) || !renewalSheets.size)) {
+      const identified = [...classifications].filter(type => type !== 'unknown');
+      return res.json({
+        file,
+        reviewOnly: true,
+        documentType: identified.length === 1 ? identified[0] : 'unknown',
+        review: { ...review, columns: [...review.columns], renewalTables: renewalSheets.size },
+      });
+    }
+    const s = { tenantId, userId: req.user.id, fileName, type: parsed.type, size: buf.length, sheets: parsed.sheets, renewalSheets, touched: Date.now() };
     const analysis = await analyseSheet(s, best, tenantId);
     if (analysis.rowCount > 50000) return res.status(413).json({ error: 'This file has more than 50,000 rows. Please split it and import in parts.' });
     let departments = [];
     if (req.user.role === 'super_admin') departments = (await db.query('SELECT id, name FROM departments WHERE is_active = TRUE ORDER BY name')).rows;
     const deptId = req.user.role === 'super_admin' ? null : req.user.departmentId;
     const categories = deptId ? (await db.query('SELECT id, name FROM categories WHERE department_id = $1 AND is_active = TRUE ORDER BY name', [deptId])).rows : [];
+    const mine = [...sessions.entries()].filter(([, value]) => value.tenantId === tenantId && value.userId === req.user.id)
+      .sort((a, b) => a[1].touched - b[1].touched);
+    while (mine.length >= 5) sessions.delete(mine.shift()[0]);
+    sessions.set(id, s);
     res.json({
-      importId: id, file: { name: fileName, type: parsed.type, size: buf.length }, sheets: parsed.sheets.map((sh, i) => ({ index: i, name: sh.name, rows: sh.rows.length })),
+      importId: id, file, sheets: parsed.sheets.map((sh, i) => ({ index: i, name: sh.name, rows: sh.rows.length }))
+        .filter(sheet => !renewalSheets || renewalSheets.has(sheet.index)),
       analysis, departments, categories, deptId, role: req.user.role,
       fields: [...FIELDS.map(f => ({ key: f.key, label: f.label, type: f.type })), ...(s.customDefs || []).map(d => ({ key: `custom:${d.key}`, label: `${d.label} (custom)`, type: d.type }))],
     });
@@ -123,15 +158,32 @@ router.post('/analyze', authenticateToken, roles, express.raw({ type: () => true
     if (err.type === 'entity.too.large') return res.status(413).json({ error: 'File is too large (limit 30 MB).' });
     if (err.code === 'LEGACY_XLS' || err.code === 'IMAGE') return res.status(415).json({ error: err.message });
     console.error('[SmartImport analyze]', err);
-    res.status(422).json({ error: `Could not read this file: ${err.message}` });
+    const message = fromRemi
+      ? 'Could not read this file. For scanned PDFs, upload a text-based PDF or its source spreadsheet.'
+      : `Could not read this file: ${err.message}`;
+    res.status(422).json({ error: message });
   }
-});
+}
+
+const rawUpload = express.raw({ type: () => true, limit: MAX_BYTES });
+router.post('/analyze', authenticateToken, roles, rawUpload, (req, res) => analyze(req, res));
+router.post('/remi/analyze', authenticateToken, documentRoles, rawUpload, (req, res) => analyze(req, res, true));
 
 router.post('/:id/sheet', authenticateToken, roles, async (req, res) => {
   const s = getSession(req, res); if (!s) return;
   const idx = parseInt(req.body.sheetIndex, 10);
   if (!(idx >= 0 && idx < s.sheets.length)) return res.status(400).json({ error: 'Unknown sheet.' });
-  res.json({ analysis: await analyseSheet(s, idx, s.tenantId) });
+  if (s.committing || s.switchingSheet) return res.status(409).json({ error: 'The import is busy. Try again in a moment.' });
+  if (s.renewalSheets && !s.renewalSheets.has(idx)) return res.status(422).json({ error: 'This sheet is not eligible for renewal import.' });
+  s.switchingSheet = true;
+  try {
+    res.json({ analysis: await analyseSheet(s, idx, s.tenantId) });
+  } catch (err) {
+    console.error('[SmartImport sheet]', err);
+    res.status(500).json({ error: 'Could not read that sheet.' });
+  } finally {
+    s.switchingSheet = false;
+  }
 });
 
 router.post('/:id/departments/:deptId/services', authenticateToken, roles, async (req, res) => {
@@ -146,9 +198,13 @@ router.post('/:id/preview', authenticateToken, roles, async (req, res) => {
   const s = getSession(req, res); if (!s) return;
   try {
     const { mapping = {}, options = {} } = req.body;
-    const ctx = await loadContext(req, options.departmentId);
+    const ctx = await loadContext(req, options.departmentId, db, !!s.renewalSheets);
     const result = buildPreview({ data: s.table.data, mapping, options, ctx });
-    res.json({ ...summarise(result), departmentId: ctx.deptId, categories: ctx.categories });
+    const needsDateOrder = !!s.renewalSheets && result.stats.ambiguousDates > 0;
+    const approval = s.renewalSheets && ctx.deptId && !needsDateOrder && result.totals.willImport
+      ? remiApproval(req.params.id, s.sheetIndex, ctx, mapping, options, result)
+      : undefined;
+    res.json({ ...summarise(result), departmentId: ctx.deptId, categories: ctx.categories, approval, needsDateOrder });
   } catch (err) {
     console.error('[SmartImport preview]', err);
     res.status(500).json({ error: process.env.NODE_ENV !== 'production' ? err.message : 'Could not prepare the import preview.' });
@@ -165,16 +221,26 @@ const getFlags = (iso) => {
 
 router.post('/:id/commit', authenticateToken, roles, async (req, res) => {
   const s = getSession(req, res); if (!s) return;
-  if (s.committing) return res.status(409).json({ error: 'This import is already running.' });
+  if (s.committing || s.switchingSheet) return res.status(409).json({ error: 'The import is busy. Try again in a moment.' });
+  if (s.renewalSheets && typeof req.body?.approval !== 'string') return res.status(409).json({ error: 'Review and approve the renewal preview before importing.' });
   s.committing = true;
-  const client = await db.connect();
+  let client;
+  let inTransaction = false;
   try {
-    const { mapping = {}, options = {}, rememberMapping = true } = req.body;
-    const ctx = await loadContext(req, options.departmentId);
+    const { mapping = {}, options = {}, rememberMapping = true, approval } = req.body;
+    client = await db.connect();
+    await client.query('BEGIN');
+    inTransaction = true;
+    // Serialize Smart Import writes in the workspace before checking for duplicates again.
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`smart-import:${s.tenantId}`]);
+    const ctx = await loadContext(req, options.departmentId, client, !!s.renewalSheets);
     if (!ctx.deptId) return res.status(400).json({ error: 'Choose the department these renewals belong to.' });
-    const { rows: dept } = await db.query('SELECT id FROM departments WHERE id = $1 AND is_active = TRUE', [ctx.deptId]);
+    const { rows: dept } = await client.query('SELECT id FROM departments WHERE id = $1 AND is_active = TRUE', [ctx.deptId]);
     if (!dept.length) return res.status(400).json({ error: 'That department is not available.' });
     const result = buildPreview({ data: s.table.data, mapping, options, ctx });
+    if (s.renewalSheets && (result.stats.ambiguousDates || !result.totals.willImport || approval !== remiApproval(req.params.id, s.sheetIndex, ctx, mapping, options, result))) {
+      return res.status(409).json({ error: 'The renewal preview has changed or has no rows ready. Prepare a fresh preview before importing.' });
+    }
 
     const toInsert = [], toUpdate = [];
     let skippedDup = 0, heldBack = 0, skippedByUser = 0;
@@ -192,10 +258,8 @@ router.post('/:id/commit', authenticateToken, roles, async (req, res) => {
 
     const tenantId = ctx.tenantId;
     const batchId = crypto.randomUUID();
-    await client.query('BEGIN');
     try { await assertWithinPlan(client, tenantId, 'renewal', toInsert.length); }
     catch (e) {
-      await client.query('ROLLBACK');
       if (e.code === 'PLAN_LIMIT') return res.status(402).json({ code: 'PLAN_LIMIT', message: `Importing ${toInsert.length} renewals would exceed your plan limit of ${e.limit} active renewals (${e.used} used).`, upgradeUrl: '/billing' });
       throw e;
     }
@@ -213,7 +277,7 @@ router.post('/:id/commit', authenticateToken, roles, async (req, res) => {
       catId.set(k, rows[0].id); servicesCreated++;
     }
 
-    const ids = await getNextRenewalIdsBatch(tenantId, toInsert.length, req.tenant?.id_prefix || 'RMT');
+    const ids = await getNextRenewalIdsBatch(tenantId, toInsert.length, req.tenant?.id_prefix || 'RMT', 4, client);
     const importedIds = [], customRows = [];
     for (let i = 0; i < toInsert.length; i++) {
       const { rec, category } = toInsert[i];
@@ -299,19 +363,20 @@ router.post('/:id/commit', authenticateToken, roles, async (req, res) => {
         [tenantId, s.signature, s.fileName.slice(0, 200), JSON.stringify(byHeader)]);
     }
     await client.query('COMMIT');
+    inTransaction = false;
     sessions.delete(req.params.id);
+    res.json({ batchId, imported: importedIds.length, updated, skippedDuplicates: skippedDup, skippedByUser, heldBack, servicesCreated, quality: result.quality, heldBackRows: summary.heldBack, value: result.value, insights: result.insights });
     broadcastEvent('renewals_updated', null);
     intelligenceCache.invalidate();
     recalculateUsage(tenantId).catch(e => console.error('[recalculateUsage]', e));
     scheduleRecompute(tenantId);
-    res.json({ batchId, imported: importedIds.length, updated, skippedDuplicates: skippedDup, skippedByUser, heldBack, servicesCreated, quality: result.quality, heldBackRows: summary.heldBack, value: result.value, insights: result.insights });
   } catch (err) {
-    await client.query('ROLLBACK').catch(() => {});
     console.error('[SmartImport commit]', err);
     if (!res.headersSent) res.status(500).json({ error: process.env.NODE_ENV !== 'production' ? err.message : 'The import failed and nothing was saved.' });
   } finally {
+    if (inTransaction) await client.query('ROLLBACK').catch(() => {});
     s.committing = false;
-    client.release();
+    client?.release();
   }
 });
 

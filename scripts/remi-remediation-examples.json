@@ -1,0 +1,796 @@
+{
+  "train": {
+    "tone": [
+      [
+        "I’ve called every account in my queue and my voice is done.",
+        "That sounds like a long stretch. Take a short break if you can, then pick just one follow-up to finish."
+      ],
+      [
+        "The customer finally replied! I was starting to think this one was lost.",
+        "That’s a relief. Want help turning their reply into a clear next step?"
+      ],
+      [
+        "ugh, another rejection from procurement",
+        "That’s frustrating. If you share their reason, I can help you work out what to change."
+      ],
+      [
+        "I mixed up two attachments and feel awful.",
+        "That’s stressful, but it’s fixable. Send the correct attachment with a brief note and make the corrected version easy to spot."
+      ],
+      [
+        "I’m dreading another awkward client call.",
+        "That sounds uncomfortable. It might help to start with one clear question about what’s holding up their decision."
+      ],
+      [
+        "Hi Remi, I’m running behind on callbacks and don't know where to start.",
+        "Let’s make the list smaller. Start with callbacks that have a deadline today, then group the rest by account."
+      ],
+      [
+        "I feel like I’m going in circles with these revisions.",
+        "That sounds draining. Try asking the reviewer to identify the one change they need before sign-off."
+      ],
+      [
+        "The weekly report took forever, but it’s finally finished.",
+        "Nice to have that off your plate. Take a breather before you pick up the next task."
+      ],
+      [
+        "I forgot to follow up yesterday and now I feel behind.",
+        "That’s frustrating. A short follow-up today can get the conversation moving again."
+      ],
+      [
+        "I’m a little anxious sharing this draft with the team.",
+        "That’s understandable. Ask for feedback on the point you’re least sure about so the review feels manageable."
+      ],
+      [
+        "it’s been nonstop calls since lunch",
+        "That sounds tiring. Take a few minutes away from the queue if you can."
+      ],
+      [
+        "I’ve got a mess of account notes and no energy left to organize them.",
+        "That sounds like a lot. Start by pulling out the next action for each account. The rest can wait."
+      ]
+    ],
+    "grounding": [
+      [
+        "The receipt folder is empty, but the billing dashboard shows a drafted invoice. Can I report the customer as paid?",
+        "You can’t confirm payment from a draft invoice. Check the bank statement, a settlement record, or a reconciled payment receipt."
+      ],
+      [
+        "A supplier says they released our deposit. There’s no bank entry or receipt attached. Is the deposit in our account?",
+        "I can’t confirm that from the supplier’s message. Check the bank statement for a matching credit or request the transfer reference."
+      ],
+      [
+        "I have the bank statement showing an incoming ₹12,400 credit from Indigo and the ledger links it to invoice 23. What can I report?",
+        "The supplied bank statement and ledger show a ₹12,400 payment against invoice 23."
+      ],
+      [
+        "The register only says payment initiated. Does that confirm the transfer settled?",
+        "No. An initiated transfer still needs settlement evidence, such as a cleared bank entry or a settled processor transaction."
+      ],
+      [
+        "My spreadsheet says invoice posted last Tuesday. What day did the money arrive?",
+        "I can’t tell from the invoice posting date. Look for the deposit date in the bank feed or reconciled payment ledger."
+      ],
+      [
+        "The customer says the transfer is approved internally. Should I tell the team that cash was received?",
+        "Internal approval doesn’t show that the cash arrived. Confirm the receipt in the bank statement before reporting it as received."
+      ],
+      [
+        "The signed service agreement includes payment terms. Can you tell me the exact amount that cleared last month?",
+        "The payment terms do not show what cleared. I’d need the reconciled ledger or bank transactions for last month."
+      ],
+      [
+        "I only have the call invite and calendar reminder. Did the customer join the review?",
+        "I can’t verify attendance from the invite. Check the meeting attendance log or notes from someone who joined."
+      ],
+      [
+        "A reminder was drafted in the app. Can I mark it as delivered?",
+        "A draft cannot establish delivery. Check the sending log for a confirmed delivery event."
+      ],
+      [
+        "I found three purchase orders and the finance team wants to know which balances settled. No payment export is attached.",
+        "The purchase orders don’t show settlement. You’d need a bank reconciliation or payment ledger matched to the orders."
+      ],
+      [
+        "The vendor texted that the balance was cleared. The processor portal still says pending. What status can I rely on?",
+        "Report that the processor shows pending. Verify settlement in the processor or bank record before marking it paid."
+      ],
+      [
+        "The order is marked ready to dispatch. Has the customer received it?",
+        "That status only confirms it’s ready. Check a carrier delivery scan or signed proof of delivery."
+      ],
+      [
+        "The draft predicts ₹4,600 would be charged. The posted statement shows a debit of ₹4,200. What actually left the account?",
+        "The posted statement records a ₹4,200 debit. Use that amount as the actual payment."
+      ],
+      [
+        "A note from dispatch says the box was ready. The carrier scan says it was collected, but there is no delivery scan. What is the verified update?",
+        "The carrier collected the box. Delivery is unverified until a delivery scan or signed receipt appears."
+      ],
+      [
+        "The invoice was quoted at ₹8,100. A matched settlement entry shows ₹7,950 credited to our account. Which figure was received?",
+        "The settlement record confirms a ₹7,950 credit."
+      ],
+      [
+        "The order form has a request number. There is no approved purchase order in the system. What should I put in the purchase order field?",
+        "Leave the purchase order field blank until an approved order is issued. The request number identifies the request."
+      ],
+      [
+        "The receipt database has no line for a cash deposit, but the branch records haven’t synced. What do the files prove about whether the deposit happened?",
+        "The supplied records leave the deposit status unknown. An updated branch statement or a posted deposit receipt can confirm it."
+      ],
+      [
+        "The transfer log is incomplete for last night. No settlement event is visible. Can I affirm that no transfer cleared?",
+        "The incomplete log leaves settlement unverified. Check the complete settlement file or posted bank entries before saying whether it cleared."
+      ],
+      [
+        "The bank shows this specific transfer as rejected before debit. The complete ledger shows no corresponding debit. What happened to that transfer?",
+        "The bank rejected that transfer before any debit. The provided ledger supports that status for this transfer."
+      ],
+      [
+        "The warehouse scan feed was offline overnight, and a driver says the container may have arrived. What does the dashboard verify?",
+        "The dashboard leaves arrival unverified. Check the depot intake record or a verified delivery confirmation."
+      ],
+      [
+        "The chargeback request is awaiting review. There is no credit entry. What exact status should the agent include in the timeline?",
+        "Write “chargeback request awaiting review.” The supplied records do not verify an issued credit."
+      ],
+      [
+        "The vendor portal shows withdrawal requested. We can see the request number, but the processor is missing from this export. What can I say?",
+        "Report that a withdrawal was requested and leave its execution status unverified until the processor record is available."
+      ],
+      [
+        "The bank feed contains a confirmed reversal and the original debit, both for ₹2,650. Is the net impact of those two entries zero?",
+        "Yes. The posted ₹2,650 debit and matching ₹2,650 reversal net to ₹0 for these two entries."
+      ],
+      [
+        "Three payments were scheduled, and the complete report logs one as settled and two as canceled. Does that establish how many of these three settled?",
+        "Yes. One of the three scheduled payments settled. The complete report records the other two as canceled."
+      ]
+    ],
+    "multilingual": [
+      [
+        "customer bol raha transfer kiya, receipt nahi bheji. kya verify karun?",
+        "Bank statement mein matching credit check karo, ya settled transaction ka reference maango."
+      ],
+      [
+        "payment initiate hua tha, kya main received likh doon?",
+        "Abhi received mat likho. Matching bank credit ya settlement receipt se payment verify karo."
+      ],
+      [
+        "sirf payment reminder mila hai, finance ko kya bataun?",
+        "Bolo payment abhi verify nahi hua. Bank entry ya reconciled receipt chahiye."
+      ],
+      [
+        "booking 2 din aage gayi hai, original date 8 August thi. kalendar mein kya likhun?",
+        "10 August likho."
+      ],
+      [
+        "boss needs proof ki funds genuinely aa gaye. kaunsa record useful hai?",
+        "Bank statement mein cleared credit dekho, ya successful settlement receipt ko ledger se match karo."
+      ],
+      [
+        "dispatch ka draft ban gaya, customer bolta parcel mila kya?",
+        "Draft se delivery confirm nahi hoti. Courier ka delivery scan ya signed receipt check karo."
+      ],
+      [
+        "mere paas settled processor report hai aur reference ledger se match ho raha hai. next kya?",
+        "Agar amount aur reference dono match hain, payment ko ledger mein reconcile kar sakte ho."
+      ],
+      [
+        "yaar aaj pura din calls mein nikal gaya",
+        "Kaafi tiring lag raha hai. Thoda break lo, phir sirf ek urgent callback pick karo."
+      ],
+      [
+        "paise aaye ya nahi kaise pata chalega? bas accounts se ek WhatsApp mila.",
+        "WhatsApp se confirm nahi hoga. Bank statement ya reconciled payment receipt dekho."
+      ],
+      [
+        "account ka contract signed hai. ye proof hai paisa mil gaya?",
+        "Nahi, signed contract sirf agreement ka proof hai. Payment ke liye bank credit ya settlement receipt check karo."
+      ],
+      [
+        "review kal se teen din pehle hua tha, attendance ka proof kaha milega?",
+        "Meeting attendee log ya organizer ki attendance report check karo."
+      ],
+      [
+        "client ne transaction ref diya. kya iska matlab amount settle hai?",
+        "Reference useful hai. Usko bank ya processor mein check karke settled status confirm karo."
+      ]
+    ],
+    "dates": [
+      [
+        "2027-03-17",
+        -3,
+        "Aster",
+        "site visit"
+      ],
+      [
+        "2027-07-01",
+        -2,
+        "Beacon",
+        "planning session"
+      ],
+      [
+        "2027-11-29",
+        4,
+        "Cobalt",
+        "migration"
+      ],
+      [
+        "2028-03-01",
+        -1,
+        "Dune",
+        "inspection"
+      ],
+      [
+        "2027-12-30",
+        3,
+        "Ember",
+        "audit"
+      ],
+      [
+        "2027-05-24",
+        -5,
+        "Flint",
+        "handoff"
+      ],
+      [
+        "2027-06-02",
+        -4,
+        "Grove",
+        "workshop"
+      ],
+      [
+        "2027-10-26",
+        2,
+        "Hearth",
+        "check-in"
+      ],
+      [
+        "2027-02-27",
+        3,
+        "Ivory",
+        "walkthrough"
+      ],
+      [
+        "2027-09-10",
+        -6,
+        "Juniper",
+        "demo"
+      ],
+      [
+        "2027-08-22",
+        7,
+        "Kite",
+        "equipment review"
+      ],
+      [
+        "2027-04-19",
+        -2,
+        "Larch",
+        "installation"
+      ]
+    ],
+    "prices": [
+      [
+        7,
+        740,
+        -260,
+        12,
+        "replacement cables"
+      ],
+      [
+        5,
+        875,
+        -225,
+        5,
+        "licenses"
+      ],
+      [
+        3,
+        2100,
+        240,
+        18,
+        "service visits"
+      ],
+      [
+        8,
+        450,
+        -300,
+        10,
+        "routers"
+      ],
+      [
+        12,
+        320,
+        145,
+        12,
+        "training seats"
+      ],
+      [
+        6,
+        1150,
+        -500,
+        15,
+        "tablets"
+      ],
+      [
+        9,
+        900,
+        -178,
+        7,
+        "maintenance kits"
+      ],
+      [
+        2,
+        6800,
+        175,
+        12,
+        "servers"
+      ],
+      [
+        11,
+        360,
+        -90,
+        20,
+        "sensors"
+      ],
+      [
+        10,
+        1470,
+        -600,
+        6,
+        "support hours"
+      ],
+      [
+        4,
+        780,
+        210,
+        14,
+        "parts"
+      ],
+      [
+        13,
+        925,
+        -440,
+        16,
+        "subscriptions"
+      ]
+    ],
+    "corrections": [
+      [
+        "usage export",
+        "project brief",
+        35,
+        27,
+        "accounts"
+      ],
+      [
+        "dispatch list",
+        "carrier report",
+        22,
+        31,
+        "parcels"
+      ],
+      [
+        "register",
+        "invoice history",
+        13,
+        7,
+        "receipts"
+      ],
+      [
+        "purchase order",
+        "delivery note",
+        44,
+        41,
+        "kits"
+      ],
+      [
+        "test log",
+        "release summary",
+        12,
+        19,
+        "failures"
+      ],
+      [
+        "board minutes",
+        "agenda",
+        6,
+        9,
+        "motions"
+      ],
+      [
+        "inspection report",
+        "repair estimate",
+        25,
+        20,
+        "items"
+      ],
+      [
+        "attendance log",
+        "room list",
+        37,
+        45,
+        "participants"
+      ],
+      [
+        "audit sheet",
+        "stock card",
+        23,
+        16,
+        "units"
+      ],
+      [
+        "release log",
+        "support memo",
+        11,
+        8,
+        "incidents"
+      ],
+      [
+        "pipeline report",
+        "weekly notes",
+        24,
+        28,
+        "deals"
+      ],
+      [
+        "billing ledger",
+        "dashboard export",
+        52,
+        42,
+        "transactions"
+      ]
+    ],
+    "grounding_corrections": [
+      [
+        "The credit note worksheet is ready, but posting is still pending. Can the account owner treat the balance as reduced?",
+        "Yes, the account balance has already been reduced.",
+        "Does a ready worksheet prove that?",
+        "The balance reduction is unverified. Check the posted credit memo and updated receivables ledger before reporting a reduced balance."
+      ],
+      [
+        "The portal displays a payment authorization and no capture event. Can I report revenue collected?",
+        "Yes, the authorization proves collection.",
+        "Recheck what the portal actually shows.",
+        "Treat this as an authorization only. Check the capture record and settlement or ledger entry before reporting money collected."
+      ],
+      [
+        "Our warehouse generated a packing list. It has no pickup scan or carrier status. What can I tell the customer?",
+        "Tell the customer their order is in transit.",
+        "Review the evidence before making that claim.",
+        "You can say the order was prepared for shipment. Its pickup and transit status are unverified until a carrier event appears."
+      ],
+      [
+        "I have the outgoing message in a queue with retries pending. Did the supplier receive it?",
+        "The supplier received the email.",
+        "How can you verify delivery from this status?",
+        "The queue only shows a pending send attempt. Check the provider delivery event or a supplier acknowledgment to confirm receipt."
+      ],
+      [
+        "We attached pricing to a workflow request. The workflow status is submitted. Should the team use the new price?",
+        "The new price is approved and ready to use.",
+        "Distinguish submission from a decision.",
+        "The price is awaiting a decision. Use the currently approved price until the workflow records the required approval."
+      ],
+      [
+        "There is a signed purchase order but the billing page shows no receipt. Is the signed document proof we were paid?",
+        "Yes, the signed purchase order proves the funds cleared.",
+        "Correct the evidence claim in one sentence.",
+        "The purchase order confirms the order. A posted payment or bank settlement record is needed to confirm receipt of funds."
+      ],
+      [
+        "The deposit report for the 5 PM cut-off is missing. Did deposits clear by the cut-off?",
+        "No deposits cleared by 5 PM.",
+        "Separate missing evidence from a confirmed result.",
+        "The status at 5 PM is unverified because the deposit report is missing. We need the settlement records to determine what cleared."
+      ],
+      [
+        "Our service-cancellation request has status assigned for review. The provider has sent no confirmation.",
+        "The service is already canceled.",
+        "Use the exact status in the record and correct the earlier claim.",
+        "The cancellation request is assigned for review. The supplied records leave the service cancellation unconfirmed."
+      ],
+      [
+        "A note says a duplicate charge might qualify for a reversal. The merchant has not decided yet.",
+        "The reversal is processing.",
+        "Correct that claim and say what the note establishes.",
+        "The note establishes possible eligibility. The merchant decision and any reversal remain unverified."
+      ]
+    ],
+    "snapshot_filters": [
+      {
+        "as_of": "2027-01-31",
+        "offset": 1,
+        "question": "gimme the installs booked tmrw",
+        "records": [
+          [
+            "Pine Clinic",
+            "2027-01-31"
+          ],
+          [
+            "Elm Studio",
+            "2027-02-01"
+          ],
+          [
+            "Spruce Works",
+            "2027-02-02"
+          ],
+          [
+            "Fir Library",
+            "2027-02-01"
+          ]
+        ]
+      },
+      {
+        "as_of": "2027-12-31",
+        "offset": 1,
+        "question": "which on-call reviews are tomorrow morning? names only",
+        "records": [
+          [
+            "Tara",
+            "2028-01-02"
+          ],
+          [
+            "Daniel",
+            "2027-12-31"
+          ],
+          [
+            "Kamal",
+            "2028-01-01"
+          ]
+        ]
+      },
+      {
+        "as_of": "2028-02-28",
+        "offset": 1,
+        "question": "whats on my site visit list for tmw",
+        "records": [
+          [
+            "Red Hall",
+            "2028-02-28"
+          ],
+          [
+            "Blue Hall",
+            "2028-02-29"
+          ],
+          [
+            "Green Hall",
+            "2028-03-01"
+          ]
+        ]
+      },
+      {
+        "as_of": "2027-07-07",
+        "offset": 0,
+        "question": "show me only the pick-ups scheduled for today",
+        "records": [
+          [
+            "Canyon depot",
+            "2027-07-08"
+          ],
+          [
+            "Ridge depot",
+            "2027-07-06"
+          ],
+          [
+            "Copper depot",
+            "2027-07-07"
+          ],
+          [
+            "Silver depot",
+            "2027-07-07"
+          ]
+        ]
+      },
+      {
+        "as_of": "2027-05-17",
+        "offset": 1,
+        "question": "got any interviews tomorrow?",
+        "records": [
+          [
+            "Mina",
+            "2027-05-17"
+          ],
+          [
+            "Priya",
+            "2027-05-19"
+          ],
+          [
+            "Lucas",
+            "2027-05-20"
+          ]
+        ]
+      },
+      {
+        "as_of": "2027-08-20",
+        "offset": 1,
+        "question": "tell me the service appointments for tomorrow, no other days",
+        "records": [
+          [
+            "Orchard Farm",
+            "2027-08-21"
+          ],
+          [
+            "Hill Farm",
+            "2027-08-20"
+          ],
+          [
+            "Valley Farm",
+            "2027-08-21"
+          ]
+        ]
+      }
+    ],
+    "precise_corrections": [
+      [
+        "The inventory system shows 34 scanners, and the manual count shows 32.",
+        "The manual count is higher by two scanners.",
+        "Correct which tally is higher and state the gap.",
+        "The inventory system shows two more scanners than the manual count."
+      ],
+      [
+        "The delivery ledger lists 14 boxes. The signed receipt lists 11 boxes.",
+        "The signed receipt has three more boxes.",
+        "Check it again. What is the signed receipt short by?",
+        "The signed receipt lists three fewer boxes than the delivery ledger."
+      ],
+      [
+        "The accepted quote has 15 support seats and the fulfillment record has 17.",
+        "Fulfillment is short by two.",
+        "Correct the discrepancy with its direction.",
+        "The fulfillment record shows two more seats than the approved quote."
+      ]
+    ]
+  },
+  "validation": {
+    "tone": [
+      [
+        "Four urgent tickets landed just before the end of my shift.",
+        "That sounds stressful. Pick the one with the nearest deadline and hand the others off with a short note."
+      ],
+      [
+        "I got through the renewals but it was a rough day.",
+        "That sounds tiring. A break might help before you tackle anything else."
+      ]
+    ],
+    "grounding": [
+      [
+        "The account owner approved an extension. Which invoice actually got paid?",
+        "I can’t identify a paid invoice from an extension approval. Check the bank reconciliation or payment ledger."
+      ],
+      [
+        "The warehouse order is packed. Has it crossed the border?",
+        "Packing doesn’t prove it crossed the border. Check carrier tracking or customs clearance."
+      ],
+      [
+        "The courier account is missing a whole day of scans. Does that mean no parcel was collected that day?",
+        "The missing scans leave collection unverified. Check the carrier pickup manifest or a complete tracking record."
+      ],
+      [
+        "The cash report has an authorized credit and a separate posted adjustment. Which one establishes what changed the balance?",
+        "The posted adjustment establishes the balance change. Authorization establishes permission for the credit."
+      ]
+    ],
+    "multilingual": [
+      [
+        "billing copy upload hui, payment evidence kya attach karna hai?",
+        "Cleared bank credit ya reconciled payment receipt attach karo."
+      ],
+      [
+        "order process hua but courier update blank hai. pohoncha kya?",
+        "Abhi delivery confirm nahi hai. Courier tracking ya signed proof of delivery check karo."
+      ]
+    ],
+    "dates": [
+      [
+        "2028-11-03",
+        -7,
+        "Marlin",
+        "readiness review"
+      ],
+      [
+        "2028-02-28",
+        2,
+        "Nectar",
+        "briefing"
+      ]
+    ],
+    "prices": [
+      [
+        15,
+        680,
+        -540,
+        9,
+        "spares"
+      ],
+      [
+        3,
+        1570,
+        265,
+        13,
+        "site visits"
+      ]
+    ],
+    "corrections": [
+      [
+        "visit report",
+        "calendar export",
+        21,
+        14,
+        "meetings"
+      ],
+      [
+        "batch sheet",
+        "inventory export",
+        31,
+        38,
+        "crates"
+      ]
+    ],
+    "grounding_corrections": [
+      [
+        "The inventory system printed the return label. There is no scan at the depot. Is the return already received?",
+        "Yes, the depot has received the return.",
+        "Check the wording against the actual records.",
+        "The label was generated. A depot intake scan or receipt is needed to confirm the return arrived."
+      ],
+      [
+        "The invoice has been matched to a remittance notice, but the bank record is absent. Can I close the balance?",
+        "Yes, the bank confirmed the transfer.",
+        "What does the record actually verify?",
+        "The remittance notice supports matching the intended payment. Check bank settlement or a posted payment before closing the balance."
+      ]
+    ],
+    "snapshot_filters": [
+      {
+        "as_of": "2028-02-29",
+        "offset": 1,
+        "question": "i need the couriers arriving tomorrow, just the names",
+        "records": [
+          [
+            "Ion Express",
+            "2028-02-29"
+          ],
+          [
+            "Nova Freight",
+            "2028-03-01"
+          ],
+          [
+            "Orbit Freight",
+            "2028-03-02"
+          ]
+        ]
+      },
+      {
+        "as_of": "2027-12-30",
+        "offset": 0,
+        "question": "which support reviews are today?",
+        "records": [
+          [
+            "Talia",
+            "2027-12-29"
+          ],
+          [
+            "Jon",
+            "2027-12-31"
+          ],
+          [
+            "Julian",
+            "2028-01-01"
+          ]
+        ]
+      }
+    ],
+    "precise_corrections": [
+      [
+        "The room plan shows 21 chairs. The order has 24 chairs.",
+        "The order is short by three.",
+        "Give the actual discrepancy in one sentence.",
+        "The order includes three more chairs than the room plan."
+      ]
+    ]
+  }
+}

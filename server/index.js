@@ -297,7 +297,8 @@ app.use(cookieParser()); // Parse HttpOnly refresh-token cookie
 // (query strings can contain tokens / sensitive params)
 // ============================================================
 app.use((req, res, next) => {
-  console.log(`[HTTP] ${req.method} ${req.path}`);
+  const logPath = req.path.replace(/^(\/api\/quotations\/verify-token\/)[^/]+/i, '$1[redacted]');
+  console.log(`[HTTP] ${req.method} ${logPath}`);
   next();
 });
 
@@ -307,7 +308,7 @@ import agentRoutes from './routes/agent.js';
 import clientPortalRoutes from './routes/clientPortal.js';
 import tenantPaymentsRoutes from './routes/tenantPayments.js';
 
-import { resolveTenant } from './middleware/tenant.js';
+import { bindQuotationLinkTenant, resolveTenant } from './middleware/tenant.js';
 import { checkDatabaseReady, initDb } from './db.js';
 
 app.get('/api/live', (_req, res) => {
@@ -338,6 +339,9 @@ app.use('/api/notify/open', openRouter);
 // ============================================================
 // Multi-Tenant Context Resolution (Subdomain / Header / ALS)
 // ============================================================
+app.get('/api/quotations/verify-token/:token', bindQuotationLinkTenant);
+app.post('/api/quotations/respond', bindQuotationLinkTenant);
+app.get('/api/quotations/one-click-respond', bindQuotationLinkTenant);
 app.use('/api', resolveTenant);
 
 // ============================================================
@@ -487,7 +491,7 @@ try {
   process.exit(1);
 }
 
-app.listen(PORT, async () => {
+const server = app.listen(PORT, async () => {
   console.log(`🚀 RMT API running on http://localhost:${PORT}`);
   await startRealtimeSubscriber();
 
@@ -499,6 +503,15 @@ app.listen(PORT, async () => {
   await provision();
   setInterval(provision, 60 * 60 * 1000);
   console.log('🧪 DEMO SANDBOX — active and available at /login.');
+});
+
+server.on('error', (err) => {
+  if (err?.code === 'EADDRINUSE') {
+    console.error(`❌ Port ${PORT} is already in use by another process. Stop it (e.g. \`fuser -k ${PORT}/tcp\`) or set a different PORT.`);
+    process.exit(1);
+  }
+  console.error('🔥 [Server Listen Error]', err?.message || err);
+  process.exit(1);
 });
 
 // Prevent closed terminal/pipe EPIPE errors from crashing or spinning the event loop

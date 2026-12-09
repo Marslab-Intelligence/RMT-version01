@@ -1,0 +1,204 @@
+{
+  "train_examples": 10000,
+  "dataset_sha256": {
+    "train": "49daf5376781f23415b66eda238d861229d2c4ae26622d5c015d4c0039e85221",
+    "validation": "1f9cc8f3e0e33d5c393229bf10dd11081030992e5769ab592101efbc1f25e5ca",
+    "test": "05d340bb61d6bf5f85fbdaff064506d417243e994ad1f5680e4c3363fbe4d4d7"
+  },
+  "labels": {
+    "coordination": 2004,
+    "application": 2004,
+    "finance": 1977,
+    "execution": 1949,
+    "renewals": 2066
+  },
+  "validation": {
+    "examples": 440,
+    "correct": 421,
+    "confusion": {
+      "application": {
+        "application": 89,
+        "coordination": 7,
+        "renewals": 2
+      },
+      "coordination": {
+        "coordination": 82,
+        "execution": 2,
+        "application": 2,
+        "finance": 1,
+        "renewals": 1
+      },
+      "execution": {
+        "execution": 76
+      },
+      "renewals": {
+        "renewals": 94,
+        "application": 2,
+        "coordination": 1
+      },
+      "finance": {
+        "finance": 80,
+        "application": 1
+      }
+    },
+    "authored": []
+  },
+  "test": {
+    "examples": 482,
+    "correct": 448,
+    "confusion": {
+      "renewals": {
+        "renewals": 110,
+        "coordination": 2,
+        "application": 2
+      },
+      "coordination": {
+        "coordination": 92,
+        "execution": 2,
+        "finance": 1,
+        "renewals": 2,
+        "application": 2
+      },
+      "finance": {
+        "finance": 86,
+        "renewals": 1,
+        "execution": 2,
+        "coordination": 1
+      },
+      "execution": {
+        "execution": 80,
+        "coordination": 2,
+        "application": 1
+      },
+      "application": {
+        "application": 80,
+        "coordination": 8,
+        "renewals": 3,
+        "finance": 1,
+        "execution": 4
+      }
+    },
+    "authored": [
+      {
+        "id": "test-00024",
+        "expected": "execution",
+        "predicted": "execution"
+      },
+      {
+        "id": "test-00037",
+        "expected": "execution",
+        "predicted": "execution"
+      },
+      {
+        "id": "test-00038",
+        "expected": "finance",
+        "predicted": "renewals"
+      },
+      {
+        "id": "test-00078",
+        "expected": "renewals",
+        "predicted": "renewals"
+      },
+      {
+        "id": "test-00092",
+        "expected": "coordination",
+        "predicted": "execution"
+      },
+      {
+        "id": "test-00116",
+        "expected": "coordination",
+        "predicted": "coordination"
+      },
+      {
+        "id": "test-00134",
+        "expected": "execution",
+        "predicted": "coordination"
+      },
+      {
+        "id": "test-00179",
+        "expected": "renewals",
+        "predicted": "renewals"
+      },
+      {
+        "id": "test-00188",
+        "expected": "finance",
+        "predicted": "finance"
+      },
+      {
+        "id": "test-00215",
+        "expected": "finance",
+        "predicted": "execution"
+      },
+      {
+        "id": "test-00224",
+        "expected": "renewals",
+        "predicted": "renewals"
+      },
+      {
+        "id": "test-00247",
+        "expected": "execution",
+        "predicted": "coordination"
+      },
+      {
+        "id": "test-00250",
+        "expected": "application",
+        "predicted": "execution"
+      },
+      {
+        "id": "test-00269",
+        "expected": "finance",
+        "predicted": "coordination"
+      },
+      {
+        "id": "test-00284",
+        "expected": "coordination",
+        "predicted": "execution"
+      },
+      {
+        "id": "test-00316",
+        "expected": "coordination",
+        "predicted": "coordination"
+      },
+      {
+        "id": "test-00320",
+        "expected": "execution",
+        "predicted": "application"
+      },
+      {
+        "id": "test-00341",
+        "expected": "coordination",
+        "predicted": "coordination"
+      },
+      {
+        "id": "test-00424",
+        "expected": "application",
+        "predicted": "execution"
+      },
+      {
+        "id": "test-00425",
+        "expected": "renewals",
+        "predicted": "renewals"
+      },
+      {
+        "id": "test-00432",
+        "expected": "renewals",
+        "predicted": "renewals"
+      },
+      {
+        "id": "test-00437",
+        "expected": "coordination",
+        "predicted": "renewals"
+      },
+      {
+        "id": "test-00459",
+        "expected": "finance",
+        "predicted": "finance"
+      },
+      {
+        "id": "test-00465",
+        "expected": "coordination",
+        "predicted": "application"
+      }
+    ]
+  }
+}

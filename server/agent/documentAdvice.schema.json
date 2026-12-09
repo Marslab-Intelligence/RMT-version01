@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["decision", "client_choice", "category_choice", "missing_fields", "message"],
+  "properties": {
+    "decision": {"enum": ["renewal_preview", "review", "clarify", "duplicate_review", "wait_approval", "blocked", "confirmed", "failed"]},
+    "client_choice": {"type": ["integer", "null"], "minimum": 1, "maximum": 255},
+    "category_choice": {"type": ["integer", "null"], "minimum": 1, "maximum": 255},
+    "missing_fields": {
+      "type": "array",
+      "uniqueItems": true,
+      "maxItems": 8,
+      "items": {"enum": ["client_name", "service", "client_email", "renewal_date", "value", "currency", "due_date"]}
+    },
+    "message": {"type": "string", "minLength": 1, "maxLength": 280}
+  }
+}

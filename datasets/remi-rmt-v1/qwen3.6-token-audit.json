@@ -1,0 +1,47 @@
+{
+  "mode": "token-audit",
+  "base_revision": "345d467b117d1fd5eda9b879a5988de9ae5f47a7",
+  "seed": 42,
+  "dataset_sha256": {
+    "train": "6c575858551dcc2039d872d6310b697c4a939d65e8797d9ccfca3dd1b9633fc7",
+    "validation": "3deb14806f31522f2e701bc96029465852ea8ff09e53166c984c37f276f528c0"
+  },
+  "weights_kind": "pinned-checkpoint",
+  "template_sha256": "1b8361565cc35d47551d342214cff341c0f1a9685ce529c7ce31de0ed3616248",
+  "tokenizer_sha256": "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42",
+  "approval_sha256": null,
+  "settings": {
+    "steps": 8,
+    "lr": 1e-05,
+    "batch": 1,
+    "accum": 4,
+    "max_length": 1280
+  },
+  "tool_evaluation_sha256": "be9971180f82b044fb0d449f13afa318f6fa8786b1b6d0990ee2a9f783b8f91e",
+  "token_audit": {
+    "train": {
+      "examples": 370,
+      "max_tokens": 960,
+      "p95_tokens": 782,
+      "masked_historical_turns": 23,
+      "tool_call_turns": 30,
+      "supervised_tokens": 7714
+    },
+    "validation": {
+      "examples": 80,
+      "max_tokens": 1096,
+      "p95_tokens": 780,
+      "masked_historical_turns": 4,
+      "tool_call_turns": 6,
+      "supervised_tokens": 1859
+    },
+    "tool_evaluation": {
+      "examples": 98,
+      "max_tokens": 1097,
+      "p95_tokens": 791,
+      "masked_historical_turns": 6,
+      "tool_call_turns": 8,
+      "supervised_tokens": 1885
+    }
+  }
+}

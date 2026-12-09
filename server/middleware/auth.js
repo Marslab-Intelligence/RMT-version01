@@ -2,6 +2,7 @@ import jwt from 'jsonwebtoken';
 import dotenv from 'dotenv';
 import db from '../db.js';
 import { updateTenantContext } from '../context/tenantContext.js';
+import { loadMasterSession, masterSessionFailure } from '../platform/platformMiddleware.js';
 dotenv.config();
 
 // No hardcoded fallback: a leaked default here would let anyone forge a
@@ -40,19 +41,28 @@ export async function authenticateToken(req, res, next) {
     
     // Check if user is active in DB within this tenant or platform
     if (decoded.role === 'master_admin' || decoded.role === 'master') {
-      const { rows: mRows } = await db.query('SELECT is_active FROM platform.master_admins WHERE id = $1', [decoded.id]);
-      if (mRows.length === 0 || !mRows[0].is_active) {
-        return res.status(403).json({ error: 'Account is deactivated.' });
+      if (decoded.sessionToken) {
+        const session = await loadMasterSession(decoded.sessionToken);
+        const failure = masterSessionFailure(session?.id === decoded.id ? session : null, req.ip);
+        if (failure) return res.status(failure.status).json({ error: failure.error });
+      } else {
+        const { rows: [admin] } = await db.query('SELECT is_active FROM platform.master_admins WHERE id = $1', [decoded.id]);
+        if (!admin?.is_active) return res.status(403).json({ error: 'Account is deactivated.' });
       }
     } else {
-      const { rows } = await db.query('SELECT is_active, tenant_id, role FROM users WHERE id = $1', [decoded.id]);
+      const { rows } = await db.query('SELECT is_active, tenant_id, role, department_id, category_id, full_name, email FROM users WHERE id = $1', [decoded.id]);
       if (rows.length === 0 || !rows[0].is_active) {
         return res.status(403).json({ error: 'Account is deactivated.' });
       }
-      // A token must never outlive a change of role (for example Infra Manager promoted or demoted).
-      if (decoded.role === 'infra_manager' && rows[0].role !== 'infra_manager') {
+      const account = rows[0];
+      if (decoded.role !== account.role || (decoded.tenantId ?? null) !== (account.tenant_id ?? null)) {
         return res.status(403).json({ error: 'Your profile changed. Please sign in again.' });
       }
+      // Scope decisions use current assignments, including changes made during an access-token lifetime.
+      Object.assign(decoded, {
+        departmentId: account.department_id, categoryId: account.category_id,
+        fullName: account.full_name, email: account.email,
+      });
     }
 
     req.user = decoded;
@@ -85,13 +95,14 @@ export async function authenticateToken(req, res, next) {
       const isAuthSelfAction = (url.startsWith('/api/auth/') && !url.startsWith('/api/auth/recovery/admin-assist')) || url.startsWith('/api/support/') || url.startsWith('/api/account/');
       const isIntelligenceQuery = url.startsWith('/api/ceo/intelligence/query') || url.startsWith('/api/assistant/ask');
       const voicePath = url.split('?')[0];
+      const isDocumentReview = req.method === 'POST' && /^\/api\/import\/remi\/analyze\/?$/i.test(voicePath);
       const isVoiceRequest = (req.method === 'POST' && (
         voicePath === '/api/assistant/voice/sessions'
         || /^\/api\/assistant\/voice\/sessions\/[a-f0-9-]{36}\/briefing$/.test(voicePath)
       )) || (req.method === 'DELETE' && /^\/api\/assistant\/voice\/sessions\/[a-f0-9-]{36}$/.test(voicePath));
       // The CEO's own review preferences (alert lines, monthly email) are not operational data
       const isOwnReviewSetting = url.startsWith('/api/ceo/compare/settings') || url.startsWith('/api/ceo/compare/send-test');
-      if (!isAuthSelfAction && !isIntelligenceQuery && !isOwnReviewSetting && !isVoiceRequest) {
+      if (!isAuthSelfAction && !isIntelligenceQuery && !isOwnReviewSetting && !isVoiceRequest && !isDocumentReview) {
         return res.status(403).json({ error: 'Forbidden: CEO role has strictly read-only access. Operational mutations are not permitted.' });
       }
     }

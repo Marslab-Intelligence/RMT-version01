@@ -41,19 +41,20 @@ export async function getNextRenewalId(tenantId, idPrefix = null, padLength = 4)
  * @param {number} count - Number of IDs to reserve
  * @param {string} [idPrefix=null] - Prefix
  * @param {number} [padLength=4] - Minimum digits padding
+ * @param {object} [connection=db] - Active database transaction when called from an import
  * @returns {Promise<string[]>} List of allocated IDs
  */
-export async function getNextRenewalIdsBatch(tenantId, count, idPrefix = null, padLength = 4) {
+export async function getNextRenewalIdsBatch(tenantId, count, idPrefix = null, padLength = 4, connection = db) {
   if (!tenantId) throw new Error('tenantId is required');
   if (count <= 0) return [];
 
   let prefix = idPrefix;
   if (!prefix) {
-    const { rows: tRows } = await db.query('SELECT id_prefix FROM tenants WHERE id = $1', [tenantId]);
+    const { rows: tRows } = await connection.query('SELECT id_prefix FROM tenants WHERE id = $1', [tenantId]);
     prefix = tRows[0]?.id_prefix || 'RMT';
   }
 
-  const { rows } = await db.query(`
+  const { rows } = await connection.query(`
     INSERT INTO tenant_counters (tenant_id, counter_type, last_val, updated_at)
     VALUES ($1, 'renewal', $2, CURRENT_TIMESTAMP)
     ON CONFLICT (tenant_id, counter_type)

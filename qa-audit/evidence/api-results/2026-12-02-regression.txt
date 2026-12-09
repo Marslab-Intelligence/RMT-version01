@@ -1,0 +1,151 @@
+Baseline Node TAP totals
+# tests 415
+# pass 408
+# fail 0
+# cancelled 7
+# skipped 0
+# duration_ms 13728.994455
+
+Current Node TAP totals
+# tests 417
+# pass 417
+# fail 0
+# cancelled 0
+# skipped 0
+# duration_ms 27117.544501
+
+Selected named regressions
+ok 37 - Departments & Team Hub Remodel — Plan Limits, Mandatory Admin, Service Groups & Renewal Dropdown
+ok 106 - CEO renewal command returns exact calendar dates from dated PostgreSQL renewals
+ok 107 - tenant support creates and reads a persisted ticket with the application role
+
+Final browser HTTP and Puppeteer smoke
+PASS HTTP /api/live
+PASS HTTP /api/ready
+PASS HTTP /api/health
+PASS HTTP /api/version
+PASS HTTP /api/assistant/tasks
+PASS HTTP /api/account/remi-profile
+PASS Chromium login form desktop
+PASS Chromium login form mobile
+PASS Demo accounts support keyboard selection
+PASS Anonymous Remi route redirects to login
+PASS Fixture Super Admin signs in through the demo form
+PASS Activity Logs can select a workspace user
+PASS Reports portfolio labels fit at 360 px and 390 px
+PASS Reports exports a filtered client name containing a hash intact
+PASS Browser has no uncaught page errors
+
+Browser business workflows
+PASS Renewal search, empty result, confirmation save, reload and PostgreSQL persistence
+PASS Tenant Support submission validates required fields and persists the ticket and initial thread
+PASS Reports totals, drilldown search, CSV and Escape
+PASS Field Dispatch locator opens and controls map zoom
+Logout HTTP 200
+PASS Sign out revokes access after reload
+
+Master console verification
+PASS Master MFA enrollment and dashboard entry
+PASS Master Settings in-app action
+FAIL Master session reload: /api/auth/refresh HTTP 401 and browser redirected to /login
+
+CSV boundary evidence
+Before: 312 bytes, file ended at first hash, complete name absent.
+After: complete synthetic name survived the browser download.
+
+Quotation and Field Operations checks
+PASS Quote draft validation and persisted quote totals
+PASS Field Map API rejects 1 and 201 characters and invalid coordinates
+PASS Opt-in browser session location saves the synthetic coordinates
+
+Sidebar navigation
+56 of 57 initial sidebar observations passed. The remaining link passed the focused retest.
+PASS Super Admin Notifications → Field Operations sidebar link
+PASS Browser back and forward across Notifications and Field Operations
+
+Disposable PostgreSQL restart
+During outage: /api/live 200, /api/ready 503, /api/health 503. After restart: /api/ready 200.
+
+Clean-install dependency audit
+Original production tree: critical 2, high 8, moderate 7, low 1.
+Patched production and full trees: critical 0, high 0, moderate 5, low 0.
+
+Final Node TAP totals with patched lockfile and Master session fix
+# tests 418
+# pass 418
+# fail 0
+# cancelled 0
+# skipped 0
+# duration_ms 14562.355582
+
+Final HTTP and Chromium smoke with patched lockfile
+PASS HTTP /api/live
+PASS HTTP /api/ready
+PASS HTTP /api/health
+PASS HTTP /api/version
+PASS HTTP /api/assistant/tasks
+PASS HTTP /api/account/remi-profile
+PASS Chromium login form desktop
+PASS Chromium login form mobile
+PASS Demo accounts support keyboard selection
+PASS Anonymous Remi route redirects to login
+PASS Signup success describes the active account and sign-in action
+PASS Fixture Super Admin signs in through the demo form
+PASS Activity Logs can select a workspace user
+PASS Reports portfolio labels fit at 360 px and 390 px
+PASS Reports exports a filtered client name containing a hash intact
+PASS Browser has no uncaught page errors
+
+Master browser retest
+PASS Master MFA enrollment and dashboard entry
+PASS Master Settings in-app action
+PASS Master Admin reload restored the authenticated dashboard
+PASS Master Settings authenticated deep link
+PASS Master sign-out revoked the stored session and restored the route guard
+
+Signup and Remi before targeted fixes
+PASS Remi browser query, answer and conversation reload with provider disconnected
+PASS Signup validates blank form, persists a synthetic account and rejects duplicate email
+
+Final full Node TAP totals after public quotation fix
+# tests 419
+# pass 419
+# fail 0
+# cancelled 0
+# skipped 0
+# duration_ms 13891.800703
+# Subtest: Public quotation links resolve the issuing tenant on a shared host
+ok 99 - Public quotation links resolve the issuing tenant on a shared host
+
+Final HTTP and Chromium smoke after both approved fixes
+PASS HTTP /api/live
+PASS HTTP /api/ready
+PASS HTTP /api/health
+PASS HTTP /api/version
+PASS HTTP /api/assistant/tasks
+PASS HTTP /api/account/remi-profile
+PASS Chromium login form desktop
+PASS Chromium login form mobile
+PASS Keyboard focus stays in visible authentication controls
+PASS Demo accounts support keyboard selection
+PASS Anonymous Remi route redirects to login
+PASS Signup success describes the active account and sign-in action
+PASS Fixture Super Admin signs in through the demo form
+PASS Activity Logs can select a workspace user
+PASS Reports portfolio labels fit at 360 px and 390 px
+PASS Reports exports a filtered client name containing a hash intact
+PASS Browser has no uncaught page errors
+
+Public quotation before and after
+Fixture quote generated and PostgreSQL stored the sent state
+FAIL Anonymous sent quote rendered invalid link and verification returned HTTP 404
+Fixture quote generated and PostgreSQL stored the sent state
+PASS Anonymous quote link accepted and PostgreSQL saved the agreed state
+Persistence confirmed: agreed quote, one renewal, issuer and renewal tenant match.
+
+Appearance verification through Settings
+PASS Dark theme persisted through reload and 7 tenant paths at 1440 px
+PASS Light theme persisted through reload and 7 tenant paths at 1440 px
+PASS Dark theme persisted through reload and 7 tenant paths at 390 px
+PASS Light theme persisted through reload and 7 tenant paths at 390 px
+Legacy sidebar-toggle script: 13 setup checks could not find the previous control.

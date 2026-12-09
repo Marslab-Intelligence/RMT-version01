@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { sanitizeRecordText, sanitizeContext } from '../server/agent/cognitive/injectionGuard.js';
 import { plan, GOALS } from '../server/agent/cognitive/planner.js';
-import { TOOLS, listToolsForRole } from '../server/agent/tools/registry.js';
+import { TOOLS, listToolsForRole, validateToolInput, ToolInputError, ToolScopeError } from '../server/agent/tools/registry.js';
 import { parseGoalText } from '../server/agent/dotEngine.js';
 
 test('injection guard: strips imperative overrides hidden in record text, leaves normal text alone', () => {
@@ -59,8 +59,9 @@ test('tool registry: every tool declares a risk tier and args schema; read tools
     assert.equal(typeof t.effects, 'function');
     assert.equal(typeof t.run, 'function');
   }
-  const catalogue = listToolsForRole('user');
+  const catalogue = listToolsForRole({ role: 'super_admin', tenantId: 'test' });
   assert.equal(catalogue.length, names.length);
+  assert.ok(catalogue.every((t) => t.inputSchema.type === 'object' && t.outputSchema));
   assert.ok(catalogue.every((t) => t.description && t.description.length > 5));
 });
 
@@ -79,4 +80,41 @@ test('goal parser: understands the renewal-rate and overdue-payment examples fro
   const c = parseGoalText('Just keep an eye on things for me');
   assert.equal(c.understood, false);
   assert.deepEqual(c.monitoring_scope, {});
+});
+
+test('registry discovery and invocation enforce the same account policies', async () => {
+  const user = { role: 'user', tenantId: 'test' };
+  const catalogue = listToolsForRole(user);
+  assert.ok(catalogue.some((tool) => tool.name === 'get_renewal'));
+  assert.ok(catalogue.every((tool) => !tool.permissions.includes('finance')));
+  assert.ok(listToolsForRole({ ...user, role: 'ceo' }).every((tool) => tool.risk === 'read'));
+  assert.deepEqual(listToolsForRole(user, { id: 'other' }), []);
+  assert.deepEqual(listToolsForRole({ role: 'super_admin' }), []);
+  assert.equal(TOOLS.constructor, undefined);
+  const noQuery = { query() { assert.fail('invalid input or scope must fail before querying'); } };
+  await assert.rejects(TOOLS.list_overdue_payments.run({}, { user, db: noQuery }), ToolScopeError);
+  await assert.rejects(TOOLS.get_renewal.run({ id: '42garbage' }, { user, db: noQuery }), ToolInputError);
+  const search = catalogue.find((tool) => tool.name === 'search_renewals');
+  assert.equal(search.inputSchema.properties.limit.maximum, 50);
+  assert.equal(validateToolInput('search_renewals', { limit: 90 }, { user }).limit, 50);
+  assert.throws(() => validateToolInput('search_renewals', { limit: -1 }, { user }), ToolInputError);
+  assert.throws(() => validateToolInput('search_renewals', { unexpected: 1 }, { user }), ToolInputError);
+  assert.throws(() => validateToolInput('schedule_followup', { renewalId: 42, dueDate: '2026-02-30' }, { user }), ToolInputError);
+});
+
+test('registry rejects invalid runtime output and strips finance fields from renewal details', async () => {
+  const user = { role: 'user', tenantId: 'test', fullName: 'Example Owner' };
+  const row = { id: 42, tenant_id: 'test', owner: user.fullName, description: 'Followed up.',
+    purchase_cost: '10', total_purchase_cost: '10', profit: '2', invoice_value: '100', payment_amount: '40' };
+  const fixture = { async query(_sql, params) {
+    assert.deepEqual(params, [42, 'test']);
+    return { rows: [row] };
+  } };
+  const result = await TOOLS.get_renewal.run({ id: '42' }, { user, db: fixture });
+  for (const key of ['purchase_cost', 'total_purchase_cost', 'profit', 'invoice_value', 'payment_amount']) {
+    assert.equal(Object.hasOwn(result.renewal, key), false, key);
+  }
+  await assert.rejects(TOOLS.summarize_renewals.run({}, {
+    user, db: { async query() { return { rows: [{ open: 'invalid' }] }; } },
+  }), /invalid result/);
 });

@@ -24,6 +24,10 @@ function setCachedTenant(key, tenant) {
 }
 
 export function extractTenantIdentifier(req) {
+  if (req.quotationLinkTenantId) {
+    return { type: 'id', value: req.quotationLinkTenantId };
+  }
+
   // 1. Explicit request headers (for API clients, tests, webhooks)
   const headerId = req.headers['x-tenant-id'];
   if (headerId && typeof headerId === 'string' && headerId.trim()) {
@@ -70,6 +74,24 @@ export function extractTenantIdentifier(req) {
 
   // Fallback to default tenant
   return { type: 'slug', value: 'marslab' };
+}
+
+export async function bindQuotationLinkTenant(req, res, next) {
+  const value = req.params.token ?? (req.method === 'POST' ? req.body?.token : req.query.token);
+  if (typeof value !== 'string' || !value.trim()) return next();
+
+  try {
+    // The token is the credential for a public quote link. Only resolve its tenant here.
+    const { rows: [quote] } = await db.query(
+      'SELECT tenant_id FROM marslab_schema.quotations WHERE response_token = $1',
+      [value.trim()]
+    );
+    if (quote?.tenant_id) req.quotationLinkTenantId = quote.tenant_id;
+    return next();
+  } catch (error) {
+    console.error('[Quotation link tenant resolution]', error.message);
+    return res.status(503).json({ error: 'Could not load the quotation. Please try again.' });
+  }
 }
 
 export async function resolveTenant(req, res, next) {

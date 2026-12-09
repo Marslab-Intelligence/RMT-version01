@@ -2,6 +2,7 @@ import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import db from '../server/db.js';
 import { ensureTestDb } from './setupTestDb.js';
+import { decideDotStep, listPendingDotSteps } from '../server/agent/dotEngine.js';
 import { ask } from '../server/services/nlq/engine.js';
 
 let tenant, user, renewal;
@@ -108,4 +109,33 @@ test('ask RMT: approving an already-decided step is reported clearly, not silent
     [tenant.id, JSON.stringify({ renewalId: renewal.id, note: 'x' }), user.id]);
   const r = await ask(`approve step ${step.id}`, user, tenant);
   assert.match(r.answer, /already done/);
+});
+
+test('approval scope blocks cached drafts and concurrent decisions write once', async () => {
+  const { rows: [note, draft] } = await db.query(
+    `INSERT INTO agent_dot_steps (tenant_id, step_index, tool, args, risk, status, result)
+     VALUES ($1, 0, 'add_note', $2, 'write_reversible', 'pending', NULL),
+       ($1, 0, 'draft_client_email', $3, 'external_send', 'pending', $4)
+     RETURNING id`, [tenant.id, { renewalId: renewal.id, note: 'Concurrent registry check' },
+      { renewalId: renewal.id }, { preview: true, draft: { subject: 'Private preview', body: 'Private body' } }]);
+  const reviewer = { ...user, role: 'dept_admin', departmentId: -1 };
+  const denied = await ask(`approve step ${draft.id}`, reviewer, tenant);
+  assert.match(denied.answer, /cannot access/);
+  assert.ok(!(await listPendingDotSteps({ user: reviewer, tenant })).some((step) => step.id === draft.id));
+
+  const outcomes = await Promise.allSettled([
+    decideDotStep(note.id, 'approve', { user, tenant }),
+    decideDotStep(note.id, 'approve', { user, tenant }),
+  ]);
+  assert.equal(outcomes.filter((outcome) => outcome.status === 'fulfilled').length, 1);
+  assert.equal(outcomes.find((outcome) => outcome.status === 'rejected').reason.status, 409);
+  const log = await db.query('SELECT id FROM agent_write_log WHERE step_id = $1', [note.id]);
+  assert.equal(log.rowCount, 1);
+});
+
+test('chat discovery renders live tool descriptions for the signed-in role', async () => {
+  const response = await ask('What tools can you use?', { ...user, role: 'ceo' }, tenant);
+  assert.equal(response.intent, 'tool_discovery');
+  assert.ok(response.table.rows.some(([tool]) => tool === 'summarize unpaid invoices'));
+  assert.ok(response.table.rows.every((row) => row[2] === 'None'));
 });

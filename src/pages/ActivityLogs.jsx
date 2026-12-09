@@ -153,9 +153,10 @@ export default function ActivityLogs() {
     return response.json();
   }, [authFetch]);
   const loadUsers = useCallback(async (signal) => {
-    const response = await fetch('/api/auth/demo/users', { signal });
-    return response.ok ? response.json() : [];
-  }, []);
+    const response = await authFetch('/api/admin/users', { signal });
+    if (!response.ok) throw new Error('Could not load activity log users.');
+    return response.json();
+  }, [authFetch]);
   const { data: activity, loading, error, reload: fetchData } = useResource(loadLogs);
   const { data: users } = useResource(loadUsers);
   const logs = Array.isArray(activity) ? activity : [];

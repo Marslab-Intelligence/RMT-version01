@@ -20,7 +20,11 @@ import db from '../db.js';
 // the model rather than breaking.
 const DGX_BASE_URL = process.env.NEMOTRON_BASE_URL || process.env.OPENAI_BASE_URL || 'http://127.0.0.1:14000/v1';
 const DGX_API_KEY = process.env.NEMOTRON_API_KEY || process.env.OPENAI_API_KEY || '';
-const DGX_MODEL = process.env.NEMOTRON_MODEL || process.env.OPENAI_MODEL || 'nemotron-lightning';
+const DGX_MODELS = (process.env.NEMOTRON_MODEL || process.env.OPENAI_MODEL || 'nemotron-lightning')
+  .split(',')
+  .map((m) => m.trim())
+  .filter(Boolean);
+const DGX_MODEL = DGX_MODELS[0] || 'nemotron-lightning';
 
 // The one name for this agent across the whole app — the UI (CeoChatHome.jsx) imports this constant
 // rather than hardcoding it, so renaming the agent later is a one-line change, not a find-and-replace.
@@ -55,16 +59,37 @@ Lead with the answer. Use plain language and one short sentence for greetings or
 
 After the answer, you may suggest up to two short questions that directly build on the user's request and your answer. Each must be a question that can be asked on its own. Put each on its own line starting with FOLLOW_UP: and a space. Suggest read-only questions only. Omit follow-ups for small talk, refusals, clarification requests, or when there is no useful next question.`;
 
+let cachedHealth = { ok: false, checkedAt: 0 };
+
 /** Checks if the model endpoint is reachable, with a short timeout so this never hangs a request. */
 export async function checkNemotronHealth() {
   if (!DGX_API_KEY) return false;
+  if (Date.now() - cachedHealth.checkedAt < 30000) return cachedHealth.ok;
   try {
     const res = await axios.get(`${DGX_BASE_URL}/models`, {
       headers: { Authorization: `Bearer ${DGX_API_KEY}` },
       timeout: 2500,
+      validateStatus: () => true,
     });
-    return res.status === 200;
+    if (res.status === 200) {
+      cachedHealth = { ok: true, checkedAt: Date.now() };
+      return true;
+    }
+    // Scoped virtual keys (OPENAI_ALLOWED_ROUTES) may block /v1/models with 403 while allowing /v1/chat/completions
+    if (res.status === 403) {
+      const ping = await axios.post(
+        `${DGX_BASE_URL}/chat/completions`,
+        { model: DGX_MODEL, messages: [{ role: 'user', content: 'hi' }], max_tokens: 1 },
+        { headers: { Authorization: `Bearer ${DGX_API_KEY}` }, timeout: 3500, validateStatus: () => true }
+      );
+      const ok = ping.status >= 200 && ping.status < 300;
+      cachedHealth = { ok, checkedAt: Date.now() };
+      return ok;
+    }
+    cachedHealth = { ok: false, checkedAt: Date.now() };
+    return false;
   } catch (_) {
+    cachedHealth = { ok: false, checkedAt: Date.now() };
     return false;
   }
 }
@@ -115,6 +140,9 @@ export async function askNemotron({ question, groundingText = '', user = {}, ten
         ],
         max_tokens: 1024,
         temperature: 0.5,
+        // Chat replies skip chain-of-thought: with it on, reasoning can use the whole token budget
+        // and the reply comes back empty.
+        chat_template_kwargs: { enable_thinking: false },
       },
       { headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${DGX_API_KEY}` }, timeout: 55000 },
     );

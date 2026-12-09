@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import db from '../db.js';
 import { authenticateToken } from '../middleware/auth.js';
+import { loadMasterSession, masterSessionFailure } from '../platform/platformMiddleware.js';
 import { logUserSessionLocation, parseSessionLocation } from '../utils/sessionLocation.js';
 import { hashPassword, verifyPassword, validatePasswordStrength } from '../utils/passwordPolicy.js';
 import {
@@ -91,13 +92,13 @@ export async function issueRefreshToken(userId, tenantId = null, req = null, dat
 // The separate demo instance uses its own cookie name so signing in there never clobbers a real session on another port.
 const REFRESH_COOKIE = process.env.REFRESH_COOKIE_NAME || 'rmt_refresh_token';
 
-export function setRefreshCookie(res, refreshToken, req = null) {
+export function setRefreshCookie(res, refreshToken, req = null, maxAge = 30 * 24 * 60 * 60 * 1000) {
   const isHttps = req?.secure || req?.headers?.['x-forwarded-proto'] === 'https' || process.env.NODE_ENV === 'production';
   res.cookie(REFRESH_COOKIE, refreshToken, {
     httpOnly: true,
     secure: Boolean(isHttps),
     sameSite: 'strict',
-    maxAge: 30 * 24 * 60 * 60 * 1000, // 30 days
+    maxAge,
     path: '/api/auth',
   });
 }
@@ -163,6 +164,21 @@ function signMfaChallenge(payload, expiresIn = '5m') {
   return jwt.sign(payload, JWT_SECRET, { expiresIn });
 }
 
+function masterSessionResponse(admin, sessionToken, expiresAt) {
+  const user = {
+    id: admin.id,
+    username: admin.username,
+    fullName: admin.full_name,
+    email: admin.email,
+    role: 'master_admin',
+    platformRole: admin.role || 'owner',
+    avatarColor: '#a855f7',
+  };
+  const exp = Math.floor(new Date(expiresAt).getTime() / 1000);
+  const token = jwt.sign({ ...user, sessionToken, exp }, JWT_SECRET);
+  return { token, user };
+}
+
 /** Completes a Master Admin sign-in (after password and, when required, the second factor). */
 async function finishMasterLogin(req, res, admin, extra = {}) {
   await db.query(`UPDATE platform.master_admins SET failed_logins = 0, locked_until = NULL, last_login_at = CURRENT_TIMESTAMP WHERE id = $1`, [admin.id]);
@@ -176,18 +192,14 @@ async function finishMasterLogin(req, res, admin, extra = {}) {
     [admin.id, sessionHash, req.ip, req.headers['user-agent'] || '', sessionExpiry]
   );
 
-  const accessToken = jwt.sign(
-    { id: admin.id, username: admin.username, email: admin.email, role: 'master_admin', platformRole: admin.role || 'owner', fullName: admin.full_name, sessionToken },
-    JWT_SECRET,
-    { expiresIn: '4h' }
-  );
-
+  const exp = Math.floor(sessionExpiry.getTime() / 1000);
+  const refreshToken = jwt.sign({ sessionType: 'master', sessionToken, exp }, REFRESH_SECRET);
+  setRefreshCookie(res, refreshToken, req, sessionExpiry.getTime() - Date.now());
   return res.json({
-    token: accessToken,
+    ...masterSessionResponse(admin, sessionToken, sessionExpiry),
     sessionToken,
     requiresMfa: false,
     ...extra,
-    user: { id: admin.id, username: admin.username, fullName: admin.full_name, email: admin.email, role: 'master_admin', platformRole: admin.role || 'owner', avatarColor: '#a855f7' },
   });
 }
 
@@ -1301,6 +1313,16 @@ router.post('/refresh', async (req, res) => {
   }
 
   try {
+    if (decoded.sessionType === 'master') {
+      const session = await loadMasterSession(decoded.sessionToken);
+      const failure = masterSessionFailure(session, req.ip);
+      if (failure) {
+        res.clearCookie(REFRESH_COOKIE, { path: '/api/auth' });
+        return res.status(failure.status).json({ error: failure.error });
+      }
+      return res.json(masterSessionResponse(session, decoded.sessionToken, session.expires_at));
+    }
+
     const tokenHash = crypto.createHash('sha256').update(incomingRefreshToken).digest('hex');
 
     const { rows } = await db.query(
@@ -1413,16 +1435,31 @@ router.post('/logout', async (req, res) => {
 
   if (incomingRefreshToken) {
     try {
-      const tokenHash = crypto.createHash('sha256').update(incomingRefreshToken).digest('hex');
-      const { rows } = await db.query(`
-        UPDATE refresh_tokens SET revoked = 1
-        WHERE token_hash = $1 AND revoked = 0
-        RETURNING user_id AS id, tenant_id
-      `, [tokenHash]);
-      await db.query(`UPDATE user_sessions SET is_revoked = TRUE WHERE session_token_hash = $1`, [tokenHash]);
-      if (rows[0]) {
-        const location = req.body?.locationUserId === rows[0].id ? parseSessionLocation(req.body.location) || undefined : undefined;
-        await logUserSessionLocation(rows[0], 'logout', req, location);
+      let decoded;
+      try {
+        decoded = jwt.verify(incomingRefreshToken, REFRESH_SECRET);
+      } catch (error) {
+        if (!(error instanceof jwt.JsonWebTokenError)) throw error;
+      }
+      if (decoded?.sessionType === 'master') {
+        const tokenHash = crypto.createHash('sha256').update(decoded.sessionToken).digest('hex');
+        await db.query(`
+          UPDATE platform.master_admin_sessions
+          SET revoked = TRUE, revoked_at = CURRENT_TIMESTAMP
+          WHERE token_hash = $1 AND revoked = FALSE
+        `, [tokenHash]);
+      } else {
+        const tokenHash = crypto.createHash('sha256').update(incomingRefreshToken).digest('hex');
+        const { rows } = await db.query(`
+          UPDATE refresh_tokens SET revoked = 1
+          WHERE token_hash = $1 AND revoked = 0
+          RETURNING user_id AS id, tenant_id
+        `, [tokenHash]);
+        await db.query(`UPDATE user_sessions SET is_revoked = TRUE WHERE session_token_hash = $1`, [tokenHash]);
+        if (rows[0]) {
+          const location = req.body?.locationUserId === rows[0].id ? parseSessionLocation(req.body.location) || undefined : undefined;
+          await logUserSessionLocation(rows[0], 'logout', req, location);
+        }
       }
     } catch (err) {
       console.error('[Logout revocation error]:', err.message);

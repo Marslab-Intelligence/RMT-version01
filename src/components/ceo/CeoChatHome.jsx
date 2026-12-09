@@ -1,12 +1,15 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  ChevronRight, ArrowUp, Square, Paperclip, ThumbsUp, ThumbsDown,
+  ChevronRight, ArrowUp, Square, ThumbsUp, ThumbsDown,
   RotateCcw, Copy, Check, Link2, LayoutGrid, Settings2,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useRemiChat } from '../../context/RemiChatContext';
+import CopyPromptButton from '../assistant/CopyPromptButton';
 import RemiVoiceButton from '../assistant/RemiVoiceButton';
+import RemiDocumentButton from '../assistant/RemiDocumentButton';
+import RemiResponse from '../assistant/RemiResponse';
 import ActionCard from '../common/ActionCard';
 import { RemiSettingsPanel } from '../assistant/RemiWorkspacePanels';
 
@@ -39,8 +42,9 @@ function ToolStepRow({ evidence, table }) {
 }
 
 function SourcesRow({ evidence, onOpen }) {
+  const [expanded, setExpanded] = useState(false);
   if (!evidence?.length) return null;
-  const shown = evidence.slice(0, 4);
+  const shown = expanded ? evidence : evidence.slice(0, 4);
   return (
     <div className="flex items-center gap-2 flex-wrap text-[11px]">
       <span className="text-surface-400 font-semibold uppercase tracking-wide shrink-0">Sources</span>
@@ -54,20 +58,28 @@ function SourcesRow({ evidence, onOpen }) {
           <Link2 className="w-3 h-3" />{ev.label}
         </button>
       ))}
-      {evidence.length > shown.length && <span className="text-surface-400">+{evidence.length - shown.length} more</span>}
+      {evidence.length > 4 && (
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          className="px-2 py-0.5 rounded-full text-brand-600 dark:text-brand-400 hover:bg-brand-50 dark:hover:bg-brand-950/40 font-semibold cursor-pointer transition-colors"
+        >
+          {expanded ? 'Show less' : `+${evidence.length - 4} more`}
+        </button>
+      )}
     </div>
   );
 }
 
-function AssistantMessage({ m, onFollowUp, onEvidence, onRate, onRegenerate, isLast }) {
+function AssistantMessage({ m, onFollowUp, onEvidence, onRate, onRegenerate, isLast, busy }) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     try { await navigator.clipboard.writeText(m.text); setCopied(true); setTimeout(() => setCopied(false), 1400); } catch {}
   };
   return (
-    <div className="space-y-2.5 max-w-[720px]">
+    <div className="space-y-2.5 min-w-0 max-w-[720px]">
       <ToolStepRow evidence={m.evidence} table={m.table} />
-      <p className="text-sm leading-relaxed text-surface-800 dark:text-surface-100">{m.text}</p>
+      <div className="text-sm leading-relaxed text-surface-800 dark:text-surface-100"><RemiResponse text={m.text} visual={m.visual} table={m.table} artifact={m.artifact} messageId={m.id} onAsk={onFollowUp} busy={busy} /></div>
 
       {m.actionCard && <ActionCard message={m} />}
 
@@ -262,13 +274,17 @@ export default function CeoChatHome({ onOpenClassic }) {
 
         {messages.map((m) => m.role === 'user' ? (
           <div key={m.id} className="text-right">
-            <p className="inline-block text-sm font-medium text-surface-700 dark:text-surface-200">{m.text}</p>
+            <div className="inline-flex max-w-full items-center gap-2 text-surface-700 dark:text-surface-200">
+              <p className="min-w-0 whitespace-pre-wrap break-words text-left text-sm font-medium">{m.text}</p>
+              <CopyPromptButton text={m.text} />
+            </div>
           </div>
         ) : (
           <AssistantMessage
             key={m.id}
             m={m}
             isLast={m.id === lastAssistantId}
+            busy={busy}
             onFollowUp={ask}
             onEvidence={openEvidence}
             onRate={rate}
@@ -286,14 +302,7 @@ export default function CeoChatHome({ onOpenClassic }) {
       </div>
 
       <form onSubmit={onSubmit} className="flex items-end gap-2 p-3 border-t border-surface-100 dark:border-surface-800/60 bg-white/60 dark:bg-[#0a0f1c]/60 shrink-0">
-        <button
-          type="button"
-          disabled
-          title="Attachments are coming soon"
-          className="p-2 rounded-lg text-surface-300 dark:text-surface-600 cursor-not-allowed shrink-0"
-        >
-          <Paperclip className="w-4 h-4" />
-        </button>
+        <RemiDocumentButton className="remi-upload" />
         <textarea
           ref={fieldRef}
           value={input}

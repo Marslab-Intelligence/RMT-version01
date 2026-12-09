@@ -1,0 +1,421 @@
+role,route,viewport,landing,navigation_http,document_width,visible_buttons,sampled_api_failures
+ceo,/ceo,360,/ceo/dashboard,200,360,10,
+ceo,/ceo,390,/ceo/dashboard,200,390,10,
+ceo,/ceo,768,/ceo/dashboard,200,768,10,
+ceo,/ceo,1024,/ceo/dashboard,200,1024,10,
+ceo,/ceo,1440,/ceo/dashboard,200,1440,10,
+ceo,/ceo,1920,/ceo/dashboard,200,1920,10,
+ceo,/ceo/attention,360,/ceo/attention,200,360,1,
+ceo,/ceo/attention,390,/ceo/attention,200,390,1,
+ceo,/ceo/attention,768,/ceo/attention,200,768,1,
+ceo,/ceo/attention,1024,/ceo/attention,200,1024,1,
+ceo,/ceo/attention,1440,/ceo/attention,200,1440,1,
+ceo,/ceo/attention,1920,/ceo/attention,200,1920,1,
+ceo,/ceo/brief,360,/ceo/brief,200,360,8,
+ceo,/ceo/brief,390,/ceo/brief,200,390,8,
+ceo,/ceo/brief,768,/ceo/brief,200,768,9,
+ceo,/ceo/brief,1024,/ceo/brief,200,1024,9,
+ceo,/ceo/brief,1440,/ceo/brief,200,1440,8,
+ceo,/ceo/brief,1920,/ceo/brief,200,1920,9,
+ceo,/ceo/compare,360,/ceo/compare,200,360,32,
+ceo,/ceo/compare,390,/ceo/compare,200,390,32,
+ceo,/ceo/compare,768,/ceo/compare,200,768,32,
+ceo,/ceo/compare,1024,/ceo/compare,200,1024,32,
+ceo,/ceo/compare,1440,/ceo/compare,200,1440,0,
+ceo,/ceo/compare,1920,/ceo/compare,200,1920,32,
+ceo,/ceo/dashboard,360,/ceo/dashboard,200,360,10,
+ceo,/ceo/dashboard,390,/ceo/dashboard,200,390,10,
+ceo,/ceo/dashboard,768,/ceo/dashboard,200,768,10,
+ceo,/ceo/dashboard,1024,/ceo/dashboard,200,1024,10,
+ceo,/ceo/dashboard,1440,/ceo/dashboard,200,1440,10,
+ceo,/ceo/dashboard,1920,/ceo/dashboard,200,1920,10,
+ceo,/ceo/departments,360,/ceo/departments,200,360,3,
+ceo,/ceo/departments,390,/ceo/departments,200,390,3,
+ceo,/ceo/departments,768,/ceo/departments,200,768,3,
+ceo,/ceo/departments,1024,/ceo/departments,200,1024,3,
+ceo,/ceo/departments,1440,/ceo/departments,200,1440,3,
+ceo,/ceo/departments,1920,/ceo/departments,200,1920,3,
+ceo,/ceo/forecast,360,/ceo/forecast,200,360,3,
+ceo,/ceo/forecast,390,/ceo/forecast,200,390,3,
+ceo,/ceo/forecast,768,/ceo/forecast,200,768,3,
+ceo,/ceo/forecast,1024,/ceo/forecast,200,1024,3,
+ceo,/ceo/forecast,1440,/ceo/forecast,200,1440,2,
+ceo,/ceo/forecast,1920,/ceo/forecast,200,1920,3,
+ceo,/ceo/health,360,/ceo/health,200,360,1,
+ceo,/ceo/health,390,/ceo/health,200,390,1,
+ceo,/ceo/health,768,/ceo/health,200,768,1,
+ceo,/ceo/health,1024,/ceo/health,200,1024,1,
+ceo,/ceo/health,1440,/ceo/health,200,1440,1,
+ceo,/ceo/health,1920,/ceo/health,200,1920,1,
+ceo,/ceo/performance,360,/ceo/performance,200,360,10,
+ceo,/ceo/performance,390,/ceo/performance,200,390,10,
+ceo,/ceo/performance,768,/ceo/performance,200,768,10,
+ceo,/ceo/performance,1024,/ceo/performance,200,1024,10,
+ceo,/ceo/performance,1440,/ceo/performance,200,1440,10,
+ceo,/ceo/performance,1920,/ceo/performance,200,1920,10,
+ceo,/ceo/products,360,/ceo/services,200,360,33,
+ceo,/ceo/products,390,/ceo/services,200,390,33,
+ceo,/ceo/products,768,/ceo/services,200,768,33,
+ceo,/ceo/products,1024,/ceo/services,200,1024,33,
+ceo,/ceo/products,1440,/ceo/services,200,1440,33,
+ceo,/ceo/products,1920,/ceo/services,200,1920,33,
+ceo,/ceo/renewals,360,/ceo/renewals,200,360,36,
+ceo,/ceo/renewals,390,/ceo/renewals,200,390,36,
+ceo,/ceo/renewals,768,/ceo/renewals,200,768,36,
+ceo,/ceo/renewals,1024,/ceo/renewals,200,1024,36,
+ceo,/ceo/renewals,1440,/ceo/renewals,200,1440,36,
+ceo,/ceo/renewals,1920,/ceo/renewals,200,1920,36,
+ceo,/ceo/reports,360,/ceo/reports,200,360,3,
+ceo,/ceo/reports,390,/ceo/reports,200,390,3,
+ceo,/ceo/reports,768,/ceo/reports,200,768,3,
+ceo,/ceo/reports,1024,/ceo/reports,200,1024,3,
+ceo,/ceo/reports,1440,/ceo/reports,200,1440,3,
+ceo,/ceo/reports,1920,/ceo/reports,200,1920,3,
+ceo,/ceo/services,360,/ceo/services,200,360,33,
+ceo,/ceo/services,390,/ceo/services,200,390,33,
+ceo,/ceo/services,768,/ceo/services,200,768,33,
+ceo,/ceo/services,1024,/ceo/services,200,1024,33,
+ceo,/ceo/services,1440,/ceo/services,200,1440,33,
+ceo,/ceo/services,1920,/ceo/services,200,1920,33,
+ceo,/ceo/settings,360,/ceo/settings,200,360,8,
+ceo,/ceo/settings,390,/ceo/settings,200,390,8,
+ceo,/ceo/settings,768,/ceo/settings,200,768,8,
+ceo,/ceo/settings,1024,/ceo/settings,200,1024,8,
+ceo,/ceo/settings,1440,/ceo/settings,200,1440,8,
+ceo,/ceo/settings,1920,/ceo/settings,200,1920,8,
+ceo,/ceo/support,360,/ceo/settings,200,360,7,
+ceo,/ceo/support,390,/ceo/settings,200,390,7,
+ceo,/ceo/support,768,/ceo/settings,200,768,7,
+ceo,/ceo/support,1024,/ceo/settings,200,1024,7,
+ceo,/ceo/support,1440,/ceo/settings,200,1440,7,
+ceo,/ceo/support,1920,/ceo/settings,200,1920,7,
+ceo,/ceo/trends,360,/ceo/trends,200,360,0,
+ceo,/ceo/trends,390,/ceo/trends,200,390,0,
+ceo,/ceo/trends,768,/ceo/trends,200,768,0,
+ceo,/ceo/trends,1024,/ceo/trends,200,1024,0,
+ceo,/ceo/trends,1440,/ceo/trends,200,1440,0,
+ceo,/ceo/trends,1920,/ceo/trends,200,1920,0,
+ceo,/ceo/vendors,360,/ceo/vendors,200,360,15,
+ceo,/ceo/vendors,390,/ceo/vendors,200,390,15,
+ceo,/ceo/vendors,768,/ceo/vendors,200,768,15,
+ceo,/ceo/vendors,1024,/ceo/vendors,200,1024,15,
+ceo,/ceo/vendors,1440,/ceo/vendors,200,1440,1,
+ceo,/ceo/vendors,1920,/ceo/vendors,200,1920,15,
+dept_admin,/,390,/,200,390,19,
+dept_admin,/,1440,/,200,1440,8,
+dept_admin,/admin/departments,390,/admin/departments,200,390,8,
+dept_admin,/admin/departments,1440,/admin/departments,200,1440,8,
+dept_admin,/admin/users,390,/admin/users,200,390,15,
+dept_admin,/admin/users,1440,/admin/users,200,1440,15,
+dept_admin,/ask,390,/ask,200,390,11,
+dept_admin,/ask,1440,/ask,200,1440,13,
+dept_admin,/ceo/dashboard,390,/,200,390,8,
+dept_admin,/ceo/dashboard,1440,/,200,1440,19,
+dept_admin,/master/dashboard,390,/,200,390,19,
+dept_admin,/master/dashboard,1440,/,200,1440,19,
+dept_admin,/renewals,390,/renewals,200,390,33,
+dept_admin,/renewals,1440,/renewals,200,1440,33,
+dept_admin,/reports,390,/reports,200,390,25,
+dept_admin,/reports,1440,/reports,200,1440,25,
+infra_manager,/,390,/,200,390,8,
+infra_manager,/,1440,/,200,1440,0,
+infra_manager,/admin/departments,390,/,200,390,0,
+infra_manager,/admin/departments,1440,/,200,1440,8,
+infra_manager,/admin/users,390,/,200,390,8,
+infra_manager,/admin/users,1440,/,200,1440,8,
+infra_manager,/ask,390,/,200,390,8,
+infra_manager,/ask,1440,/,200,1440,8,
+infra_manager,/ceo/dashboard,390,/,200,390,8,
+infra_manager,/ceo/dashboard,1440,/,200,1440,8,
+infra_manager,/master/dashboard,390,/,200,390,0,
+infra_manager,/master/dashboard,1440,/,200,1440,8,
+infra_manager,/renewals,390,/renewals,200,390,7,
+infra_manager,/renewals,1440,/renewals,200,1440,7,
+infra_manager,/reports,390,/,200,390,8,
+infra_manager,/reports,1440,/,200,1440,8,
+public,/agent-health,360,/login,200,360,10,401 /api/auth/refresh
+public,/agent-health,390,/login,200,390,10,401 /api/auth/refresh
+public,/agent-health,768,/login,200,768,10,401 /api/auth/refresh
+public,/agent-health,1024,/login,200,1024,10,401 /api/auth/refresh
+public,/agent-health,1440,/login,200,1440,10,401 /api/auth/refresh
+public,/agent-health,1920,/login,200,1920,10,401 /api/auth/refresh
+public,/approval-inbox,360,/login,200,360,10,401 /api/auth/refresh
+public,/approval-inbox,390,/login,200,390,10,401 /api/auth/refresh
+public,/approval-inbox,768,/login,200,768,10,401 /api/auth/refresh
+public,/approval-inbox,1024,/login,200,1024,10,401 /api/auth/refresh
+public,/approval-inbox,1440,/login,200,1440,10,401 /api/auth/refresh
+public,/approval-inbox,1920,/login,200,1920,10,401 /api/auth/refresh
+public,/ask,360,/login,200,360,10,401 /api/auth/refresh
+public,/ask,390,/login,200,390,10,401 /api/auth/refresh
+public,/ask,768,/login,200,768,10,401 /api/auth/refresh
+public,/ask,1024,/login,200,1024,10,401 /api/auth/refresh
+public,/ask,1440,/login,200,1440,10,401 /api/auth/refresh
+public,/ask,1920,/login,200,1920,10,401 /api/auth/refresh
+public,/login,360,/login,200,360,10,401 /api/auth/refresh
+public,/login,390,/login,200,390,10,401 /api/auth/refresh
+public,/login,768,/login,200,768,10,401 /api/auth/refresh
+public,/login,1024,/login,200,1024,10,401 /api/auth/refresh
+public,/login,1440,/login,200,1440,10,401 /api/auth/refresh
+public,/login,1920,/login,200,1920,10,401 /api/auth/refresh
+public,/login/demo,360,/login/demo,200,360,14,401 /api/auth/refresh
+public,/login/demo,390,/login/demo,200,390,14,401 /api/auth/refresh
+public,/login/demo,768,/login/demo,200,768,14,401 /api/auth/refresh
+public,/login/demo,1024,/login/demo,200,1024,14,401 /api/auth/refresh
+public,/login/demo,1440,/login/demo,200,1440,14,401 /api/auth/refresh
+public,/login/demo,1920,/login/demo,200,1920,14,401 /api/auth/refresh
+public,/master,360,/login,200,360,10,401 /api/auth/refresh
+public,/master,390,/login,200,390,10,401 /api/auth/refresh
+public,/master,768,/login,200,768,10,401 /api/auth/refresh
+public,/master,1024,/login,200,1024,10,401 /api/auth/refresh
+public,/master,1440,/login,200,1440,10,401 /api/auth/refresh
+public,/master,1920,/login,200,1920,10,401 /api/auth/refresh
+public,/master/dashboard,360,/login,200,360,10,401 /api/auth/refresh
+public,/master/dashboard,390,/login,200,390,10,401 /api/auth/refresh
+public,/master/dashboard,768,/login,200,768,10,401 /api/auth/refresh
+public,/master/dashboard,1024,/login,200,1024,10,401 /api/auth/refresh
+public,/master/dashboard,1440,/login,200,1440,10,401 /api/auth/refresh
+public,/master/dashboard,1920,/login,200,1920,10,401 /api/auth/refresh
+public,/portal/qa-invalid-token,360,/portal/qa-invalid-token,200,360,0,401 /api/portal/verify/qa-invalid-token | 401 /api/auth/refresh
+public,/portal/qa-invalid-token,390,/portal/qa-invalid-token,200,390,0,401 /api/portal/verify/qa-invalid-token | 401 /api/auth/refresh
+public,/portal/qa-invalid-token,768,/portal/qa-invalid-token,200,768,0,401 /api/auth/refresh | 401 /api/portal/verify/qa-invalid-token
+public,/portal/qa-invalid-token,1024,/portal/qa-invalid-token,200,1024,0,401 /api/auth/refresh | 401 /api/portal/verify/qa-invalid-token
+public,/portal/qa-invalid-token,1440,/portal/qa-invalid-token,200,1440,0,401 /api/auth/refresh | 401 /api/portal/verify/qa-invalid-token
+public,/portal/qa-invalid-token,1920,/portal/qa-invalid-token,200,1920,0,401 /api/auth/refresh | 401 /api/portal/verify/qa-invalid-token
+public,/qa-unknown-route,360,/login,200,360,10,401 /api/auth/refresh
+public,/qa-unknown-route,360,/login,200,360,10,401 /api/auth/refresh
+public,/qa-unknown-route,390,/login,200,390,10,401 /api/auth/refresh
+public,/qa-unknown-route,390,/login,200,390,10,401 /api/auth/refresh
+public,/qa-unknown-route,768,/login,200,768,10,401 /api/auth/refresh
+public,/qa-unknown-route,768,/login,200,768,10,401 /api/auth/refresh
+public,/qa-unknown-route,1024,/login,200,1024,10,401 /api/auth/refresh
+public,/qa-unknown-route,1024,/login,200,1024,10,401 /api/auth/refresh
+public,/qa-unknown-route,1440,/login,200,1440,10,401 /api/auth/refresh
+public,/qa-unknown-route,1440,/login,200,1440,10,401 /api/auth/refresh
+public,/qa-unknown-route,1920,/login,200,1920,10,401 /api/auth/refresh
+public,/qa-unknown-route,1920,/login,200,1920,10,401 /api/auth/refresh
+public,/quotation-response,360,/quotation-response,200,360,0,401 /api/auth/refresh
+public,/quotation-response,390,/quotation-response,200,390,0,401 /api/auth/refresh
+public,/quotation-response,768,/quotation-response,200,768,0,401 /api/auth/refresh
+public,/quotation-response,1024,/quotation-response,200,1024,0,401 /api/auth/refresh
+public,/quotation-response,1440,/quotation-response,200,1440,0,401 /api/auth/refresh
+public,/quotation-response,1920,/quotation-response,200,1920,0,401 /api/auth/refresh
+public,/register,360,/signup,200,360,10,401 /api/auth/refresh
+public,/register,390,/signup,200,390,10,401 /api/auth/refresh
+public,/register,768,/signup,200,768,10,401 /api/auth/refresh
+public,/register,1024,/signup,200,1024,10,401 /api/auth/refresh
+public,/register,1440,/signup,200,1440,10,401 /api/auth/refresh
+public,/register,1920,/signup,200,1920,10,401 /api/auth/refresh
+public,/reset-password,360,/reset-password,200,360,0,401 /api/auth/refresh
+public,/reset-password,390,/reset-password,200,390,0,401 /api/auth/refresh
+public,/reset-password,768,/reset-password,200,768,0,401 /api/auth/refresh
+public,/reset-password,1024,/reset-password,200,1024,0,401 /api/auth/refresh
+public,/reset-password,1440,/reset-password,200,1440,0,401 /api/auth/refresh
+public,/reset-password,1920,/reset-password,200,1920,0,401 /api/auth/refresh
+public,/set-password,360,/set-password,200,360,0,401 /api/auth/refresh
+public,/set-password,390,/set-password,200,390,0,401 /api/auth/refresh
+public,/set-password,768,/set-password,200,768,0,401 /api/auth/refresh
+public,/set-password,1024,/set-password,200,1024,0,401 /api/auth/refresh
+public,/set-password,1440,/set-password,200,1440,0,401 /api/auth/refresh
+public,/set-password,1920,/set-password,200,1920,0,401 /api/auth/refresh
+public,/signup,360,/signup/,200,360,10,401 /api/auth/refresh
+public,/signup,390,/signup/,200,390,10,401 /api/auth/refresh
+public,/signup,768,/signup/,200,768,10,401 /api/auth/refresh
+public,/signup,1024,/signup/,200,1024,10,401 /api/auth/refresh
+public,/signup,1440,/signup/,200,1440,10,401 /api/auth/refresh
+public,/signup,1920,/signup/,200,1920,10,401 /api/auth/refresh
+public,/sintonia,360,/login,200,360,10,401 /api/auth/refresh
+public,/sintonia,390,/login,200,390,10,401 /api/auth/refresh
+public,/sintonia,768,/login,200,768,10,401 /api/auth/refresh
+public,/sintonia,1024,/login,200,1024,10,401 /api/auth/refresh
+public,/sintonia,1440,/login,200,1440,10,401 /api/auth/refresh
+public,/sintonia,1920,/login,200,1920,10,401 /api/auth/refresh
+public,/support,360,/login,200,360,10,401 /api/auth/refresh
+public,/support,390,/login,200,390,10,401 /api/auth/refresh
+public,/support,768,/login,200,768,10,401 /api/auth/refresh
+public,/support,1024,/login,200,1024,10,401 /api/auth/refresh
+public,/support,1440,/login,200,1440,10,401 /api/auth/refresh
+public,/support,1920,/login,200,1920,10,401 /api/auth/refresh
+super_admin,/,360,/,200,360,13,
+super_admin,/,390,/,200,390,13,
+super_admin,/,768,/,200,768,13,
+super_admin,/,1024,/,200,1024,13,
+super_admin,/,1440,/,200,1440,0,
+super_admin,/,1920,/,200,1920,13,
+super_admin,/activity-logs,360,/activity-logs,200,360,21,404 /api/auth/demo/users
+super_admin,/activity-logs,390,/activity-logs,200,390,21,404 /api/auth/demo/users
+super_admin,/activity-logs,768,/activity-logs,200,768,21,404 /api/auth/demo/users
+super_admin,/activity-logs,1024,/activity-logs,200,1024,21,404 /api/auth/demo/users
+super_admin,/activity-logs,1440,/activity-logs,200,1440,21,404 /api/auth/demo/users
+super_admin,/activity-logs,1920,/activity-logs,200,1920,21,404 /api/auth/demo/users
+super_admin,/admin/departments,360,/admin/departments,200,360,17,
+super_admin,/admin/departments,390,/admin/departments,200,390,17,
+super_admin,/admin/departments,768,/admin/departments,200,768,17,
+super_admin,/admin/departments,1024,/admin/departments,200,1024,17,
+super_admin,/admin/departments,1440,/admin/departments,200,1440,17,
+super_admin,/admin/departments,1920,/admin/departments,200,1920,17,
+super_admin,/admin/users,360,/admin/users,200,360,33,
+super_admin,/admin/users,390,/admin/users,200,390,33,
+super_admin,/admin/users,768,/admin/users,200,768,33,
+super_admin,/admin/users,1024,/admin/users,200,1024,33,
+super_admin,/admin/users,1440,/admin/users,200,1440,33,
+super_admin,/admin/users,1920,/admin/users,200,1920,33,
+super_admin,/analytics,360,/analytics,200,360,12,
+super_admin,/analytics,390,/analytics,200,390,12,
+super_admin,/analytics,768,/analytics,200,768,12,
+super_admin,/analytics,1024,/analytics,200,1024,12,
+super_admin,/analytics,1440,/analytics,200,1440,12,
+super_admin,/analytics,1920,/analytics,200,1920,12,
+super_admin,/ask,360,/ask,200,360,11,
+super_admin,/ask,390,/ask,200,390,11,
+super_admin,/ask,768,/ask,200,768,11,
+super_admin,/ask,1024,/ask,200,1024,13,
+super_admin,/ask,1440,/ask,200,1440,13,
+super_admin,/ask,1920,/ask,200,1920,13,
+super_admin,/automation,360,/automation,200,360,31,
+super_admin,/automation,390,/automation,200,390,31,
+super_admin,/automation,768,/automation,200,768,31,
+super_admin,/automation,1024,/automation,200,1024,31,
+super_admin,/automation,1440,/automation,200,1440,31,
+super_admin,/automation,1920,/automation,200,1920,31,
+super_admin,/billing,360,/billing,200,360,15,
+super_admin,/billing,390,/billing,200,390,15,
+super_admin,/billing,768,/billing,200,768,15,
+super_admin,/billing,1024,/billing,200,1024,15,
+super_admin,/billing,1440,/billing,200,1440,15,
+super_admin,/billing,1920,/billing,200,1920,15,
+super_admin,/channels,360,/channels,200,360,9,
+super_admin,/channels,390,/channels,200,390,9,
+super_admin,/channels,768,/channels,200,768,9,
+super_admin,/channels,1024,/channels,200,1024,9,
+super_admin,/channels,1440,/channels,200,1440,9,
+super_admin,/channels,1920,/channels,200,1920,9,
+super_admin,/clients,360,/clients,200,360,3,
+super_admin,/clients,390,/clients,200,390,3,
+super_admin,/clients,768,/clients,200,768,3,
+super_admin,/clients,1024,/clients,200,1024,3,
+super_admin,/clients,1440,/clients,200,1440,3,
+super_admin,/clients,1920,/clients,200,1920,3,
+super_admin,/edits-history,360,/edits-history,200,360,3,
+super_admin,/edits-history,390,/edits-history,200,390,3,
+super_admin,/edits-history,768,/edits-history,200,768,3,
+super_admin,/edits-history,1024,/edits-history,200,1024,3,
+super_admin,/edits-history,1440,/edits-history,200,1440,3,
+super_admin,/edits-history,1920,/edits-history,200,1920,3,
+super_admin,/finance-intel,360,/finance-intel,200,360,14,
+super_admin,/finance-intel,390,/finance-intel,200,390,14,
+super_admin,/finance-intel,768,/finance-intel,200,768,14,
+super_admin,/finance-intel,1024,/finance-intel,200,1024,14,
+super_admin,/finance-intel,1440,/finance-intel,200,1440,14,
+super_admin,/finance-intel,1920,/finance-intel,200,1920,14,
+super_admin,/integrations,360,/integrations,200,360,3,
+super_admin,/integrations,390,/integrations,200,390,3,
+super_admin,/integrations,768,/integrations,200,768,3,
+super_admin,/integrations,1024,/integrations,200,1024,3,
+super_admin,/integrations,1440,/integrations,200,1440,3,
+super_admin,/integrations,1920,/integrations,200,1920,3,
+super_admin,/intelligence,360,/intelligence,200,360,17,
+super_admin,/intelligence,390,/intelligence,200,390,18,
+super_admin,/intelligence,768,/intelligence,200,768,18,
+super_admin,/intelligence,1024,/intelligence,200,1024,18,
+super_admin,/intelligence,1440,/intelligence,200,1440,8,
+super_admin,/intelligence,1920,/intelligence,200,1920,18,
+super_admin,/notification-settings,360,/notification-settings,200,360,24,
+super_admin,/notification-settings,390,/notification-settings,200,390,24,
+super_admin,/notification-settings,768,/notification-settings,200,768,24,
+super_admin,/notification-settings,1024,/notification-settings,200,1024,24,
+super_admin,/notification-settings,1440,/notification-settings,200,1440,24,
+super_admin,/notification-settings,1920,/notification-settings,200,1920,24,
+super_admin,/notifications,360,/notifications,200,360,60,
+super_admin,/notifications,390,/notifications,200,390,60,
+super_admin,/notifications,768,/notifications,200,768,60,
+super_admin,/notifications,1024,/notifications,200,1024,60,
+super_admin,/notifications,1440,/notifications,200,1440,60,
+super_admin,/notifications,1920,/notifications,200,1920,60,
+super_admin,/onboarding,360,/onboarding,200,360,16,
+super_admin,/onboarding,390,/onboarding,200,390,16,
+super_admin,/onboarding,768,/onboarding,200,768,16,
+super_admin,/onboarding,1024,/onboarding,200,1024,16,
+super_admin,/onboarding,1440,/onboarding,200,1440,16,
+super_admin,/onboarding,1920,/onboarding,200,1920,16,
+super_admin,/pricing,360,/pricing,200,360,245,
+super_admin,/pricing,390,/pricing,200,390,245,
+super_admin,/pricing,768,/pricing,200,768,245,
+super_admin,/pricing,1024,/pricing,200,1024,245,
+super_admin,/pricing,1440,/pricing,200,1440,245,
+super_admin,/pricing,1920,/pricing,200,1920,245,
+super_admin,/quotations,360,/quotations,200,360,13,
+super_admin,/quotations,390,/quotations,200,390,13,
+super_admin,/quotations,768,/quotations,200,768,13,
+super_admin,/quotations,1024,/quotations,200,1024,13,
+super_admin,/quotations,1440,/quotations,200,1440,13,
+super_admin,/quotations,1920,/quotations,200,1920,13,
+super_admin,/renewals,360,/renewals,200,360,33,
+super_admin,/renewals,390,/renewals,200,390,33,
+super_admin,/renewals,768,/renewals,200,768,33,
+super_admin,/renewals,1024,/renewals,200,1024,665,
+super_admin,/renewals,1440,/renewals,200,1440,0,
+super_admin,/renewals,1920,/renewals,200,1920,33,
+super_admin,/renewals/1,360,/renewals/1,200,360,26,
+super_admin,/renewals/1,390,/renewals/1,200,390,26,
+super_admin,/renewals/1,768,/renewals/1,200,768,26,
+super_admin,/renewals/1,1024,/renewals/1,200,1024,26,
+super_admin,/renewals/1,1440,/renewals/1,200,1440,0,
+super_admin,/renewals/1,1920,/renewals/1,200,1920,26,
+super_admin,/reports,360,/reports,200,360,28,
+super_admin,/reports,390,/reports,200,390,28,
+super_admin,/reports,768,/reports,200,768,28,
+super_admin,/reports,1024,/reports,200,1024,28,
+super_admin,/reports,1440,/reports,200,1440,28,
+super_admin,/reports,1920,/reports,200,1920,28,
+super_admin,/settings,360,/settings,200,360,10,
+super_admin,/settings,390,/settings,200,390,10,
+super_admin,/settings,768,/settings,200,768,10,
+super_admin,/settings,1024,/settings,200,1024,10,
+super_admin,/settings,1440,/settings,200,1440,10,
+super_admin,/settings,1920,/settings,200,1920,10,
+super_admin,/setup,360,/setup,200,360,24,
+super_admin,/setup,390,/setup,200,390,24,
+super_admin,/setup,768,/setup,200,768,24,
+super_admin,/setup,1024,/setup,200,1024,24,
+super_admin,/setup,1440,/setup,200,1440,10,
+super_admin,/setup,1920,/setup,200,1920,24,
+super_admin,/sso,360,/sso,200,360,5,
+super_admin,/sso,390,/sso,200,390,5,
+super_admin,/sso,768,/sso,200,768,5,
+super_admin,/sso,1024,/sso,200,1024,5,
+super_admin,/sso,1440,/sso,200,1440,0,
+super_admin,/sso,1920,/sso,200,1920,5,
+super_admin,/theme-changer,360,/theme-changer,200,360,14,
+super_admin,/theme-changer,390,/theme-changer,200,390,14,
+super_admin,/theme-changer,768,/theme-changer,200,768,15,
+super_admin,/theme-changer,1024,/theme-changer,200,1024,15,
+super_admin,/theme-changer,1440,/theme-changer,200,1440,15,
+super_admin,/theme-changer,1920,/theme-changer,200,1920,15,
+super_admin,/trash,360,/trash,200,360,5,
+super_admin,/trash,390,/trash,200,390,5,
+super_admin,/trash,768,/trash,200,768,5,
+super_admin,/trash,1024,/trash,200,1024,5,
+super_admin,/trash,1440,/trash,200,1440,5,
+super_admin,/trash,1920,/trash,200,1920,5,
+super_admin,/visits,360,/visits,200,360,9,
+super_admin,/visits,390,/visits,200,390,9,
+super_admin,/visits,768,/visits,200,768,9,
+super_admin,/visits,1024,/visits,200,1024,9,
+super_admin,/visits,1440,/visits,200,1440,9,
+super_admin,/visits,1920,/visits,200,1920,9,
+user,/,390,/,200,390,10,
+user,/,1440,/,200,1440,10,
+user,/admin/departments,390,/,200,390,10,
+user,/admin/departments,1440,/,200,1440,18,
+user,/admin/users,390,/,200,390,10,
+user,/admin/users,1440,/,200,1440,18,
+user,/ask,390,/ask,200,390,11,
+user,/ask,1440,/ask,200,1440,13,
+user,/ceo/dashboard,390,/,200,390,18,
+user,/ceo/dashboard,1440,/,200,1440,18,
+user,/master/dashboard,390,/,200,390,18,
+user,/master/dashboard,1440,/,200,1440,18,
+user,/renewals,390,/renewals,200,390,33,
+user,/renewals,1440,/renewals,200,1440,33,
+user,/reports,390,/reports,200,390,0,
+user,/reports,1440,/reports,200,1440,0,

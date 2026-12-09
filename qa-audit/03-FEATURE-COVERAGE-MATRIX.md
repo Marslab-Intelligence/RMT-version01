@@ -15,3 +15,12 @@
 | Reliability and operational controls | DB-01, API-01 | Fail for clean startup readiness | Restart, leases, retries, dashboards, deployment and recoverability |
 
 The [case register](05-TEST-CASES.csv) separates untested and blocked scope. [Remi capability matrix](13-REMI-AI-AGENT-AUDIT.md)
+
+## Current coverage checkpoint — 2 December 2026
+
+- Build, unit and integration coverage advanced to a full 419-test Node pass. The browser independently verified positive and negative login, account selection, tenant sign-out, populated CEO renewals, renewal confirmation, quote drafting and acceptance, Support submission, Activity Logs filtering, report counts/export and Field Operations map controls.
+- Chromium visited public and tenant-role paths at six widths. This measures route rendering and sampled API responses. Per-control coverage remains partial. Master MFA, reload, Settings deep link and revoking sign-out passed after remediation.
+- PostgreSQL first boot, grants, renewal updates, draft records, ticket/message writes, sign-in coordinates and readiness recovery were verified. Prior-version upgrade and backup/restore remain open.
+- Provider-backed outputs, activation and recovery links, Remi live model and voice output, cross-browser validation, accessibility conformance and sustained load remain open. The full suite covers several simulated provider and scoped agent cases.
+
+[Current execution](06-TEST-EXECUTION-RESULTS.md) · [Current case rows](05-TEST-CASES.csv)

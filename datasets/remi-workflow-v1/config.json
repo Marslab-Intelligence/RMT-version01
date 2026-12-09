@@ -1,0 +1,10 @@
+{
+  "starting_adapter": "ml/checkpoints/remi-complex-v1-full-local/adapter",
+  "expected_training_rows": 180,
+  "batch": 4,
+  "gradient_accumulation": 1,
+  "learning_rate": 0.00015,
+  "checkpoint_steps": 25,
+  "validation_limit": 30,
+  "held_out_limit": 12
+}

@@ -24,6 +24,8 @@ import GlassDatePicker from '../components/GlassDatePicker';
 import NotificationBell from '../components/common/NotificationBell';
 import RollingNumber from '../components/common/RollingNumber';
 import PageLoader from '../components/common/PageLoader';
+import { generate } from '../lib/exportCore';
+import { RENEWAL_EXPORT_COLUMNS } from '../components/exportPanel/renewalColumns';
 
 const STATUS_COLORS = {
   'Active': '#611c69',          // Blue
@@ -66,17 +68,20 @@ const formatEmailTypeBadge = (type) => {
 
 const exportToCSV = (data, filename) => {
   if (!data || !data.length) return;
-  const keys = Object.keys(data[0]);
-  const headers = keys.join(',');
-  const rows = data.map(obj => keys.map(k => `"${(obj[k] ?? '').toString().replace(/"/g, '""')}"`).join(','));
-  const csvContent = "data:text/csv;charset=utf-8," + [headers, ...rows].join("\n");
-  const encodedUri = encodeURI(csvContent);
-  const link = document.createElement("a");
-  link.setAttribute("href", encodedUri);
-  link.setAttribute("download", `${filename}.csv`);
+  const columns = Object.keys(data[0]).map(key => ({
+    id: key,
+    title: key,
+    type: RENEWAL_EXPORT_COLUMNS.find(column => column.id === key)?.type ?? 'text',
+  }));
+  const { bytes, mime } = generate('csv', data, columns, { date: 'iso' });
+  const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${filename}.csv`;
   document.body.appendChild(link);
   link.click();
-  document.body.removeChild(link);
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
 };
 
 export default function Reports() {
@@ -800,7 +805,7 @@ export default function Reports() {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6 gap-4">
         <MetricCard
           rolling
           title="Active Portfolio"

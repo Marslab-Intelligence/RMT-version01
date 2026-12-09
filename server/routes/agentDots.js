@@ -1,10 +1,9 @@
 import { Router } from 'express';
 import db from '../db.js';
 import { authenticateToken, requireRole } from '../middleware/auth.js';
-import { isRecordVisibleToUser, isAdminLike } from '../utils/scope.js';
 import { TOOLS, listToolsForRole, assertToolScope, ToolInputError, ToolScopeError } from '../agent/tools/registry.js';
 import { plan, GOALS } from '../agent/cognitive/planner.js';
-import { createDot, setDotStatus, parseGoalText } from '../agent/dotEngine.js';
+import { createDot, setDotStatus, parseGoalText, decideDotStep, listPendingDotSteps } from '../agent/dotEngine.js';
 
 const router = Router();
 const anyRole = requireRole('super_admin', 'dept_admin', 'user');
@@ -20,14 +19,22 @@ const wrap = (fn) => async (req, res) => {
 const ctxFor = (req) => ({ user: req.user, tenant: req.tenant, db });
 
 // ── tool catalogue + one-shot planning (for the chat drawer's "do this" requests) ───────────────────────
-router.get('/tools', authenticateToken, anyRole, (req, res) => res.json(listToolsForRole(req.user.role)));
+router.get('/tools', authenticateToken, anyRole, (req, res) => res.json(listToolsForRole(req.user, req.tenant)));
 
 router.post('/plan', authenticateToken, anyRole, wrap(async (req, res) => {
   const goalName = String(req.body?.goal || '');
-  const goalFn = GOALS[goalName];
+  const goalFn = Object.hasOwn(GOALS, goalName) ? GOALS[goalName] : null;
   if (!goalFn) return res.status(400).json({ error: `Unknown goal. Known: ${Object.keys(GOALS).join(', ')}.` });
   const renewalId = parseInt(req.body?.renewalId, 10);
-  const steps = plan({ renewalLoaded: false }, goalFn, { toolArgsFor: () => (renewalId ? { id: renewalId } : {}), maxSteps: 6 });
+  const available = new Set(listToolsForRole(req.user, req.tenant).map(({ name }) => name));
+  const steps = plan({ renewalLoaded: false }, goalFn, {
+    toolArgsFor: (name) => {
+      if (!renewalId) return {};
+      return { [TOOLS[name].scopeArg?.field || 'id']: renewalId };
+    },
+    maxSteps: 6,
+    allow: (name) => available.has(name),
+  });
   if (!steps) return res.json({ found: false, steps: [] });
   res.json({ found: true, steps: steps.map((s) => ({ tool: s.tool, risk: s.risk })) });
 }));
@@ -38,59 +45,38 @@ router.post('/run', authenticateToken, anyRole, wrap(async (req, res) => {
   const name = String(req.body?.tool || '');
   const tool = TOOLS[name];
   if (!tool) return res.status(400).json({ error: `Unknown tool "${name}".` });
-  const args = req.body?.args || {};
+  const args = req.body?.args ?? {};
   if (tool.risk === 'read') {
     const result = await tool.run(args, ctxFor(req));
     await db.query(`INSERT INTO agent_traces (tenant_id, user_id, turn_summary, tools_used) VALUES ($1,$2,$3,$4)`,
       [req.user.tenantId, req.user.id, `Ran ${name}`, JSON.stringify([{ tool: name }])]).catch(() => {});
     return res.json({ executed: true, result });
   }
-  await assertToolScope(name, args, ctxFor(req));
+  const validated = await assertToolScope(name, args, ctxFor(req));
   const { rows: [dotStep] } = await db.query(
     `INSERT INTO agent_dot_steps (tenant_id, dot_id, step_index, tool, args, risk, status, explanation) VALUES ($1, NULL, 0, $2, $3, $4, 'pending', $5) RETURNING *`,
-    [req.user.tenantId, name, JSON.stringify(args), tool.risk, req.body?.explanation || `Requested via chat: ${name}`]);
+    [req.user.tenantId, name, JSON.stringify(validated), tool.risk, String(req.body?.explanation || `Requested via chat: ${name}`).slice(0, 500)]);
   res.json({ executed: false, pendingStep: dotStep });
 }));
 
 // ── approval + undo (§0.5 / §0.8, both specs) ───────────────────────────────────────────────────────────
-async function loadStepForUser(id, req) {
-  const { rows: [step] } = await db.query('SELECT * FROM agent_dot_steps WHERE id = $1 AND tenant_id = $2', [id, req.user.tenantId]);
-  if (!step) throw Object.assign(new Error('Step not found.'), { status: 404 });
-  if (step.status !== 'pending') throw Object.assign(new Error('This step was already decided.'), { status: 409 });
-  return step;
-}
-
 router.get('/steps', authenticateToken, anyRole, wrap(async (req, res) => {
-  const mine = req.query.scope !== 'team' || !isAdminLike(req.user.role);
-  const params = [req.user.tenantId]; let where = `tenant_id = $1 AND status = 'pending'`;
-  const { rows } = await db.query(`SELECT * FROM agent_dot_steps WHERE ${where} ORDER BY requested_at DESC LIMIT 50`, params);
-  res.json(rows);
+  res.json(await listPendingDotSteps(ctxFor(req), 50));
 }));
 
-router.post('/steps/:id/approve', authenticateToken, anyRole, wrap(async (req, res) => {
-  const step = await loadStepForUser(parseInt(req.params.id, 10), req);
-  const tool = TOOLS[step.tool];
-  if (!tool) return res.status(400).json({ error: 'That tool no longer exists.' });
-  if (tool.risk === 'external_send' && !isAdminLike(req.user.role)) return res.status(403).json({ error: 'Only an admin can approve sending something to a client.' });
-  // A draft already generated at queue time is what the approver reviewed, so keep it instead of regenerating a different one.
-  const result = (step.tool === 'draft_client_email' && step.result?.preview && step.result?.draft) ? { ...step.result, preview: undefined } : await tool.run(step.args, ctxFor(req));
-  await db.query(`UPDATE agent_dot_steps SET status = 'done', result = $2, decided_by = $3, decided_at = NOW() WHERE id = $1`, [step.id, JSON.stringify(result), req.user.id]);
-  if (result?.entityTable && result.ok) {
-    await db.query(`INSERT INTO agent_write_log (tenant_id, dot_id, step_id, user_id, tool, entity_table, entity_id, before_data, after_data) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-      [req.user.tenantId, step.dot_id, step.id, req.user.id, step.tool, result.entityTable, String(result.entityId), JSON.stringify(result.before), JSON.stringify(result.after)]);
-  }
-  res.json({ ok: true, result });
-}));
-
-router.post('/steps/:id/reject', authenticateToken, anyRole, wrap(async (req, res) => {
-  const step = await loadStepForUser(parseInt(req.params.id, 10), req);
-  await db.query(`UPDATE agent_dot_steps SET status = 'rejected', decided_by = $2, decided_at = NOW() WHERE id = $1`, [step.id, req.user.id]);
-  res.json({ ok: true });
-}));
+for (const decision of ['approve', 'reject']) {
+  router.post(`/steps/:id/${decision}`, authenticateToken, anyRole, wrap(async (req, res) => {
+    const { result } = await decideDotStep(req.params.id, decision, ctxFor(req));
+    res.json({ ok: true, result });
+  }));
+}
 
 router.post('/writes/:id/undo', authenticateToken, anyRole, wrap(async (req, res) => {
   const { rows: [w] } = await db.query('SELECT * FROM agent_write_log WHERE id = $1 AND tenant_id = $2', [parseInt(req.params.id, 10), req.user.tenantId]);
   if (!w) return res.status(404).json({ error: 'Not found.' });
+  const { rows: [step] } = await db.query('SELECT tool, args FROM agent_dot_steps WHERE id = $1 AND tenant_id = $2', [w.step_id, req.user.tenantId]);
+  if (!step) throw new ToolScopeError('The original change is unavailable for your account.');
+  await assertToolScope(step.tool, step.args, ctxFor(req));
   if (w.undone_at) return res.status(409).json({ error: 'Already undone.' });
   if (Date.now() - new Date(w.created_at).getTime() > 24 * 3600 * 1000) return res.status(410).json({ error: 'The 24-hour undo window has passed.' });
   if (w.entity_table === 'renewal_actions' && w.before_data?.due_date) await db.query('UPDATE renewal_actions SET due_date = $2 WHERE id = $1', [w.entity_id, w.before_data.due_date]);

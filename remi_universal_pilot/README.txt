@@ -1,0 +1,2 @@
+Synthetic supplemental pilot; no tools actually executed. artifact://demo references are fictional training targets, never production links. Tool names and argument objects are illustrative: map to real registry and exact Qwen chat template before training. Supply actual tool definitions during training. UI schema is illustrative. Format-held-out splits test limited generalization only; create independent evaluation before deployment. No human review or model training performed. Do not merge blindly with previous dataset.
+{'train': 77, 'validation': 12, 'test': 12}

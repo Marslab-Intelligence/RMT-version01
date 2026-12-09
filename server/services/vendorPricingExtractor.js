@@ -11,7 +11,11 @@ import pool from '../db.js';
 
 const DGX_BASE_URL = process.env.NEMOTRON_BASE_URL || process.env.OPENAI_BASE_URL || 'http://127.0.0.1:14000/v1';
 const DGX_API_KEY = process.env.NEMOTRON_API_KEY || process.env.OPENAI_API_KEY || '';
-const DGX_MODEL = process.env.NEMOTRON_MODEL || process.env.OPENAI_MODEL || 'nemotron-lightning';
+const DGX_MODELS = (process.env.NEMOTRON_MODEL || process.env.OPENAI_MODEL || 'nemotron-lightning')
+  .split(',')
+  .map((m) => m.trim())
+  .filter(Boolean);
+const DGX_MODEL = DGX_MODELS[0] || 'nemotron-lightning';
 
 // Catalog of known vendor profiles and their distinctive product keywords
 const KNOWN_VENDORS = [

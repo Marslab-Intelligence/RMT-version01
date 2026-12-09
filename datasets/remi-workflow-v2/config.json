@@ -1,0 +1,10 @@
+{
+  "starting_adapter": "ml/checkpoints/remi-workflow-v1-local/adapter",
+  "expected_training_rows": 426,
+  "batch": 4,
+  "gradient_accumulation": 1,
+  "learning_rate": 0.00012,
+  "checkpoint_steps": 50,
+  "validation_limit": 30,
+  "held_out_limit": 12
+}

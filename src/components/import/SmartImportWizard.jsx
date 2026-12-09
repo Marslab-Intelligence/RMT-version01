@@ -111,7 +111,7 @@ const Tile = ({ label, value, tone = 'slate', onClick, active }) => {
   );
 };
 
-export default function SmartImportWizard({ onClose, onDone, minimized: propMinimized, onToggleMinimize }) {
+export default function SmartImportWizard({ onClose, onDone, remiDocument, onDocumentUpdate, minimized: propMinimized, onToggleMinimize }) {
   const { token, getValidToken, user } = useAuth();
   const isAdmin = user?.role === 'super_admin' || user?.role === 'dept_admin';
   const [internalMinimized, setInternalMinimized] = useState(false);
@@ -140,45 +140,86 @@ export default function SmartImportWizard({ onClose, onDone, minimized: propMini
   const popupShown = useRef(false);
   const inputRef = useRef(null);
   const timer = useRef(null);
+  const startedDocument = useRef(false);
+  const previewRequest = useRef(0);
 
   const labels = useMemo(() => Object.fromEntries((session?.fields || []).map(f => [f.key, f.label])), [session]);
   const api = useCallback(async (path, init = {}) => {
     const t = (await getValidToken?.()) || token;
     const res = await fetch(`/api/import${path}`, { ...init, headers: { Authorization: `Bearer ${t}`, ...(init.json ? { 'Content-Type': 'application/json' } : {}), ...(init.headers || {}) }, body: init.json ? JSON.stringify(init.json) : init.body });
     const data = res.headers.get('content-type')?.includes('json') ? await res.json() : null;
-    if (!res.ok) { const e = new Error(data?.error || data?.message || `Request failed (${res.status})`); e.data = data; throw e; }
+    if (!res.ok) { const e = new Error(data?.error || data?.message || `Request failed (${res.status})`); e.status = res.status; e.data = data; throw e; }
     return data;
   }, [token, getValidToken]);
 
-  useEffect(() => { api('/history').then(setHistory).catch(() => {}); }, [api]);
+  useEffect(() => {
+    if (!remiDocument) api('/history').then(setHistory).catch(() => {});
+  }, [api, remiDocument]);
   useEffect(() => () => clearTimeout(timer.current), []);
 
   const runPreview = useCallback(async (opts, map, importId) => {
+    const request = ++previewRequest.current;
     setChecking(true);
     try {
       const data = await api(`/${importId}/preview`, { method: 'POST', json: { mapping: map, options: opts } });
+      if (request !== previewRequest.current) return null;
       setPreview(data); setCategories(data.categories || []);
+      onDocumentUpdate?.(data.needsDateOrder ? 'dateOrder' : 'preview', data.totals);
       return data;
-    } catch (e) { toast.error(e.message); return null; } finally { setChecking(false); }
-  }, [api]);
+    } catch (e) {
+      if (request === previewRequest.current) {
+        setPreview(null);
+        setStep(2);
+        toast.error(e.message);
+        onDocumentUpdate?.('error', e.message);
+      }
+      return null;
+    } finally {
+      if (request === previewRequest.current) setChecking(false);
+    }
+  }, [api, onDocumentUpdate]);
 
   const startFile = async (f) => {
     if (!f) return;
-    if (f.size > 30 * 1024 * 1024) return toast.error('File is larger than 30 MB.');
+    if (f.size > 30 * 1024 * 1024) {
+      const message = 'File is larger than 30 MB.';
+      if (remiDocument) {
+        onDocumentUpdate('error', message);
+        onClose('finished');
+      } else toast.error(message);
+      return;
+    }
     setFile(f); setStep(1); setScanDone(false); setAnalysis(null);
     const started = Date.now();
     try {
       const body = await f.arrayBuffer();
-      const data = await api('/analyze', { method: 'POST', body, headers: { 'Content-Type': 'application/octet-stream', 'x-file-name': encodeURIComponent(f.name) } });
+      const data = await api(remiDocument ? '/remi/analyze' : '/analyze', { method: 'POST', body, headers: { 'Content-Type': 'application/octet-stream', 'x-file-name': encodeURIComponent(f.name) } });
+      if (data.reviewOnly) {
+        onDocumentUpdate('reviewOnly', data);
+        onClose('finished');
+        return;
+      }
       const wait = Math.max(0, 350 - (Date.now() - started));
       await new Promise(r => setTimeout(r, wait));
       setSession(data); setAnalysis(data.analysis); setCategories(data.categories || []);
       const m = {}; data.analysis.columns.forEach(c => { if (c.field) m[c.index] = c.field; });
       setMapping(m);
-      setOptions(o => ({ ...o, departmentId: data.role === 'super_admin' ? (data.departments[0]?.id || '') : undefined }));
+      setOptions(o => ({ ...o, departmentId: data.role === 'super_admin' ? (remiDocument ? '' : data.departments[0]?.id || '') : undefined }));
+      onDocumentUpdate?.('analyzed', data.analysis.rowCount);
       setTimeout(() => setScanDone(true), 300);
-    } catch (e) { toast.error(e.message); setStep(0); setFile(null); }
+    } catch (e) {
+      if (remiDocument) {
+        onDocumentUpdate('error', e.message);
+        onClose('finished');
+      } else { toast.error(e.message); setStep(0); setFile(null); }
+    }
   };
+
+  useEffect(() => {
+    if (!remiDocument || startedDocument.current) return;
+    startedDocument.current = true;
+    void startFile(remiDocument);
+  }, [remiDocument]);
 
   const changeSheet = async (idx) => {
     setBusy(true);
@@ -199,9 +240,15 @@ export default function SmartImportWizard({ onClose, onDone, minimized: propMini
     if (step === 3 && preview && !popupShown.current && (preview.colMissing.length || preview.totals.incomplete)) { popupShown.current = true; const t = setTimeout(() => setShowMissing(true), 350); return () => clearTimeout(t); }
   }, [step, preview]);
 
-  const refresh = (next) => { setOptions(next); clearTimeout(timer.current); timer.current = setTimeout(() => runPreview(next, mapping, session.importId), 350); };
+  const refresh = (next) => {
+    setOptions(next);
+    setChecking(true);
+    previewRequest.current++;
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => runPreview(next, mapping, session.importId), 350);
+  };
   const setOverride = (row, field, value) => refresh({ ...options, overrides: { ...options.overrides, [row]: { ...(options.overrides[row] || {}), [field]: value } } });
-  const setDup = (row, d) => setOptions(o => ({ ...o, dupDecisions: { ...o.dupDecisions, [row]: d } }));
+  const setDup = (row, d) => refresh({ ...options, dupDecisions: { ...options.dupDecisions, [row]: d } });
   const bulkDup = (d) => { const next = { ...options, defaultDupAction: d, dupDecisions: {} }; refresh(next); };
   const skipRow = (row) => refresh({ ...options, skipRows: [...options.skipRows, row] });
 
@@ -214,8 +261,28 @@ export default function SmartImportWizard({ onClose, onDone, minimized: propMini
 
   // The import runs in the background task tray: the wizard closes straight away and the tray row tracks it,
   // ending in a summary (and the held-back rows to download) or a Retry if the request fails.
-  const commit = () => {
+  const commit = async () => {
+    if (!preview?.totals.willImport || busy || checking || (remiDocument && !preview.approval)) return;
     const importId = session.importId, payload = { mapping, options }, count = preview.totals.willImport;
+    if (remiDocument) {
+      setBusy(true);
+      onDocumentUpdate('saving');
+      try {
+        const receipt = await api(`/${importId}/commit`, { method: 'POST', json: { ...payload, approval: preview.approval } });
+        onDocumentUpdate('saved', receipt);
+        onClose('finished');
+      } catch (e) {
+        onDocumentUpdate('unconfirmed', e.message);
+        toast.error(e.message);
+        if (e.status === 409) {
+          setPreview(null);
+          setStep(2);
+        }
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     runTask({
       kind: 'import',
       title: `Import ${file?.name || 'renewals'}`,
@@ -277,7 +344,7 @@ export default function SmartImportWizard({ onClose, onDone, minimized: propMini
     return <input placeholder={labels[field] || field} {...common} />;
   };
 
-  const closeIfAllowed = () => { if (step === 4 && busy) return; onClose(); };
+  const closeIfAllowed = () => { if ((step === 4 || remiDocument) && busy) return; onClose(); };
   const t = preview?.totals;
 
   if (isMinimized) {
@@ -286,7 +353,7 @@ export default function SmartImportWizard({ onClose, onDone, minimized: propMini
         initial={{ y: 40, opacity: 0, scale: 0.95 }}
         animate={{ y: 0, opacity: 1, scale: 1 }}
         exit={{ y: 40, opacity: 0, scale: 0.95 }}
-        className="smart-import-type fixed bottom-6 right-6 z-[120] max-w-sm rounded-2xl border-2 border-brand-500/70 bg-white/95 dark:bg-zinc-900/95 shadow-2xl backdrop-blur-xl p-3 flex items-center gap-3.5 group cursor-pointer hover:shadow-brand-500/25 hover:scale-[1.02] transition-all"
+        className={`smart-import-type fixed bottom-6 right-6 ${remiDocument ? 'z-[10000]' : 'z-[120]'} max-w-sm rounded-2xl border-2 border-brand-500/70 bg-white/95 dark:bg-zinc-900/95 shadow-2xl backdrop-blur-xl p-3 flex items-center gap-3.5 group cursor-pointer hover:shadow-brand-500/25 hover:scale-[1.02] transition-all`}
         onClick={() => setMinimized(false)}
       >
         <div className="relative w-10 h-10 rounded-xl bg-[var(--accent-primary)] text-white flex items-center justify-center shrink-0 shadow-md shadow-brand-500/30">
@@ -343,7 +410,7 @@ export default function SmartImportWizard({ onClose, onDone, minimized: propMini
   }
 
   return createPortal(
-    <div className="smart-import-type fixed inset-0 z-[100] flex items-center justify-center p-2.5 sm:p-5 bg-black/60 dark:bg-[#080611]/80 backdrop-blur-md">
+    <div role="dialog" aria-modal="true" aria-label="Smart Import" className={`smart-import-type fixed inset-0 ${remiDocument ? 'z-[10000]' : 'z-[100]'} flex items-center justify-center p-2.5 sm:p-5 bg-black/60 dark:bg-[#080611]/80 backdrop-blur-md`}>
       <div className={`modal-glass w-full max-w-[1180px] rounded-2xl overflow-hidden flex flex-col ${step === 1 ? 'h-auto max-h-[94vh]' : 'h-[92vh] max-h-[860px]'}`}>
         <div className="modal-header-glass px-4 sm:px-6 py-3.5 flex items-center gap-3.5 flex-shrink-0">
           <div className="w-10 h-10 rounded-xl bg-[var(--accent-primary)] text-white flex items-center justify-center shadow-lg shadow-brand-500/20"><Wand2 className="w-5 h-5" /></div>
@@ -470,6 +537,11 @@ export default function SmartImportWizard({ onClose, onDone, minimized: propMini
           {/* 3 — review */}
           {step === 3 && preview && (
             <div className="space-y-4">
+              {preview.needsDateOrder && (
+                <div role="status" className="rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 dark:bg-amber-400/15 dark:text-amber-200">
+                  Some renewal dates could be read in two ways. Go back and select the date order before importing.
+                </div>
+              )}
               <div className="flex flex-wrap items-center gap-4">
                 <QualityRing score={preview.quality} />
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 flex-1 min-w-[280px]">
@@ -626,10 +698,10 @@ export default function SmartImportWizard({ onClose, onDone, minimized: propMini
         {/* footer */}
         {step >= 1 && step <= 3 && (
           <div className="px-4 sm:px-6 py-3.5 border-t border-black/5 dark:border-white/10 flex items-center gap-2 flex-shrink-0 bg-black/[0.025] dark:bg-white/[0.035]">
-            {step > 1 && <button onClick={() => setStep(step - 1)} className="btn-secondary text-xs py-1.5 px-3 flex items-center gap-1"><ArrowLeft className="w-3.5 h-3.5" /> Back</button>}
+            {step > 1 && <button disabled={busy || checking} onClick={() => setStep(step - 1)} className="btn-secondary text-xs py-1.5 px-3 flex items-center gap-1"><ArrowLeft className="w-3.5 h-3.5" /> Back</button>}
             {step === 3 && preview && (preview.colMissing.length > 0 || t.incomplete > 0) && <button onClick={() => setShowMissing(true)} className="text-xs text-amber-600 font-semibold flex items-center gap-1"><AlertTriangle className="w-3.5 h-3.5" /> Missing details</button>}
             <div className="ml-auto flex items-center gap-3">
-              {step === 3 && preview && <span className="text-xs text-slate-500">{t.willImport} will be added · ₹{fmtINR(preview.value.total)} total value</span>}
+              {step === 3 && preview && <span className="text-xs text-slate-500">{t.willImport} {remiDocument ? 'ready to add or update' : 'will be added'} · ₹{fmtINR(preview.value.total)} total value</span>}
               {step === 1 && (
                 <button
                   disabled={!scanDone}
@@ -645,7 +717,7 @@ export default function SmartImportWizard({ onClose, onDone, minimized: propMini
                 </button>
               )}
               {step === 2 && <button disabled={busy} onClick={goReview} className="btn-primary text-xs py-1.5 px-4 flex items-center gap-1.5 disabled:opacity-60">{busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />} Check my data</button>}
-              {step === 3 && <button disabled={busy || checking || t.willImport === 0} onClick={commit} className="btn-primary text-xs py-1.5 px-4 disabled:opacity-50">Import {t.willImport} renewal{t.willImport === 1 ? '' : 's'}</button>}
+              {step === 3 && preview && <button disabled={busy || checking || t.willImport === 0 || (remiDocument && !preview.approval)} onClick={commit} className="btn-primary text-xs py-1.5 px-4 disabled:opacity-50">{busy && remiDocument ? 'Saving…' : `Import ${t.willImport} renewal${t.willImport === 1 ? '' : 's'}`}</button>}
             </div>
           </div>
         )}

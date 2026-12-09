@@ -1,5 +1,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import express from 'express';
@@ -7,10 +8,11 @@ import cookieParser from 'cookie-parser';
 import db from '../server/db.js';
 import { ensureTestDb, startTestServer } from './setupTestDb.js';
 import { runWithTenantContext } from '../server/context/tenantContext.js';
-import { resolveTenant } from '../server/middleware/tenant.js';
+import { bindQuotationLinkTenant, resolveTenant } from '../server/middleware/tenant.js';
 import { getNextRenewalId, getNextRenewalIdsBatch } from '../server/utils/idGenerator.js';
 import authRouter, { issueSession } from '../server/routes/auth.js';
 import renewalsRouter from '../server/routes/renewals.js';
+import quotationsRouter from '../server/routes/quotations.js';
 
 let app;
 let server;
@@ -97,9 +99,13 @@ before(async () => {
   app = express();
   app.use(express.json());
   app.use(cookieParser());
+  app.get('/api/quotations/verify-token/:token', bindQuotationLinkTenant);
+  app.post('/api/quotations/respond', bindQuotationLinkTenant);
+  app.get('/api/quotations/one-click-respond', bindQuotationLinkTenant);
   app.use(resolveTenant);
   app.use('/api/auth', authRouter);
   app.use('/api/renewals', renewalsRouter);
+  app.use('/api/quotations', quotationsRouter);
 
   server = await startTestServer(app);
   baseUrl = `http://127.0.0.1:${server.address().port}`;
@@ -248,4 +254,49 @@ test('M2-Fallback: Requests without tenant header resolve to marslab tenant tran
 
   // Should reach login logic and return 401 (not 404 or 500 missing tenant)
   assert.equal(res.status, 401);
+});
+
+test('Public quotation links resolve the issuing tenant on a shared host', async () => {
+  const { rows: [department] } = await db.query(
+    `INSERT INTO departments (name, slug, tenant_id) VALUES ('Beta Quotation Fixture', 'm2-quote-fixture', $1)
+     ON CONFLICT (tenant_id, slug) DO UPDATE SET name = EXCLUDED.name RETURNING id`,
+    [tenantBeta.id]
+  );
+  const issue = async () => {
+    const link = randomBytes(32).toString('hex');
+    const { rows: [quotation] } = await db.query(
+      `INSERT INTO quotations (tenant_id, quotation_number, client_name, client_email, items, status, response_token, created_by, department_id)
+       VALUES ($1, $2, 'Beta Quotation Recipient', 'beta-quote@example.invalid', $3, 'sent', $4, $5, $6)
+       RETURNING id, quotation_number`,
+      [tenantBeta.id, `BETA-${link.slice(0, 12)}`, JSON.stringify([{ service: 'Fixture Service', quantity: 1, unitPrice: 20 }]),
+        link, userBeta.id, department.id]
+    );
+    return { ...quotation, link };
+  };
+
+  const quotation = await issue();
+  const verify = await fetch(`${baseUrl}/api/quotations/verify-token/${quotation.link}`);
+  assert.equal(verify.status, 200);
+  assert.equal((await verify.json()).quote.quotation_number, quotation.quotation_number);
+
+  const missing = await fetch(`${baseUrl}/api/quotations/verify-token/${randomBytes(32).toString('hex')}`);
+  assert.equal(missing.status, 404);
+
+  const accept = await fetch(`${baseUrl}/api/quotations/respond`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Tenant-Slug': tenantAlpha.slug },
+    body: JSON.stringify({ token: quotation.link, action: 'agree' }),
+  });
+  assert.equal(accept.status, 200);
+  const { rows: [renewal] } = await db.query(
+    'SELECT tenant_id FROM renewals WHERE quotation_number = $1',
+    [quotation.quotation_number]
+  );
+  assert.equal(renewal?.tenant_id, tenantBeta.id);
+
+  const oneClick = await issue();
+  const reply = await fetch(`${baseUrl}/api/quotations/one-click-respond?token=${oneClick.link}&action=disagree`);
+  assert.equal(reply.status, 200);
+  const { rows: [updated] } = await db.query('SELECT status FROM quotations WHERE id = $1', [oneClick.id]);
+  assert.equal(updated.status, 'disagreed');
 });

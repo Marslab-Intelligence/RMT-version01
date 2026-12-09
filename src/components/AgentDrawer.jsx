@@ -1,11 +1,14 @@
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useId } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { X, ArrowRight, ArrowUp, ArrowDown, Database, ThumbsUp, ThumbsDown, SquarePen, Link2 } from 'lucide-react';
+import { X, ArrowRight, ArrowUp, ArrowDown, Database, SquarePen, Link2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useRemiChat } from '../context/RemiChatContext';
 import RemiVoiceButton from './assistant/RemiVoiceButton';
+import RemiDocumentButton from './assistant/RemiDocumentButton';
 import ActionCard from './common/ActionCard';
+import CopyPromptButton from './assistant/CopyPromptButton';
 import DotGlobe from './assistant/DotGlobe';
+import RemiResponse from './assistant/RemiResponse';
 
 /*
  * Ask RMT — the assistant chat window.
@@ -112,38 +115,8 @@ function Drum({ text }) {
   return <span className="ask-drum">{items.map(i => <span key={i.k} className={i.out ? 'is-out' : i.in ? 'is-in' : ''}>{i.t}</span>)}</span>;
 }
 
-function FormattedText({ text }) {
-  if (!text) return null;
-  const regex = /(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|\n)/g;
-  const parts = [];
-  let lastIndex = 0;
-  let match;
-  let key = 0;
-
-  while ((match = regex.exec(text)) !== null) {
-    if (match.index > lastIndex) {
-      parts.push(<span key={key++}>{text.substring(lastIndex, match.index)}</span>);
-    }
-    const token = match[0];
-    if (token.startsWith('**') && token.endsWith('**')) {
-      parts.push(<strong key={key++} className="font-bold">{token.slice(2, -2)}</strong>);
-    } else if (token.startsWith('*') && token.endsWith('*')) {
-      parts.push(<em key={key++} className="italic">{token.slice(1, -1)}</em>);
-    } else if (token.startsWith('`') && token.endsWith('`')) {
-      parts.push(<code key={key++} className="px-1 py-0.5 rounded bg-black/10 dark:bg-white/10 font-mono text-xs">{token.slice(1, -1)}</code>);
-    } else if (token === '\n') {
-      parts.push(<br key={key++} />);
-    }
-    lastIndex = regex.lastIndex;
-  }
-  if (lastIndex < text.length) {
-    parts.push(<span key={key++}>{text.substring(lastIndex)}</span>);
-  }
-  return <>{parts}</>;
-}
-
 /* One message row. Fresh answers grow from their corner (CSS); a fresh message of yours flies up from the field. */
-function Row({ m, first, last, layer, onLanded, onEvidence, rate, agentName }) {
+function Row({ m, first, last, layer, onLanded, onEvidence, onAsk, busy, agentName }) {
   const ref = useRef(null);
   const mine = m.role === 'user';
   useLayoutEffect(() => {
@@ -177,15 +150,18 @@ function Row({ m, first, last, layer, onLanded, onEvidence, rate, agentName }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const [evidenceExpanded, setEvidenceExpanded] = useState(false);
+  const dashboard = !mine && m.visual?.kind === 'daily_dashboard';
   const showAction = m.actionCard && !m.actionDismissed;
   const hasCard = !mine && (m.table?.rows?.length || m.evidence?.length || showAction);
   return (
-    <div ref={ref} className={`ask-row ${first ? 'is-first' : ''} ${last ? 'is-last' : ''} ${m.fresh && !mine ? 'is-fresh' : ''} ${m.reaction ? 'is-rated' : ''}`} data-from={mine ? 'you' : 'bot'} data-flip={m.id}>
+    <div ref={ref} className={`ask-row ${first ? 'is-first' : ''} ${last ? 'is-last' : ''} ${m.fresh && !mine ? 'is-fresh' : ''}`} data-from={mine ? 'you' : 'bot'} data-flip={m.id}>
       {!mine && <p className="ask-name" aria-hidden="true">{agentName}</p>}
       {!mine && <span className="ask-av" aria-hidden="true"><SupportIcon /></span>}
-      <div className={`ask-msg${hasCard ? ' has-card' : ''}`} tabIndex={-1} data-msg={m.id} data-rate={rate ? '' : undefined} aria-label={`${mine ? 'You' : agentName}: ${m.text}`}>
-        <div className="ask-block ask-bubble" style={{ '--b': 0 }}><span className="ask-text"><FormattedText text={m.text} /></span>
-          {m.reaction && <span className="ask-pill" aria-hidden="true">{m.reaction === 'up' ? <ThumbsUp /> : <ThumbsDown />}</span>}
+      <div className={`ask-msg${hasCard ? ' has-card' : ''}${dashboard ? ' has-visual' : ''}`} tabIndex={-1} data-msg={m.id} aria-label={`${mine ? 'You' : agentName}: ${dashboard ? 'Daily renewal dashboard' : m.text}`}>
+        <div className="ask-block ask-bubble" style={{ '--b': 0 }}>
+          <div className="ask-text"><RemiResponse text={m.text} visual={m.visual} table={m.table} artifact={m.artifact} messageId={m.id} mine={mine} onAsk={onAsk} busy={busy} /></div>
+          {mine && <CopyPromptButton text={m.text} />}
         </div>
         {hasCard && (
           <div className="ask-block ask-card" style={{ '--b': 1 }}>
@@ -205,8 +181,16 @@ function Row({ m, first, last, layer, onLanded, onEvidence, rate, agentName }) {
             {m.evidence?.length > 0 && (
               <div className="ask-card-part ask-evidence">
                 <span><Link2 /> Evidence</span>
-                {m.evidence.slice(0, 4).map(ev => <button key={ev.id} type="button" className="ask-ev" onClick={() => onEvidence(ev.id)}>{ev.label}<ArrowRight /></button>)}
-                {m.evidence.length > 4 && <em>+{m.evidence.length - 4} more</em>}
+                {(evidenceExpanded ? m.evidence : m.evidence.slice(0, 4)).map(ev => <button key={ev.id} type="button" className="ask-ev" onClick={() => onEvidence(ev.id)}>{ev.label}<ArrowRight /></button>)}
+                {m.evidence.length > 4 && (
+                  <button
+                    type="button"
+                    className="ask-ev-more"
+                    onClick={() => setEvidenceExpanded((v) => !v)}
+                  >
+                    {evidenceExpanded ? 'Show less' : `+${m.evidence.length - 4} more`}
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -221,7 +205,7 @@ export default function AgentDrawer() {
   const { user, token, getValidToken } = useAuth();
   const navigate = useNavigate();
   const firstName = (user?.name || user?.fullName || '').split(' ')[0] || 'there';
-  const { messages, activeSessionId, busy, sendQuestion, startChat, rateMessage, profile } = useRemiChat();
+  const { messages, activeSessionId, busy, sendQuestion, startChat, profile } = useRemiChat();
   const [welcomeTime] = useState(Date.now);
   const [landedId, setLandedId] = useState(null);
 
@@ -232,7 +216,6 @@ export default function AgentDrawer() {
   const [input, setInput] = useState('');
   const [learningStats, setLearningStats] = useState(null);
   const [newBelow, setNewBelow] = useState(false);
-  const [bar, setBar] = useState(null);           // the rating bar: { id, x, y, above }
   const [announce, setAnnounce] = useState('');
 
   const winRef = useRef(null), threadRef = useRef(null), fieldRef = useRef(null), fieldBoxRef = useRef(null), sendRef = useRef(null), chipsRef = useRef(null);
@@ -252,7 +235,6 @@ export default function AgentDrawer() {
   const rows = messages.length ? messages : [
     { id: 'welcome-1', role: 'assistant', createdAt: welcomeTime, text: `Hi ${firstName}! How can I help?` },
   ];
-  const barTimers = useRef({ open: 0, close: 0 });
   const say = (t) => { setAnnounce(''); setTimeout(() => setAnnounce(t), 30); };
 
   // what flies goes in a fixed layer above everything (outside the thread's clipping)
@@ -321,7 +303,6 @@ export default function AgentDrawer() {
   }, [open, activeSessionId, messages]);
 
   useEffect(() => {
-    setBar(null);
     setNewBelow(false);
     atEnd.current = true;
   }, [activeSessionId]);
@@ -339,7 +320,6 @@ export default function AgentDrawer() {
   }, []);
 
   const hide = useCallback(() => {
-    setBar(null);
     if (reduced()) { setOpen(false); return; }
     setClosing(true);
     setTimeout(() => { setOpen(false); setClosing(false); }, 220);
@@ -376,7 +356,6 @@ export default function AgentDrawer() {
     if (closing || !event.isPrimary || event.button !== 0) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     resizeDrag.current = { pointerId: event.pointerId, x: event.clientX, width: visibleDrawerWidth };
-    setBar(null);
   };
 
   const moveDrawerResize = (event) => {
@@ -394,7 +373,6 @@ export default function AgentDrawer() {
     };
     if (closing || !Object.hasOwn(widths, event.key)) return;
     event.preventDefault();
-    setBar(null);
     setDrawerWidth(clamp(widths[event.key], DEFAULT_DRAWER_WIDTH, maxDrawerWidth));
   };
 
@@ -402,12 +380,11 @@ export default function AgentDrawer() {
     if (!open) return undefined;
     const onKey = (e) => {
       if (e.key !== 'Escape') return;
-      if (bar) { setBar(null); document.querySelector(`[data-msg="${bar.id}"]`)?.focus({ preventScroll: true }); return; }
       hide();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [open, bar, hide]);
+  }, [open, hide]);
 
   /* ── the field: grows with the text (up to about five lines) ── */
   useLayoutEffect(() => {
@@ -435,7 +412,6 @@ export default function AgentDrawer() {
     setInput('');
     hush(260);
     if (sendRef.current && !reduced()) { sendRef.current.classList.remove('is-launch'); void sendRef.current.offsetWidth; sendRef.current.classList.add('is-launch'); }
-    setBar(null);
     await request.completion;
     if (winRef.current) fetchLearningStats();
   };
@@ -473,47 +449,7 @@ export default function AgentDrawer() {
     if (fieldRef.current && activeChat.current === sessionId) send(text, true);
   };
 
-  /* ── rating an answer ── */
-  const openBar = (msgEl, focus) => {
-    clearTimeout(barTimers.current.close);
-    const win = winRef.current, thread = threadRef.current;
-    if (!msgEl?.isConnected || !win) return;
-    const rw = win.getBoundingClientRect(), rm = msgEl.getBoundingClientRect(), rt = thread.getBoundingClientRect();
-    const W = 92, H = 48;
-    const above = rm.top - H - 8 >= rt.top + 2;
-    setBar({
-      id: msgEl.dataset.msg,
-      x: clamp(rm.left - rw.left - 6, 8, rw.width - W - 8),
-      y: above ? rm.top - rw.top - H - 8 : Math.min(rm.bottom, rt.bottom - H - 8) - rw.top + 8,
-      above, focus,
-    });
-  };
-  useEffect(() => { if (bar?.focus) winRef.current?.querySelector('.ask-rate button')?.focus(); }, [bar]);
-  const rate = async (id, up) => {
-    const m = messages.find(x => x.id === id);
-    setBar(null);
-    if (!m?.query || m.reaction) return;
-    say(up ? 'Marked helpful. Remi learns from this.' : 'Marked not helpful. Remi learns from this.');
-    await rateMessage(id, up ? 'up' : 'down');
-    fetchLearningStats();
-  };
-  const onThreadOver = (e) => {
-    if (e.pointerType !== 'mouse') return;
-    const msg = e.target.closest('[data-rate]');
-    if (!msg) return;
-    clearTimeout(barTimers.current.close);
-    if (bar?.id === msg.dataset.msg) return;
-    clearTimeout(barTimers.current.open);
-    barTimers.current.open = setTimeout(() => openBar(msg), bar ? 80 : 240);
-  };
-  const onThreadOut = (e) => {
-    if (e.pointerType !== 'mouse') return;
-    const msg = e.target.closest('[data-rate]');
-    if (!msg || (e.relatedTarget && msg.contains(e.relatedTarget))) return;
-    clearTimeout(barTimers.current.open);
-    barTimers.current.close = setTimeout(() => setBar(null), 340);
-  };
-  // one Tab stop for the whole thread (the last message); ↑ ↓ move, Enter rates an answer
+  // one Tab stop for the whole thread (the last message); ↑ ↓ move through messages
   const onThreadKey = (e) => {
     const msg = e.target.closest?.('[data-msg]');
     if (!msg || e.target !== msg) return;
@@ -524,7 +460,7 @@ export default function AgentDrawer() {
       const other = all[clamp(j, 0, all.length - 1)];
       all.forEach(x => { x.tabIndex = x === other ? 0 : -1; });
       other.focus(); other.scrollIntoView({ block: 'nearest' });
-    } else if ((e.key === 'Enter' || e.key === ' ') && msg.hasAttribute('data-rate')) { e.preventDefault(); openBar(msg, true); }
+    }
   };
   useLayoutEffect(() => {
     const all = threadRef.current?.querySelectorAll('[data-msg]');
@@ -596,8 +532,8 @@ export default function AgentDrawer() {
           </header>
 
           <div className="ask-body" id={chatBodyId}>
-            <div ref={threadRef} className="ask-thread" onPointerOver={onThreadOver} onPointerOut={onThreadOut} onKeyDown={onThreadKey}
-              onScroll={() => { atEnd.current = nearEnd(); if (atEnd.current) setNewBelow(false); if (bar && !winRef.current?.querySelector('.ask-rate:focus-within')) setBar(null); }}>
+            <div ref={threadRef} className="ask-thread" onKeyDown={onThreadKey}
+              onScroll={() => { atEnd.current = nearEnd(); if (atEnd.current) setNewBelow(false); }}>
               <div className="ask-log" role="log" aria-label="Conversation" aria-busy={busy}>
                 <div className="ask-day" role="separator" data-flip="day"><span>Today</span></div>
                 {rows.map((m, i) => {
@@ -617,8 +553,9 @@ export default function AgentDrawer() {
                       agentName={profile.displayName}
                       layer={layerRef.current}
                       onLanded={landed}
+                      onAsk={(question) => send(question, false)}
+                      busy={busy}
                       onEvidence={(rid) => { hide(); navigate(`/renewals/${rid}`); }}
-                      rate={m.role === 'assistant' && !!m.query}
                     />
                   );
                 })}
@@ -641,28 +578,11 @@ export default function AgentDrawer() {
               onClick={() => { threadRef.current.scrollTop = threadRef.current.scrollHeight; setNewBelow(false); }}>
               <ArrowDown />New message
             </button>
-            {bar && (
-              <div className="ask-rate" role="toolbar" aria-label="Rate this answer" style={{ left: bar.x, top: bar.y, '--origin': bar.above ? '10% 100%' : '10% 0' }}
-                onPointerEnter={() => clearTimeout(barTimers.current.close)}
-                onPointerLeave={(e) => { if (e.pointerType === 'mouse') barTimers.current.close = setTimeout(() => setBar(null), 340); }}
-                onKeyDown={(e) => {
-                  const bs = Array.from(e.currentTarget.querySelectorAll('button')), i = bs.indexOf(document.activeElement);
-                  if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); bs[(i + 1) % bs.length].focus(); }
-                  else if (e.key === 'Tab') { e.preventDefault(); setBar(null); document.querySelector(`[data-msg="${bar.id}"]`)?.focus(); }
-                }}>
-                {[['up', ThumbsUp, 'Helpful'], ['down', ThumbsDown, 'Not helpful']].map(([k, Icon, label], i) => {
-                  const m = messages.find(x => x.id === bar.id);
-                  return (
-                    <button key={k} type="button" style={{ '--i': i }} aria-label={label} title={label} aria-pressed={m?.reaction === k} disabled={!!m?.reaction}
-                      onClick={() => rate(bar.id, k === 'up')}><Icon /></button>
-                  );
-                })}
-              </div>
-            )}
           </div>
 
           <form className="ask-compose" onSubmit={(e) => { e.preventDefault(); send(); }}>
             <div ref={fieldBoxRef} className="ask-field">
+              <RemiDocumentButton className="remi-upload" />
               <textarea
                 ref={fieldRef}
                 rows={1}

@@ -280,7 +280,8 @@ export function buildPreview({ data, mapping, options = {}, ctx }) {
 
   const count = (s) => rows.filter(r => r.status === s).length;
   const dupRows = rows.filter(r => r.dup);
-  const importable = rows.filter(r => ['ready', 'needs_service'].includes(r.status) || (r.status === 'duplicate' && ['create', 'update'].includes(r.decision)));
+  const importable = rows.filter(r => r.status === 'ready'
+    || (r.status === 'duplicate' && (r.decision === 'create' || (r.decision === 'update' && r.dup.canUpdate))));
   const live = rows.filter(r => r.status === 'ready' || (r.status === 'duplicate' && r.decision === 'create'));
   const dueSoon = live.filter(r => r.rec._days >= 0 && r.rec._days <= 30);
   const pastDue = live.filter(r => r.rec._days < 0);
@@ -301,7 +302,7 @@ export function buildPreview({ data, mapping, options = {}, ctx }) {
 
   return {
     mappedFields, dayFirst, dayFirstCertain, required, quality,
-    totals: { rows: rows.length, ready: count('ready'), incomplete: count('incomplete'), duplicates: count('duplicate'), needsService: count('needs_service'), skipped: count('skipped'), willImport: importable.filter(r => r.status !== 'skipped').length },
+    totals: { rows: rows.length, ready: count('ready'), incomplete: count('incomplete'), duplicates: count('duplicate'), needsService: count('needs_service'), skipped: count('skipped'), willImport: importable.length },
     colMissing: colMissing.map(f => ({ field: f, label: FIELD_BY_KEY[f]?.label || customByKey.get(f)?.label || f, required: true })),
     recommendedMissing: recommended.map(f => ({ field: f, label: FIELD_BY_KEY[f].label })),
     fieldSummary, unresolvedServices,

@@ -1,5 +1,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import express from 'express';
@@ -11,7 +12,8 @@ import { resolveTenant } from '../server/middleware/tenant.js';
 import { hashPassword, verifyPassword, validatePasswordStrength } from '../server/utils/passwordPolicy.js';
 import { decryptSecret } from '../server/utils/crypto.js';
 import { setupMfaForUser } from '../server/services/mfaService.js';
-import authRouter, { issueSession } from '../server/routes/auth.js';
+import authRouter, { issueSession, REFRESH_COOKIE_NAME } from '../server/routes/auth.js';
+import platformAuthRouter from '../server/platform/platformAuth.js';
 
 let app;
 let server;
@@ -68,6 +70,7 @@ before(async () => {
   app.use(cookieParser());
   app.use(resolveTenant);
   app.use('/api/auth', authRouter);
+  app.use('/api/platform/auth', platformAuthRouter);
 
   server = await startTestServer(app);
   baseUrl = `http://127.0.0.1:${server.address().port}`;
@@ -80,6 +83,76 @@ after(async () => {
       await db.query('DELETE FROM tenants WHERE id = $1', [testTenant.id]);
     }
   } catch (_) {}
+});
+
+test('Master sessions restore after MFA and expire or revoke without granting tenant sessions', async () => {
+  const username = randomUUID();
+  const email = `${username}@example.invalid`;
+  const password = `Master!${randomUUID()}`;
+  const { rows: [admin] } = await db.query(
+    `INSERT INTO platform.master_admins (email, username, password_hash, full_name)
+     VALUES ($1, $2, $3, 'Master Session Fixture') RETURNING id`,
+    [email, username, await hashPassword(password)]
+  );
+
+  const post = (path, body = {}, cookie) => fetch(`${baseUrl}/api/auth${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}) },
+    body: JSON.stringify(body),
+  });
+  const getWithToken = (path, token) => fetch(`${baseUrl}${path}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+
+  try {
+    const login = await post('/login', { email, password });
+    assert.equal(login.status, 200);
+    const challenge = await login.json();
+    assert.equal(challenge.stage, 'enroll');
+    assert.equal(login.headers.getSetCookie().some(value => value.startsWith(`${REFRESH_COOKIE_NAME}=`)), false);
+
+    const enroll = await post('/mfa/enroll/start', { mfaToken: challenge.mfaToken });
+    assert.equal(enroll.status, 200);
+    const { manualKey } = await enroll.json();
+    const code = await generateTotp({ secret: manualKey.replace(/\s/g, '') });
+    const confirm = await post('/mfa/enroll/confirm', { mfaToken: challenge.mfaToken, code });
+    assert.equal(confirm.status, 200);
+    const cookieHeader = confirm.headers.getSetCookie().find(value => value.startsWith(`${REFRESH_COOKIE_NAME}=`));
+    assert.ok(cookieHeader);
+    assert.match(cookieHeader, /HttpOnly/i);
+    assert.match(cookieHeader, /SameSite=Strict/i);
+    const cookie = cookieHeader.split(';')[0];
+    const { token: initialToken } = await confirm.json();
+
+    const restored = await post('/refresh', {}, cookie);
+    assert.equal(restored.status, 200);
+    const { user, token } = await restored.json();
+    assert.equal(user.id, admin.id);
+    assert.equal(user.role, 'master_admin');
+    assert.equal(jwt.decode(token).exp, jwt.decode(initialToken).exp);
+    assert.equal((await getWithToken('/api/platform/auth/me', token)).status, 200);
+
+    await db.query("UPDATE platform.master_admins SET ip_allowlist = ARRAY['192.0.2.1'::inet] WHERE id = $1", [admin.id]);
+    assert.equal((await post('/refresh', {}, cookie)).status, 403);
+    assert.equal((await getWithToken('/api/platform/auth/me', token)).status, 403);
+    await db.query('UPDATE platform.master_admins SET ip_allowlist = NULL WHERE id = $1', [admin.id]);
+
+    const { rows: [session] } = await db.query(
+      'SELECT id, expires_at FROM platform.master_admin_sessions WHERE admin_id = $1',
+      [admin.id]
+    );
+    await db.query("UPDATE platform.master_admin_sessions SET expires_at = NOW() - INTERVAL '1 minute' WHERE id = $1", [session.id]);
+    assert.equal((await post('/refresh', {}, cookie)).status, 401);
+    assert.equal((await getWithToken('/api/platform/auth/me', token)).status, 401);
+    await db.query('UPDATE platform.master_admin_sessions SET expires_at = $2 WHERE id = $1', [session.id, session.expires_at]);
+
+    assert.equal((await post('/logout', {}, cookie)).status, 200);
+    assert.equal((await post('/refresh', {}, cookie)).status, 401);
+    assert.equal((await getWithToken('/api/platform/auth/me', token)).status, 401);
+    assert.equal((await getWithToken('/api/auth/me', token)).status, 401);
+  } finally {
+    await db.query('DELETE FROM platform.master_admins WHERE id = $1', [admin.id]);
+  }
 });
 
 // Test 1: Argon2id Hashing and Seamless Legacy Bcrypt Upgrade (Section 5.1)

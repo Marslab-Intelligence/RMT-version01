@@ -135,8 +135,8 @@ const RENEWED_OPTIONS = [
   { value: 'reminder_sent', label: 'Reminder Sent' },
   { value: 'quote_sent', label: 'Quote Sent' },
   { value: 'awaiting_client_approval', label: 'Awaiting Client Approval' },
+  { value: 'payment_pending', label: 'Payment Pending' },
   { value: 'renewed', label: 'Renewed' },
-  { value: 'lost', label: 'Lost' },
   { value: 'cancelled', label: 'Cancelled' },
 ];
 
@@ -159,7 +159,6 @@ const DEFAULT_VISIBLE_COLS = {
   quotation: true,
   date: true,
   value: true,
-  status: true,
   product: true,
   quantity: true,
   vendor: true,
@@ -874,7 +873,7 @@ export default function RenewalsList() {
     const saved = localStorage.getItem('rmt_visible_cols');
     if (saved) {
       try {
-        const parsed = JSON.parse(saved);
+        const { status: _removedStatus, ...parsed } = JSON.parse(saved);
         return {
           ...DEFAULT_VISIBLE_COLS,
           ...parsed,
@@ -1572,9 +1571,7 @@ export default function RenewalsList() {
               record.renewal_confirmation = 'awaiting_client_approval';
             } else if (rClean === 'renewed') {
               record.renewal_confirmation = 'renewed';
-            } else if (rClean.includes('lost')) {
-              record.renewal_confirmation = 'lost';
-            } else if (rClean.includes('discontinued') || rClean.includes('cancel')) {
+            } else if (rClean.includes('lost') || rClean.includes('discontinued') || rClean.includes('cancel')) {
               record.renewal_confirmation = 'cancelled';
             } else {
               record.renewal_confirmation = 'pending';
@@ -1629,7 +1626,6 @@ export default function RenewalsList() {
     { key: 'quotation', label: 'Quotation No.', category: 'Commercial' },
     { key: 'date', label: 'Renewal Date', category: 'Core' },
     { key: 'value', label: 'Contract Value', category: 'Financial' },
-    { key: 'status', label: 'Status', category: 'Core' },
     { key: 'product', label: 'Product', category: 'Overview' },
     { key: 'quantity', label: 'Quantity', category: 'Overview' },
     { key: 'vendor', label: 'Vendor', category: 'Overview' },
@@ -1648,7 +1644,7 @@ export default function RenewalsList() {
     { key: 'reference_id', label: 'Reference ID', category: 'Commercial' },
     { key: 'invoice_number', label: 'Invoice No.', category: 'Commercial' },
     { key: 'timeline', label: 'Timeline', category: 'Status' },
-    { key: 'renewed', label: 'Confirmation', category: 'Status' },
+    { key: 'renewed', label: 'Status', category: 'Status' },
     { key: 'invoice', label: 'Invoice', category: 'Status' },
     { key: 'payment', label: 'Payment', category: 'Status' },
     { key: 'actions', label: 'Actions', category: 'Operations' },
@@ -2498,7 +2494,7 @@ export default function RenewalsList() {
             )}
             {renewedFilter.length > 0 && (
               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white dark:bg-surface-800 text-surface-800 dark:text-surface-200 border border-surface-200 dark:border-surface-700 text-[11px] shadow-sm font-medium">
-                Confirmation ({renewedFilter.length})
+                Status ({renewedFilter.length})
                 <button type="button" onClick={() => setRenewedFilter([])} className="hover:text-rose-500 transition-colors"><X className="w-3 h-3" /></button>
               </span>
             )}
@@ -2554,7 +2550,6 @@ export default function RenewalsList() {
               {visibleCols.quotation && <col style={{ width: `var(--rmt-w-quotation, ${colWidths.quotation || 120}px)` }} />}
               {visibleCols.date && <col style={{ width: `var(--rmt-w-date, ${colWidths.date || 125}px)` }} />}
               {visibleCols.value && <col style={{ width: `var(--rmt-w-value, ${colWidths.value || 95}px)` }} />}
-              {visibleCols.status && <col style={{ width: `var(--rmt-w-status, ${colWidths.status || 95}px)` }} />}
               {visibleCols.product && <col style={{ width: `var(--rmt-w-product, ${colWidths.product || 170}px)` }} />}
               {visibleCols.quantity && <col style={{ width: `var(--rmt-w-quantity, ${colWidths.quantity || 75}px)` }} />}
               {visibleCols.vendor && <col style={{ width: `var(--rmt-w-vendor, ${colWidths.vendor || 140}px)` }} />}
@@ -2745,35 +2740,6 @@ export default function RenewalsList() {
                       />
                     </div>
                     <div onMouseDown={(e) => handleResizeMouseDown('value', e)} onDoubleClick={(e) => handleResizeDoubleClick('value', e)} className="rmt-col-grip" title="Drag to resize · double-click to fit" aria-hidden="true" />
-                  </th>
-                )}
-
-                {/* Status */}
-                {visibleCols.status && (
-                  <th 
-                    style={{ width: `var(--rmt-w-status, ${colWidths.status || 100}px)`, minWidth: `var(--rmt-w-status, ${colWidths.status || 100}px)` }} 
-                    className={`relative px-2 ${isCompact ? 'py-1' : 'py-2'} font-semibold text-center border-r border-surface-200/50 dark:border-surface-700/50 group select-none`}
-                  >
-                    <div className="flex items-center justify-center gap-1 h-5">
-                      <button onClick={() => handleSort('status')} className="flex items-center gap-1 hover:text-brand-600 dark:hover:text-brand-400 font-semibold text-[11px] whitespace-nowrap">
-                        <span>Status</span>
-                        {sortCol === 'status' ? (sortDir === 'asc' ? <ArrowUp className="w-3 h-3 text-brand-600" /> : <ArrowDown className="w-3 h-3 text-brand-600" />) : null}
-                      </button>
-                      <FilterDropdown 
-                        col="status" 
-                        value={statusColFilter} 
-                        onChange={setStatusColFilter} 
-                        options={STATUS_COL_OPTIONS} 
-                        isOpen={openFilterCol === 'status'} 
-                        onToggle={(e) => toggleFilter('status', e)} 
-                        filterPos={filterPos} 
-                        filterRef={filterRef} 
-                        onClose={() => setOpenFilterCol(null)} 
-                        setPage={setPage} 
-                        title="Statuses"
-                      />
-                    </div>
-                    <div onMouseDown={(e) => handleResizeMouseDown('status', e)} onDoubleClick={(e) => handleResizeDoubleClick('status', e)} className="rmt-col-grip" title="Drag to resize · double-click to fit" aria-hidden="true" />
                   </th>
                 )}
 
@@ -3081,7 +3047,7 @@ export default function RenewalsList() {
                   >
                     <div className="flex items-center justify-center gap-1 h-5">
                       <button onClick={() => handleSort('renewal_confirmation')} className="flex items-center gap-1 hover:text-brand-600 dark:hover:text-brand-400 font-semibold text-[11px] whitespace-nowrap">
-                        <span>Confirmation</span>
+                        <span>Status</span>
                         {sortCol === 'renewal_confirmation' ? (sortDir === 'asc' ? <ArrowUp className="w-3 h-3 text-brand-600" /> : <ArrowDown className="w-3 h-3 text-brand-600" />) : null}
                       </button>
                       <FilterDropdown 
@@ -3095,7 +3061,7 @@ export default function RenewalsList() {
                         filterRef={filterRef} 
                         onClose={() => setOpenFilterCol(null)} 
                         setPage={setPage} 
-                        title="Confirmations"
+                        title="Statuses"
                       />
                     </div>
                     <div onMouseDown={(e) => handleResizeMouseDown('renewed', e)} onDoubleClick={(e) => handleResizeDoubleClick('renewed', e)} className="rmt-col-grip" title="Drag to resize · double-click to fit" aria-hidden="true" />
@@ -3661,8 +3627,8 @@ export default function RenewalsList() {
                     { value: 'reminder_sent', label: 'Reminder Sent' },
                     { value: 'quote_sent', label: 'Quote Sent' },
                     { value: 'awaiting_client_approval', label: 'Awaiting Client Approval' },
+                    { value: 'payment_pending', label: 'Payment Pending' },
                     { value: 'renewed', label: 'Renewed' },
-                    { value: 'lost', label: 'Lost' },
                     { value: 'cancelled', label: 'Cancelled' },
                   ]}
                   className="w-full"

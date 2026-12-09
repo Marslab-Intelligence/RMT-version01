@@ -20,7 +20,7 @@ export default function StatusBadge({
     colorClasses = 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-500/30';
     dotColor = 'bg-emerald-500';
     shouldPulse = s === 'active';
-  } else if (s === 'pending renewal' || s === 'pending' || s === 'reminder_sent' || s === 'quote_sent' || s === 'medium' || s === 'awaiting_client_approval') {
+  } else if (s === 'pending renewal' || s === 'pending' || s === 'reminder_sent' || s === 'quote_sent' || s === 'medium' || s === 'awaiting_client_approval' || s === 'payment_pending' || s === 'payment pending') {
     colorClasses = 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/30';
     dotColor = 'bg-amber-500';
     shouldPulse = true;

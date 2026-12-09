@@ -675,7 +675,7 @@ export default function Login({ initialMode = 'signin', isDemo = false }) {
         <div className="as-forms">
           <div className="as-stack">
             {/* ── Sign in ── */}
-            <form className="as-form is-signin" onSubmit={handleSigninSubmit}>
+            <form className="as-form is-signin" onSubmit={handleSigninSubmit} inert={mode === 'signup' ? '' : undefined}>
               <h2 className="as-title">Sign in</h2>
               <p className="as-sub">Access your console or workspace.</p>
 
@@ -800,7 +800,7 @@ export default function Login({ initialMode = 'signin', isDemo = false }) {
             </form>
 
             {/* ── Create account ── */}
-            <form className="as-form is-signup" onSubmit={handleSignupSubmit} noValidate>
+            <form className="as-form is-signup" onSubmit={handleSignupSubmit} noValidate inert={mode === 'signin' ? '' : undefined}>
               {signupSuccess ? (
                 <>
                   <span className="sm-visto" aria-hidden="true">
@@ -808,7 +808,7 @@ export default function Login({ initialMode = 'signin', isDemo = false }) {
                   </span>
                   <h2 className="as-title" tabIndex={-1}>Account created</h2>
                   <p className="as-sub">
-                    We sent a confirmation email to <b>{signupEmail}</b> to verify your workspace access.
+                    Your account for <b>{signupEmail}</b> is ready. Sign in to continue.
                   </p>
                   <button
                     type="button"
@@ -918,7 +918,7 @@ export default function Login({ initialMode = 'signin', isDemo = false }) {
         </div>
 
         <div className="as-panels">
-          <div className="as-panel is-left">
+          <div className="as-panel is-left" inert={mode === 'signup' ? '' : undefined}>
             <div className="as-panel-content">
               {isDemoMode && demo.accounts?.length > 0 ? (
                 <>
@@ -926,8 +926,9 @@ export default function Login({ initialMode = 'signin', isDemo = false }) {
                   <p>Pick a role to explore RMT instantly{demo.workspace ? ` — ${demo.workspace}` : ''}.</p>
                   <div className="as-demo-box">
                     {demo.accounts.map((a) => (
-                      <div
+                      <button
                         key={a.email}
+                        type="button"
                         className="as-demo-item"
                         onClick={() => {
                           setEmail(a.email);
@@ -935,12 +936,12 @@ export default function Login({ initialMode = 'signin', isDemo = false }) {
                           setErrorMessage('');
                         }}
                       >
-                        <div className="as-demo-item-main">
-                          <div className="as-demo-role">{a.name || a.roleName || (a.role ? a.role.replace('_', ' ') : 'User')}</div>
-                          <div className="as-demo-email">{a.email}</div>
-                        </div>
-                        <span className="as-demo-select">Select →</span>
-                      </div>
+                        <span className="as-demo-item-main">
+                          <span className="as-demo-role">{a.name || a.roleName || (a.role ? a.role.replace('_', ' ') : 'User')}</span>
+                          <span className="as-demo-email">{a.email}</span>
+                        </span>
+                        <span className="as-demo-select" aria-hidden="true">Select →</span>
+                      </button>
                     ))}
                   </div>
                 </>
@@ -959,7 +960,7 @@ export default function Login({ initialMode = 'signin', isDemo = false }) {
               )}
             </div>
           </div>
-          <div className="as-panel is-right">
+          <div className="as-panel is-right" inert={mode === 'signin' ? '' : undefined}>
             <div className="as-panel-content">
               <h3>One of us?</h3>
               <p>Sign in to pick up right where you left off.</p>

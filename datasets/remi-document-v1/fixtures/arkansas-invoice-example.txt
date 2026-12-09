@@ -1,0 +1,5 @@
+Example invoice
+Bill-to, payee and contact details: [REDACTED]
+Service: flat monthly management fee
+Layout: service month, description, amount, subtotal, tax, total and payment instruction
+A due date is printed. The document asks the recipient to pay the total shown.

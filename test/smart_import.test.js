@@ -4,6 +4,7 @@ import { parseFile } from '../server/services/smartImport/parser.js';
 import { locateTable, mapColumns } from '../server/services/smartImport/mapper.js';
 import { buildPreview } from '../server/services/smartImport/build.js';
 import { parseDate, parseMoney, parseEmails, parsePhone, parsePlan, normName, detectDayFirst } from '../server/services/smartImport/normalize.js';
+import { classifyRemiSheet, remiApproval, remiUploadError } from '../server/services/smartImport/remiDocument.js';
 
 const scan = async (buf, name) => {
   const p = await parseFile(Buffer.isBuffer(buf) ? buf : Buffer.from(buf), name);
@@ -13,6 +14,56 @@ const scan = async (buf, name) => {
   return { t, cols, mapping, p };
 };
 const ctx = (extra = {}) => ({ categories: [{ id: 1, name: 'Microsoft 365' }, { id: 2, name: 'Antivirus' }], existing: [], userName: 'Tester', today: '2026-06-01', ...extra });
+
+test('Remi intake distinguishes renewal tables from invoices, quotations and generic due-date lists', async () => {
+  const scenarios = [
+    ['Customer,Service,Renewal Date\nSample Company,Antivirus,2027-01-13', 'renewal'],
+    ['Customer,Service,Due Date,Invoice No\nSample Company,Antivirus,2027-01-13,IN-123', 'invoice'],
+    ['Customer,Service,Due Date,Quote No\nSample Company,Antivirus,2027-01-13,Q-123', 'quotation'],
+    ['Customer,Service,Due Date\nSample Company,Antivirus,2027-01-13', 'unknown'],
+    ['Tax Invoice\nCustomer,Service,Renewal Date\nSample Company,Antivirus,2027-01-13', 'invoice'],
+  ];
+  for (const [body, expected] of scenarios) {
+    const { p, t, cols } = await scan(body, 'sample.csv');
+    assert.equal(classifyRemiSheet(p.sheets[0], t, cols), expected);
+  }
+  assert.equal(remiUploadError(Buffer.from(scenarios[0][0]), 'RENEWALS.CSV'), null);
+  assert.match(remiUploadError(Buffer.from('plain text'), 'sample.pdf'), /does not match/);
+  assert.match(remiUploadError(Buffer.from('plain text'), 'sample.png'), /Attach an Excel/);
+});
+
+test('Remi approval binds the session, sheet, department, import options and live duplicate decision', async () => {
+  const { t, mapping } = await scan(
+    'Customer,Service,Renewal Date,Email\nSample Company,Antivirus,2027-01-13,contact@example.com',
+    'sample.csv',
+  );
+  const context = ctx({ tenantId: 'tenant', deptId: 1 });
+  const options = { departmentId: 1, defaultDupAction: 'skip' };
+  const plan = buildPreview({ data: t.data, mapping, options, ctx: context });
+  assert.equal(plan.totals.willImport, 1);
+  const approve = (session, sheet, context, options, plan) => remiApproval(session, sheet, context, mapping, options, plan);
+  const proof = approve('session', 0, context, options, plan);
+  assert.equal(proof, approve('session', 0, context, { defaultDupAction: 'skip', departmentId: 1 }, plan));
+  assert.notEqual(proof, approve('another-session', 0, context, options, plan));
+  assert.notEqual(proof, approve('session', 1, context, options, plan));
+  assert.notEqual(proof, approve('session', 0, { ...context, deptId: 2 }, options, plan));
+  assert.notEqual(proof, approve('session', 0, context, { ...options, defaultDupAction: 'create' }, plan));
+  const changedContext = { ...context, existing: [{ id: 1, unique_id: 'R-001', department_id: 1, ...plan.rows[0].rec }] };
+  const changedPlan = buildPreview({ data: t.data, mapping, options, ctx: changedContext });
+  assert.equal(changedPlan.totals.duplicates, 1);
+  assert.equal(changedPlan.totals.willImport, 0);
+  assert.notEqual(proof, approve('session', 0, changedContext, options, changedPlan));
+});
+
+test('a row with an unresolved service is held back and excluded from the approval count', async () => {
+  const { t, mapping } = await scan(
+    'Customer,Service,Renewal Date,Email\nSample Company,Unmapped Offering,2027-01-13,contact@example.com',
+    'sample.csv',
+  );
+  const preview = buildPreview({ data: t.data, mapping, options: {}, ctx: ctx() });
+  assert.equal(preview.totals.needsService, 1);
+  assert.equal(preview.totals.willImport, 0);
+});
 
 test('dates: many formats and day/month detection', () => {
   assert.equal(parseDate('15/03/2026').iso, '2026-03-15');

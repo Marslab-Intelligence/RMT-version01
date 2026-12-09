@@ -2166,6 +2166,8 @@ html.dark .master-console-container header {
 .ask-evidence > span { display: inline-flex; align-items: center; gap: 4px; }
 .ask-evidence svg { width: 12px; height: 12px; }
 .ask-evidence em { font-style: normal; }
+.ask-evidence .ask-ev-more { border: 1px dashed rgba(var(--accent-primary-rgb), 0.35); background: transparent; color: var(--ask-accent-ink); padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; cursor: pointer; transition: background .15s, border-color .15s; }
+.ask-evidence .ask-ev-more:hover { background: rgba(var(--accent-primary-rgb), 0.1); border-color: rgba(var(--accent-primary-rgb), 0.6); }
 .ask-ev { display: inline-flex; align-items: center; gap: 4px; min-height: 26px; max-width: 100%; padding: 4px 9px; border: 0; border-radius: 9px; font-size: 11.5px; font-weight: 700; text-align: left; overflow-wrap: anywhere; color: var(--ask-you-ink); background: var(--ask-you); transition: transform .25s var(--ask-curve); }
 .ask-ev:hover svg { transform: translateX(2px); }
 .ask-ev svg { flex: none; transition: transform .3s var(--ask-curve); }
@@ -2225,6 +2227,14 @@ html.dark .master-console-container header {
 .ask-compose { position: relative; z-index: 2; padding: 10px 12px 12px; border-top: 1px solid var(--ask-line); background: var(--ask-window); }
 .ask-field { display: flex; align-items: flex-end; gap: 4px; padding: 5px 5px 5px 12px; border: 1px solid var(--ask-border); border-radius: 22px; background: var(--ask-control); transition: border-color .25s, box-shadow .25s; }
 .ask-field:focus-within { border-color: #a559a5; box-shadow: 0 0 0 4px rgba(var(--brand-rgb), .12); }
+.remi-upload { display: inline-flex; align-items: center; justify-content: center; gap: .35rem; flex: none; min-height: 34px; padding: 0 .6rem; border: 1px solid var(--glass-border); border-radius: .75rem; background: var(--glass-surface-2); color: var(--text-secondary); font-size: .75rem; font-weight: 600; white-space: nowrap; }
+.remi-upload svg { width: 15px; height: 15px; }
+.remi-upload:hover:not(:disabled) { color: var(--brand); background: var(--glass-tint-primary); }
+.remi-upload:disabled { opacity: .45; cursor: default; }
+.ask-field .remi-upload { align-self: center; }
+@media (max-width: 450px) {
+  .remi-upload { padding: 0 .35rem; font-size: .68rem; }
+}
 .ask-field textarea { flex: 1; min-width: 0; height: 38px; max-height: 120px; margin: 0; padding: 8px 4px; border: 0; outline: 0 !important; resize: none; background: none;
   font: inherit; font-size: var(--ask-letter); line-height: 1.45; letter-spacing: -.003em; color: var(--ask-ink); overflow-y: hidden; }
 .ask-field textarea::placeholder { color: var(--ask-faint); transition: opacity .2s; }
